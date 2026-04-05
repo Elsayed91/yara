@@ -233,6 +233,39 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
     );
   }
 
+  // --- Human Question ---
+  if (event.type === 'human.question') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-amber-400 font-bold text-xs">[QUESTION]</span>
+        <span className="text-on-surface text-sm">{String(p.question ?? '')}</span>
+      </div>
+    );
+  }
+
+  // --- Human Response ---
+  if (event.type === 'human.response') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-green-400 font-bold text-xs">[ANSWER]</span>
+        <span className="text-on-surface text-sm">{String(p.response ?? '')}</span>
+      </div>
+    );
+  }
+
+  // --- Human Timeout ---
+  if (event.type === 'human.timeout') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-orange-400 font-bold text-xs">[TIMEOUT]</span>
+        <span className="text-on-surface-variant text-sm">No response received for: {String(p.question ?? '')}</span>
+      </div>
+    );
+  }
+
   // --- Default ---
   return (
     <div className="py-1.5 flex items-center gap-3">

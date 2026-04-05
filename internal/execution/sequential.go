@@ -265,6 +265,18 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 	abortDueToRetryableFailure := false
 	ctx := context.Background()
 
+	// Start emit watcher if agent questions are enabled.
+	var emitWatcher *EmitWatcher
+	hitlSvcForWatcher := opts.HITLService
+	if hitlSvcForWatcher == nil {
+		hitlSvcForWatcher = globalHITLService
+	}
+	if opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions && hitlSvcForWatcher != nil {
+		emitWatcher = NewEmitWatcher(opts.WorkDir, hitlSvcForWatcher, eventLoopID)
+		emitWatcher.Start()
+		defer emitWatcher.Stop()
+	}
+
 	for {
 		// Check for pause/stop from dashboard (between tasks, so current task finishes first).
 		if checkPauseOrStop() {
@@ -294,6 +306,9 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			return result, fmt.Errorf("count remaining: %w", err)
 		}
 		ui.LogInfo(fmt.Sprintf("Task %d: %s (%d remaining)", iteration, task.Title, remaining))
+		if emitWatcher != nil {
+			emitWatcher.SetCurrentTask(task.ID, task.Title)
+		}
 
 		// Create branch if needed
 		var branch string
@@ -337,6 +352,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			WorkDir:        opts.WorkDir,
 			BrowserEnabled: opts.BrowserEnabled,
 			TaskFile:        opts.TaskFile,
+			AgentQuestions:  opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
 		})
 
 		// Execute with spinner

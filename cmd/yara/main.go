@@ -31,6 +31,11 @@ func main() {
 	})
 
 
+	// Handle `yara emit` early — it's a standalone IPC command, not a loop.
+	if len(os.Args) > 1 && os.Args[1] == "emit" {
+		os.Exit(commands.RunEmit(os.Args[2:]))
+	}
+
 	result, err := cli.ParseArgs(os.Args[1:])
 	if err != nil {
 		ui.LogError(err.Error())
@@ -135,19 +140,26 @@ func run(result *cli.ParseResult) error {
 				execution.SetCommandChan(strCh)
 			}
 
-			// Wire HITL: convert bridge human messages to hitl channel.
+			// Wire HITL: tee bridge messages to HITL channel and guidance channel.
 			rawHumanCh := client.HumanChan()
 			bridgeHumanCh := make(chan hitl.BridgeMessage, 16)
+			guidanceCh := make(chan execution.GuidanceMessage, 16)
 			go func() {
 				for msg := range rawHumanCh {
-					bridgeHumanCh <- hitl.BridgeMessage{
-						QuestionID: msg.QuestionID,
-						Response:   msg.Response,
-						Decision:   msg.Decision,
+					if msg.Type == "human_guidance" {
+						guidanceCh <- execution.GuidanceMessage{Text: msg.Text, Source: msg.Source}
+					} else {
+						bridgeHumanCh <- hitl.BridgeMessage{
+							QuestionID: msg.QuestionID,
+							Response:   msg.Response,
+							Decision:   msg.Decision,
+						}
 					}
 				}
 				close(bridgeHumanCh)
+				close(guidanceCh)
 			}()
+			execution.SetGuidanceChan(guidanceCh)
 			execution.SetHITLService(hitl.NewBridgeService(client, bridgeHumanCh, loopID))
 
 			// Wire engine JSONL streaming lines to dashboard events.

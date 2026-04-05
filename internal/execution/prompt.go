@@ -16,6 +16,7 @@ type PromptOptions struct {
 	WorkDir        string
 	BrowserEnabled config.BrowserMode
 	TaskFile        string
+	AgentQuestions  bool
 }
 
 // ParallelPromptOptions holds the options for building a parallel execution prompt.
@@ -96,6 +97,35 @@ func formatBulletList(items []string) string {
 	return strings.Join(lines, "\n")
 }
 
+// agentQuestionsSection returns the prompt section teaching agents how to use `yara emit`.
+func agentQuestionsSection() string {
+	return `## Human Communication
+You can ask the human operator questions during your work by running:
+  yara emit "your question here"
+
+This command BLOCKS until the human responds. The response is printed to stdout.
+Use this when you:
+- Need clarification on ambiguous requirements
+- Face a design decision with multiple valid approaches
+- Encounter an unexpected situation not covered in the task description
+- Need approval before making a destructive or irreversible change
+
+Do NOT use this for:
+- Questions you can answer yourself from the codebase or docs
+- Trivial decisions (naming, formatting) — use your best judgment
+- Progress updates — the human can see your progress in the dashboard
+
+Example:
+  response=$(yara emit "The task says 'add caching' but doesn't specify where. Should I cache at the API layer or service layer?")
+  echo "Human said: $response"
+
+Keep questions specific and actionable. Provide context about what you've found so far.
+If the command times out (exit code 1), proceed with your best judgment.
+
+The human may also send you guidance at any time. Check .yara/human-guidance.txt periodically
+(e.g. before major decisions). If it exists, read it and follow the latest instructions.`
+}
+
 // resolveWorkDir returns workDir if non-empty, otherwise the current working directory.
 func resolveWorkDir(workDir string) string {
 	if workDir != "" {
@@ -155,6 +185,11 @@ func BuildPrompt(options PromptOptions) string {
 	// Add browser instructions if available
 	if IsBrowserAvailable(options.BrowserEnabled) {
 		parts = append(parts, GetBrowserInstructions())
+	}
+
+	// Add human communication instructions if agent questions are enabled.
+	if options.AgentQuestions {
+		parts = append(parts, agentQuestionsSection())
 	}
 
 	// Add the task

@@ -33,6 +33,7 @@ type HITL struct {
 	Webhook         WebhookConfig    `yaml:"webhook,omitempty" json:"webhook,omitempty"`
 	ApprovalGates   []ApprovalGate   `yaml:"approval_gates,omitempty" json:"approval_gates,omitempty"`
 	EscalationChain []EscalationStep `yaml:"escalation_chain,omitempty" json:"escalation_chain,omitempty"`
+	AgentQuestions  bool             `yaml:"agent_questions" json:"agent_questions"`
 }
 
 // TelegramConfig configures the Telegram bot adapter.

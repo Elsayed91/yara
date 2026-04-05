@@ -449,6 +449,23 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
+	// Forward guidance to the CLI process via WebSocket.
+	s.connMu.RLock()
+	conn := s.connMap[loopID]
+	s.connMu.RUnlock()
+	if conn != nil {
+		msg := map[string]any{
+			"type": "human_guidance",
+			"event": map[string]any{
+				"payload": map[string]any{
+					"text":   req.Text,
+					"source": source,
+				},
+			},
+		}
+		_ = conn.WriteJSON(msg)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
