@@ -28,6 +28,12 @@ func shouldFallbackToSandbox(errMsg string) bool {
 func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
 
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
+
 	// Determine isolation mode (worktree vs sandbox)
 	effectiveUseSandbox := opts.UseSandbox
 	if !effectiveUseSandbox && !git.CanUseWorktrees(opts.WorkDir) {
@@ -369,6 +375,9 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 						"deletions":    deletions,
 					}
 				}
+
+				// Check HITL approval gates.
+				CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
 
 				emitEvent("task.completed", map[string]any{
 					"taskId":       task.ID,

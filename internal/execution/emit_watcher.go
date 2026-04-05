@@ -45,6 +45,24 @@ type EmitWatcher struct {
 	done   chan struct{}
 }
 
+// StartEmitWatcherIfEnabled creates and starts an EmitWatcher if agent questions are configured.
+// Returns nil if not enabled. Caller should defer watcher.Stop() if non-nil.
+func StartEmitWatcherIfEnabled(opts ExecutionOptions) *EmitWatcher {
+	if !opts.HITLConfig.Enabled || !opts.HITLConfig.AgentQuestions {
+		return nil
+	}
+	svc := opts.HITLService
+	if svc == nil {
+		svc = globalHITLService
+	}
+	if svc == nil {
+		return nil
+	}
+	w := NewEmitWatcher(opts.WorkDir, svc, eventLoopID)
+	w.Start()
+	return w
+}
+
 // NewEmitWatcher creates a watcher for agent questions.
 func NewEmitWatcher(workDir string, hitlService hitl.InteractionService, loopID string) *EmitWatcher {
 	return &EmitWatcher{

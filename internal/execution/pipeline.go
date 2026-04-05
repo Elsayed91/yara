@@ -43,6 +43,7 @@ type pipelineRunnerOptions struct {
 	ModelOverride  string
 	EngineArgs     []string
 	DryRun         bool
+	HITLConfig     config.HITL
 }
 
 // RunPipeline runs tasks in pipeline mode: multiple sequential chains execute
@@ -55,6 +56,12 @@ type pipelineRunnerOptions struct {
 // (backend, frontend, infra) where each domain's tasks build on each other.
 func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
+
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
 
 	// Require a PipelineTaskSource.
 	pipelineSrc, ok := opts.TaskSource.(tasks.PipelineTaskSource)
@@ -164,6 +171,7 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 				ModelOverride:  opts.ModelOverride,
 				EngineArgs:     opts.EngineArgs,
 				DryRun:         opts.DryRun,
+				HITLConfig:     opts.HITLConfig,
 			})
 		}(i, pw)
 	}
@@ -446,6 +454,20 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 
 			ui.LogSuccess(fmt.Sprintf("[%s] Task %q completed", opts.PipelineName, task.Title))
 
+			// Compute diff stats for approval gates.
+			var diffStatsMap map[string]any
+			if branchName != "" && opts.BaseBranch != "" {
+				filesChanged, insertions, deletions, _ := git.GetDiffStats(worktreeDir, opts.BaseBranch, branchName)
+				diffStatsMap = map[string]any{
+					"filesChanged": filesChanged,
+					"insertions":   insertions,
+					"deletions":    deletions,
+				}
+			}
+
+			// Check HITL approval gates.
+			CheckApprovalGates(ExecutionOptions{HITLConfig: opts.HITLConfig}, task.ID, task.Title, diffStatsMap)
+
 			emitEvent("task.completed", map[string]any{
 				"taskId":       task.ID,
 				"taskTitle":    task.Title,
@@ -454,6 +476,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 				"outputTokens": aiResult.OutputTokens,
 				"pipeline":     opts.PipelineName,
 				"branchName":   branchName,
+				"diffStats":    diffStatsMap,
 			})
 
 			// Task marking is handled by RunPipeline after the pipeline

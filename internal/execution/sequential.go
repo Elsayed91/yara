@@ -266,14 +266,8 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 	ctx := context.Background()
 
 	// Start emit watcher if agent questions are enabled.
-	var emitWatcher *EmitWatcher
-	hitlSvcForWatcher := opts.HITLService
-	if hitlSvcForWatcher == nil {
-		hitlSvcForWatcher = globalHITLService
-	}
-	if opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions && hitlSvcForWatcher != nil {
-		emitWatcher = NewEmitWatcher(opts.WorkDir, hitlSvcForWatcher, eventLoopID)
-		emitWatcher.Start()
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
 		defer emitWatcher.Stop()
 	}
 
@@ -913,62 +907,7 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 	}
 
 	// Check HITL approval gates before marking complete.
-	hitlSvc := opts.HITLService
-	if hitlSvc == nil {
-		hitlSvc = globalHITLService
-	}
-	if hitlSvc != nil && opts.HITLConfig.Enabled {
-		filesChanged := 0
-		if diffStatsMap != nil {
-			if fc, ok := diffStatsMap["filesChanged"].(int); ok {
-				filesChanged = fc
-			}
-		}
-		for _, gate := range opts.HITLConfig.ApprovalGates {
-			if matchesApprovalGate(gate.Pattern, filesChanged) {
-				timeout := time.Duration(gate.Timeout) * time.Second
-				if timeout == 0 {
-					timeout = time.Duration(opts.HITLConfig.DefaultTimeout) * time.Second
-				}
-				if timeout == 0 {
-					timeout = 5 * time.Minute
-				}
-				urgency := hitl.Urgency(gate.Urgency)
-				if urgency == "" {
-					urgency = hitl.UrgencyNormal
-				}
-
-				ui.LogInfo(fmt.Sprintf("Approval required for task %q (%d files changed)", task.Title, filesChanged))
-				emitEvent("loop.state_changed", map[string]any{"state": "waiting_human"})
-
-				resp, err := hitlSvc.AskQuestion(context.Background(), hitl.Question{
-					ID:        fmt.Sprintf("approval-%s-%d", task.ID, time.Now().UnixNano()),
-					LoopID:    eventLoopID,
-					TaskID:    task.ID,
-					TaskTitle: task.Title,
-					Text:      fmt.Sprintf("Task %q completed with %d files changed. Approve to continue?", task.Title, filesChanged),
-					Options:   []string{"approve", "reject"},
-					Urgency:   urgency,
-					Timeout:   timeout,
-					Context: map[string]string{
-						"filesChanged": strconv.Itoa(filesChanged),
-						"gate":         gate.Pattern,
-					},
-				})
-
-				emitEvent("loop.state_changed", map[string]any{"state": "running"})
-
-				if err != nil {
-					ui.LogWarn(fmt.Sprintf("Approval timed out for task %q, continuing", task.Title))
-				} else if resp.Decision == hitl.DecisionReject {
-					ui.LogWarn(fmt.Sprintf("Task %q was rejected by %s", task.Title, resp.RespondedBy))
-				} else {
-					ui.LogSuccess(fmt.Sprintf("Task %q approved by %s", task.Title, resp.RespondedBy))
-				}
-				break // Only trigger first matching gate.
-			}
-		}
-	}
+	CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
 
 	emitEvent("task.completed", map[string]any{
 		"taskId":       task.ID,
@@ -1001,6 +940,70 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 		prURL := git.CreatePullRequest(branch, opts.BaseBranch, task.Title, prBody, opts.DraftPR, opts.WorkDir)
 		if prURL != "" {
 			ui.LogSuccess(fmt.Sprintf("PR created: %s", prURL))
+		}
+	}
+}
+
+// CheckApprovalGates evaluates HITL approval gates for a completed task.
+// Called from all execution modes (sequential, parallel, DAG, pipeline).
+func CheckApprovalGates(opts ExecutionOptions, taskID, taskTitle string, diffStatsMap map[string]any) {
+	hitlSvc := opts.HITLService
+	if hitlSvc == nil {
+		hitlSvc = globalHITLService
+	}
+	if hitlSvc == nil || !opts.HITLConfig.Enabled {
+		return
+	}
+
+	filesChanged := 0
+	if diffStatsMap != nil {
+		if fc, ok := diffStatsMap["filesChanged"].(int); ok {
+			filesChanged = fc
+		}
+	}
+
+	for _, gate := range opts.HITLConfig.ApprovalGates {
+		if matchesApprovalGate(gate.Pattern, filesChanged) {
+			timeout := time.Duration(gate.Timeout) * time.Second
+			if timeout == 0 {
+				timeout = time.Duration(opts.HITLConfig.DefaultTimeout) * time.Second
+			}
+			if timeout == 0 {
+				timeout = 5 * time.Minute
+			}
+			urgency := hitl.Urgency(gate.Urgency)
+			if urgency == "" {
+				urgency = hitl.UrgencyNormal
+			}
+
+			ui.LogInfo(fmt.Sprintf("Approval required for task %q (%d files changed)", taskTitle, filesChanged))
+			emitEvent("loop.state_changed", map[string]any{"state": "waiting_human"})
+
+			resp, err := hitlSvc.AskQuestion(context.Background(), hitl.Question{
+				ID:        fmt.Sprintf("approval-%s-%d", taskID, time.Now().UnixNano()),
+				LoopID:    eventLoopID,
+				TaskID:    taskID,
+				TaskTitle: taskTitle,
+				Text:      fmt.Sprintf("Task %q completed with %d files changed. Approve to continue?", taskTitle, filesChanged),
+				Options:   []string{"approve", "reject"},
+				Urgency:   urgency,
+				Timeout:   timeout,
+				Context: map[string]string{
+					"filesChanged": strconv.Itoa(filesChanged),
+					"gate":         gate.Pattern,
+				},
+			})
+
+			emitEvent("loop.state_changed", map[string]any{"state": "running"})
+
+			if err != nil {
+				ui.LogWarn(fmt.Sprintf("Approval timed out for task %q, continuing", taskTitle))
+			} else if resp.Decision == hitl.DecisionReject {
+				ui.LogWarn(fmt.Sprintf("Task %q was rejected by %s", taskTitle, resp.RespondedBy))
+			} else {
+				ui.LogSuccess(fmt.Sprintf("Task %q approved by %s", taskTitle, resp.RespondedBy))
+			}
+			break
 		}
 	}
 }

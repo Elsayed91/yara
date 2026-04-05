@@ -18,6 +18,12 @@ import (
 func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
 
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
+
 	// The task source must support DAG mode.
 	dagSource, ok := opts.TaskSource.(tasks.DAGTaskSource)
 	if !ok {
@@ -358,6 +364,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 						"deletions":    deletions,
 					}
 				}
+
+				// Check HITL approval gates.
+				CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
 
 				emitEvent("task.completed", map[string]any{
 					"taskId":       task.ID,
