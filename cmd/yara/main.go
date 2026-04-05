@@ -1,0 +1,187 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Elsayed91/yara/internal/bridge"
+	"github.com/Elsayed91/yara/internal/cli"
+	"github.com/Elsayed91/yara/internal/cli/commands"
+	"github.com/Elsayed91/yara/internal/engine"
+	"github.com/Elsayed91/yara/internal/events"
+	"github.com/Elsayed91/yara/internal/execution"
+	"github.com/Elsayed91/yara/internal/monitor"
+	"github.com/Elsayed91/yara/internal/signals"
+	"github.com/Elsayed91/yara/internal/ui"
+)
+
+func main() {
+	signals.Global().Setup()
+
+	signals.Register(func() error {
+		engine.KillAllProcesses()
+		return nil
+	})
+	signals.Register(func() error {
+		monitor.FinalizeMonitor("interrupted")
+		return nil
+	})
+
+
+	result, err := cli.ParseArgs(os.Args[1:])
+	if err != nil {
+		ui.LogError(err.Error())
+		os.Exit(1)
+	}
+
+	if err := run(result); err != nil {
+		ui.LogError(err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(result *cli.ParseResult) error {
+	workDir, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("get current directory: %w", err)
+	}
+
+	if result.InitMode {
+		return commands.RunInit(workDir)
+	}
+	if result.ShowConfig {
+		return commands.ShowConfig(workDir)
+	}
+	if result.AddRule != "" {
+		return commands.AddRuleCommand(result.AddRule, workDir)
+	}
+	if result.Task == "monitor" {
+		return commands.RunMonitor()
+	}
+	if result.Task == "server" {
+		return commands.RunServer(0)
+	}
+	if result.Task == "clean-worktrees" {
+		return commands.RunCleanWorktrees(workDir, result.CleanTarget, result.CleanAll)
+	}
+	if result.Task == "track" {
+		return commands.RunTrack(workDir)
+	}
+	if result.Task == "untrack" {
+		return commands.RunUntrack(workDir)
+	}
+	if result.Task == "profile" {
+		return commands.RunProfileShow(workDir)
+	}
+	if result.Task == "profile-edit" {
+		return commands.RunProfileEdit(workDir)
+	}
+
+	// Initialize legacy web monitor.
+	monitor.InitMonitor(
+		result.Options.AIEngine,
+		result.Options.Parallel,
+		result.Options.MaxParallel,
+	)
+	execution.SetWriteAgentMetaFn(monitor.WriteAgentMeta)
+	execution.SetUpdateAgentStatusFn(monitor.UpdateAgentStatus)
+	engine.SetMonitorDir(monitor.GetMonitorDir())
+	defer func() {
+		monitor.FinalizeMonitor("completed")
+	}()
+
+	// Connect to dashboard server if YARA_SERVER_ADDR is set.
+	serverAddr := os.Getenv("YARA_SERVER_ADDR")
+	if serverAddr != "" {
+		projectName := filepath.Base(workDir)
+		mode := "sequential"
+		if result.Options.Parallel {
+			mode = "parallel"
+		}
+
+		taskCount := 0
+		if result.Options.TaskFile != "" {
+			taskCount = countTasksFromFile(result.Options.TaskFile)
+		}
+
+		sink := bridge.AutoConnect(serverAddr, events.LoopRegisteredPayload{
+			ProjectDir:  workDir,
+			ProjectName: projectName,
+			Engine:      result.Options.AIEngine,
+			Mode:        mode,
+			MaxParallel: result.Options.MaxParallel,
+			TaskCount:   taskCount,
+			TaskFile:    result.Options.TaskFile,
+		})
+
+		if client, ok := sink.(*bridge.Client); ok {
+			loopID := client.LoopID()
+			execution.SetEventSink(&bridgeAdapter{sink: sink, loopID: loopID}, loopID)
+
+			// Wire pause/resume/stop commands from dashboard to execution layer.
+			cmdCh := client.CommandChan()
+			if cmdCh != nil {
+				// Convert daemon.LoopCommand channel to string channel.
+				strCh := make(chan string, 8)
+				go func() {
+					for cmd := range cmdCh {
+						strCh <- string(cmd)
+					}
+					close(strCh)
+				}()
+				execution.SetCommandChan(strCh)
+			}
+
+			// Wire engine JSONL streaming lines to dashboard events.
+			engine.SetStreamLineCallback(func(agentID, line string) {
+				execution.ParseStreamLine(agentID, line)
+			})
+
+			defer client.Close()
+			ui.LogInfo(fmt.Sprintf("Connected to dashboard at %s (loop %s)", serverAddr, loopID))
+		}
+	}
+
+	if result.Task != "" {
+		return commands.RunTask(result.Task, workDir, result.Options)
+	}
+
+	return commands.RunLoop(workDir, result.Options)
+}
+
+// countTasksFromFile attempts to count tasks from a PRD file without fully loading the task source.
+func countTasksFromFile(prdFile string) int {
+	data, err := os.ReadFile(prdFile)
+	if err != nil {
+		return 0
+	}
+	content := string(data)
+	count := 0
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		// Markdown: - [ ] task
+		if strings.HasPrefix(line, "- [ ]") || strings.HasPrefix(line, "- [x]") || strings.HasPrefix(line, "- [X]") {
+			count++
+		}
+		// YAML: - title:
+		if strings.HasPrefix(line, "- title:") {
+			count++
+		}
+	}
+	if count == 0 {
+		count = 1 // Fallback
+	}
+	return count
+}
+
+// bridgeAdapter wraps a bridge.EventSink to implement execution.EventSink.
+type bridgeAdapter struct {
+	sink   bridge.EventSink
+	loopID string
+}
+
+func (b *bridgeAdapter) Emit(eventType string, loopID string, payload any) {
+	bridge.EmitHelper(b.sink, b.loopID, events.EventType(eventType), payload)
+}

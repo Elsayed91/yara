@@ -1,0 +1,131 @@
+package execution
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"time"
+
+	"github.com/Elsayed91/yara/internal/engine"
+	"github.com/Elsayed91/yara/internal/ui"
+)
+
+// RetryOptions configures retry behavior for WithRetry.
+type RetryOptions struct {
+	// MaxRetries is the maximum number of attempts.
+	MaxRetries int
+	// RetryDelay is the base delay in seconds.
+	RetryDelay float64
+	// OnRetry is called after each failed attempt (attempt is 1-based).
+	OnRetry func(attempt int, errMsg string, nextDelayMs int)
+	// ExponentialBackoff enables exponential backoff (default: true).
+	ExponentialBackoff *bool
+	// MaxDelay is the maximum delay in seconds (default: 60).
+	MaxDelay *float64
+	// Jitter adds random jitter to delay (default: true).
+	Jitter *bool
+}
+
+func retryOptExponentialBackoff(opts RetryOptions) bool {
+	if opts.ExponentialBackoff != nil {
+		return *opts.ExponentialBackoff
+	}
+	return true
+}
+
+func retryOptMaxDelay(opts RetryOptions) float64 {
+	if opts.MaxDelay != nil {
+		return *opts.MaxDelay
+	}
+	return 60
+}
+
+func retryOptJitter(opts RetryOptions) bool {
+	if opts.Jitter != nil {
+		return *opts.Jitter
+	}
+	return true
+}
+
+// sleepFunc is overridable for testing.
+var sleepFunc = time.Sleep
+
+// Sleep pauses the current goroutine for the given duration.
+func Sleep(d time.Duration) {
+	sleepFunc(d)
+}
+
+// CalculateBackoffDelay computes delay with exponential backoff and optional jitter.
+// attempt is 1-based, baseDelayMs and maxDelayMs are in milliseconds.
+// Jitter adds 0-25% of the delay.
+func CalculateBackoffDelay(attempt int, baseDelayMs float64, maxDelayMs float64, useJitter bool) int {
+	// Exponential backoff: baseDelay * 2^(attempt-1)
+	delay := baseDelayMs * math.Pow(2, float64(attempt-1))
+
+	// Cap at maximum delay
+	delay = math.Min(delay, maxDelayMs)
+
+	// Add jitter (0-25% of delay) to prevent thundering herd
+	if useJitter {
+		jitter := delay * 0.25 * rand.Float64()
+		delay += jitter
+	}
+
+	return int(math.Floor(delay))
+}
+
+// WithRetry executes fn with retry logic and exponential backoff.
+func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
+	exponentialBackoff := retryOptExponentialBackoff(opts)
+	maxDelay := retryOptMaxDelay(opts)
+	jitter := retryOptJitter(opts)
+
+	baseDelayMs := opts.RetryDelay * 1000
+	maxDelayMs := maxDelay * 1000
+	var lastErr error
+
+	for attempt := 1; attempt <= opts.MaxRetries; attempt++ {
+		result, err := fn()
+		if err == nil {
+			return result, nil
+		}
+
+		lastErr = err
+
+		if attempt < opts.MaxRetries {
+			errorMsg := lastErr.Error()
+
+			// Calculate delay with exponential backoff
+			var delayMs int
+			if exponentialBackoff {
+				delayMs = CalculateBackoffDelay(attempt, baseDelayMs, maxDelayMs, jitter)
+			} else {
+				delayMs = int(baseDelayMs)
+			}
+
+			delaySecs := fmt.Sprintf("%.1f", float64(delayMs)/1000)
+			ui.LogWarn(fmt.Sprintf("Attempt %d/%d failed: %s", attempt, opts.MaxRetries, errorMsg))
+			if opts.OnRetry != nil {
+				opts.OnRetry(attempt, errorMsg, delayMs)
+			}
+
+			ui.LogDebug(fmt.Sprintf("Waiting %ss before retry (exponential backoff)...", delaySecs))
+			Sleep(time.Duration(delayMs) * time.Millisecond)
+		}
+	}
+
+	if lastErr != nil {
+		return *new(T), lastErr
+	}
+	return *new(T), fmt.Errorf("All retry attempts failed")
+}
+
+// IsRetryableError delegates to engine.IsRetryableError to avoid pattern duplication.
+func IsRetryableError(errStr string) bool {
+	return engine.IsRetryableError(errStr)
+}
+
+// IsFatalError delegates to engine.IsFatalError to avoid pattern duplication.
+func IsFatalError(errStr string) bool {
+	return engine.IsFatalError(errStr)
+}

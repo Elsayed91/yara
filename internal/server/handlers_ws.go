@@ -1,0 +1,253 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/Elsayed91/yara/internal/daemon"
+	"github.com/Elsayed91/yara/internal/events"
+	"github.com/gorilla/websocket"
+)
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	CheckOrigin:     func(r *http.Request) bool { return true },
+}
+
+// handleDashboardWS upgrades to WebSocket for React dashboard clients.
+func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		slog.Debug("ws upgrade failed", "error", err)
+		return
+	}
+
+	client := &WSClient{
+		conn: conn,
+		send: make(chan []byte, 256),
+		hub:  s.hub,
+	}
+
+	s.hub.register <- client
+
+	// Send initial snapshot.
+	loops := s.registry.GetAll()
+	summaries := make([]*loopSummary, len(loops))
+	for i, l := range loops {
+		ls := &loopSummary{
+			ID:          l.ID,
+			ProjectDir:  l.ProjectDir,
+			ProjectName: l.ProjectName,
+			Engine:      l.Engine,
+			Mode:        l.Mode,
+			State:       string(l.State),
+			TasksDone:   l.TasksDone,
+			TasksTotal:  l.TasksTotal,
+			TaskFile:    l.TaskFile,
+			FileState:   string(l.FileState),
+			CostUSD:     l.CostUSD,
+		}
+		if !l.DisconnectedAt.IsZero() {
+			ls.DisconnectedAt = l.DisconnectedAt.Format(time.RFC3339)
+		}
+		summaries[i] = ls
+	}
+
+	snapshot := wsServerMessage{
+		Type:         "snapshot",
+		Loops:        summaries,
+		ServerUptime: int64(time.Since(serverStartTime).Seconds()),
+	}
+
+	data, _ := json.Marshal(snapshot)
+	select {
+	case client.send <- data:
+	default:
+	}
+
+	go client.writePump()
+	go client.readPump()
+}
+
+// internalWSMessage is the wire format between yara loops and the server.
+type internalWSMessage struct {
+	Type    string          `json:"type"`
+	LoopID  string          `json:"loopId,omitempty"`
+	Event   *events.Event   `json:"event,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	Command string          `json:"command,omitempty"`
+}
+
+// handleInternalWS handles connections from yara loop processes.
+func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		slog.Debug("internal ws upgrade failed", "error", err)
+		return
+	}
+	defer conn.Close()
+
+	// Wait for registration message.
+	var regMsg internalWSMessage
+	if err := conn.ReadJSON(&regMsg); err != nil {
+		slog.Debug("internal ws: failed to read registration", "error", err)
+		return
+	}
+
+	if regMsg.Type != "register" {
+		slog.Debug("internal ws: expected register message", "got", regMsg.Type)
+		return
+	}
+
+	// Parse registration payload.
+	var regPayload events.LoopRegisteredPayload
+	if regMsg.Payload != nil {
+		if err := json.Unmarshal(regMsg.Payload, &regPayload); err != nil {
+			slog.Debug("internal ws: bad registration payload", "error", err)
+			return
+		}
+	} else if regMsg.Event != nil {
+		// Legacy format: payload inside Event.
+		if p, ok := regMsg.Event.Payload.(events.LoopRegisteredPayload); ok {
+			regPayload = p
+		}
+	}
+
+	// Assign loop ID and pre-register in the registry so the command channel
+	// exists before the async event bus processes the registration event.
+	loopID := fmt.Sprintf("loop-%d", time.Now().UnixNano())
+
+	s.registry.Register(&daemon.LoopSession{
+		ID:           loopID,
+		ProjectDir:   regPayload.ProjectDir,
+		ProjectName:  regPayload.ProjectName,
+		Engine:       regPayload.Engine,
+		Mode:         regPayload.Mode,
+		MaxParallel:  regPayload.MaxParallel,
+		TasksTotal:   regPayload.TaskCount,
+		TaskFile:     regPayload.TaskFile,
+		State:        daemon.LoopStateRunning,
+		RegisteredAt: time.Now(),
+	})
+
+	// Get command channel (guaranteed to exist after Register).
+	cmdCh := s.registry.CommandChan(loopID)
+
+	// Track connection for terminate support (before publishing event so
+	// terminate requests arriving immediately after registration find it).
+	s.connMu.Lock()
+	s.connMap[loopID] = conn
+	s.connMu.Unlock()
+
+	// Publish event for other subscribers (dashboard broadcast, persistence, etc.).
+	regEvt := events.Event{
+		ID:        fmt.Sprintf("reg-%d", time.Now().UnixNano()),
+		Type:      events.EventLoopRegistered,
+		LoopID:    loopID,
+		Timestamp: time.Now(),
+		Payload:   regPayload,
+	}
+	s.bus.Publish(regEvt)
+
+	// Send back the assigned loopID.
+	resp := map[string]string{"type": "registered", "loopId": loopID}
+	if err := conn.WriteJSON(resp); err != nil {
+		return
+	}
+
+	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName)
+
+	// Forward commands to the loop in a goroutine.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if cmdCh == nil {
+			return
+		}
+		for cmd := range cmdCh {
+			msg := map[string]string{
+				"type":    "command",
+				"loopId":  loopID,
+				"command": string(cmd),
+			}
+			if err := conn.WriteJSON(msg); err != nil {
+				return
+			}
+		}
+	}()
+
+	// Read events from the loop.
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
+				slog.Debug("internal ws: read error", "loopId", loopID, "error", err)
+			}
+			break
+		}
+
+		var msg struct {
+			Type  string          `json:"type"`
+			Event json.RawMessage `json:"event"`
+		}
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			continue
+		}
+
+		if msg.Type == "event" && len(msg.Event) > 0 {
+			// Parse the event — payload comes as raw JSON.
+			var evt events.Event
+			if err := json.Unmarshal(msg.Event, &evt); err != nil {
+				slog.Debug("internal ws: bad event", "error", err)
+				continue
+			}
+			evt.LoopID = loopID
+			s.bus.Publish(evt)
+		}
+	}
+
+	// Close the command channel so the write goroutine exits, then wait for it
+	// to finish before closing the connection (avoids concurrent write race).
+	s.registry.CloseCommandChan(loopID)
+	<-done
+
+	// Clean up connection tracking.
+	s.connMu.Lock()
+	delete(s.connMap, loopID)
+	s.connMu.Unlock()
+
+	// Loop disconnected — emit deregistration.
+	s.bus.Publish(events.Event{
+		ID:        fmt.Sprintf("dereg-%d", time.Now().UnixNano()),
+		Type:      events.EventLoopDeregistered,
+		LoopID:    loopID,
+		Timestamp: time.Now(),
+	})
+
+	slog.Info("loop deregistered", "loopId", loopID)
+}
+
+// handleGetLoopEventsEmpty is used when events are nil (empty array response).
+func emptySlice[T any]() []T {
+	return []T{}
+}
+
+// handleResolveConflictAI triggers AI-based conflict resolution.
+func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request) {
+	conflictID := r.PathValue("id")
+
+	if err := s.registry.ResolveConflict(conflictID, daemon.ConflictResolution{
+		ConflictID: conflictID,
+		Method:     "ai_auto",
+		Success:    true,
+	}); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

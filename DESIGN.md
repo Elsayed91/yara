@@ -1,0 +1,94 @@
+# Design System Specification: High-Precision Minimalist
+
+## 1. Overview & Creative North Star
+### Creative North Star: "The Monolith"
+This design system is built upon the concept of **The Monolith**: a singular, high-performance interface that feels carved from a single block of obsidian. It rejects the "card-heavy" clutter of traditional SaaS, opting instead for a unified, architectural space where precision is the primary aesthetic.
+
+By drawing inspiration from high-end editorial layouts and engineering tools, we break the "template" look through **intentional negative space** and **asymmetric information density**. We do not fill space because it is there; we use it to give the user's data room to breathe, creating an atmosphere of calm authority and extreme speed.
+
+---
+
+## 2. Colors & Surface Philosophy
+The palette is a sophisticated range of deep neutrals, designed to pull the user’s focus toward content and the singular, electric action point.
+
+### The Neutral Core
+* **Background (`#0e0e0e`):** The absolute foundation. It is not pitch black, but a "technician's black" that retains depth.
+* **Surface Tiers:** Use `surface_container_lowest` (#000000) for recessed areas (like sidebars) and `surface_container_high` (#1f1f1f) for elevated overlays.
+
+### The Accent
+* **Primary (`#aec6ff` / `#0070F3` equivalent):** Our single source of "light." Use this sparingly for primary actions and critical status.
+
+### The "Ghost Border" Rule
+Contrary to standard UI where boxes are defined by background shifts, this system uses **Structural Outlines**.
+* **Rule:** Boundaries are defined by a `1px` stroke using `outline_variant` at 10-20% opacity (`#48484833`).
+* **Exclusion:** Never use 100% opaque, high-contrast borders. The goal is a "etched" look, not a "drawn" look.
+
+### The Glass & Texture Rule
+To avoid a flat, "dead" look, floating elements (modals, popovers) must use **Glassmorphism**.
+* **Formula:** `surface_container_highest` at 80% opacity + `backdrop-blur: 12px`. This allows the "Monolith" background to peak through, maintaining a sense of place.
+
+---
+
+## 3. Typography
+Typography is our primary tool for hierarchy. We use a "High-Contrast Scale" where Display text is dramatically larger than UI labels to create an editorial feel.
+
+* **UI Interface (Inter):** The workhorse. Crisp, neutral, and highly legible. Use `label-md` for metadata to maintain a professional, "tool-like" density.
+* **Data & Logic (JetBrains Mono):** Reserved strictly for code, logs, and monospaced IDs. It signals to the user: "This is raw data."
+
+**Hierarchy Intent:**
+* **Headline-LG (2rem):** Used for page titles. No bolding; let the scale and letter-spacing do the work.
+* **Body-MD (0.875rem):** The default for all primary reading.
+* **Label-SM (0.6875rem):** Used for "Overlines" (small text above headers) in all-caps with `letter-spacing: 0.05em`.
+
+---
+
+## 4. Elevation & Depth
+In this system, depth is "optical" rather than "physical."
+
+### Tonal Layering
+Avoid shadows for static elements. Instead, use the **Spacing Scale** to create distance.
+* Place a `surface_container_low` (#131313) element inside a `surface` (#0e0e0e) background to create a subtle "inset" feel.
+
+### Ambient Shadows
+When an element must float (e.g., a Command Menu):
+* **Shadow:** `0px 24px 48px rgba(0, 0, 0, 0.5)`.
+* **The Signature Glow:** Apply a very faint `0px 0px 1px 1px #ffffff10` inner-stroke to the element to simulate a light-catching edge.
+
+---
+
+## 5. Components
+
+### Buttons
+* **Primary:** Background: `tertiary_fixed` (#1074f7). Text: `on_tertiary_fixed` (#ffffff). Corner Radius: `sm` (4px).
+* **Secondary/Ghost:** No background. Border: `outline_variant` (20% opacity). Hover: Background `surface_bright` at 10% opacity.
+* **Focus State:** A `2px` solid `primary` offset by `2px` of background space. This is non-negotiable for keyboard accessibility.
+
+### Input Fields
+* **Base State:** `surface_container_lowest` background with a `1px` `outline_variant` border.
+* **Interaction:** On focus, the border transitions to `primary` (#aec6ff). No "glow" or shadows.
+
+### Status Indicators (Pills & Dots)
+* **The Precision Dot:** For "Live" states, use a 6px circle.
+* **The Minimal Pill:** Background: `surface_container_highest`. Text: `on_surface_variant`. No borders.
+
+### Cards & Lists
+* **Forbid Dividers:** Do not use horizontal lines to separate list items. Use the **Spacing Scale 2 (0.7rem)** as a vertical gap or a subtle background hover state (`surface_container`) to define rows.
+
+### Additional: The Command Palette (K-Menu)
+A center-aligned, floating glass component. It is the "brain" of the system.
+* **Style:** `surface_container_highest` (80% opacity) + `xl` (0.75rem) roundedness to distinguish it from the "sharp" core UI.
+
+---
+
+## 6. Do's and Don'ts
+
+### Do
+* **Do** use `16 (5.5rem)` spacing for top-level section margins.
+* **Do** use `JetBrains Mono` for any text that is generated by a machine (timestamps, hash IDs).
+* **Do** align elements to a strict grid, but break it intentionally with a single "hero" element that is offset.
+
+### Don't
+* **Don't** use gradients, even "subtle" ones. Our depth comes from opacity and tone, not color ramps.
+* **Don't** use standard "Drop Shadows" on cards. If it’s not floating, it doesn’t have a shadow.
+* **Don't** use icons without labels unless they are universally understood (e.g., Settings, Search).
+* **Don't** use rounded corners larger than `md` (0.375rem) for functional UI; we value the "sharpness" of the monolith.

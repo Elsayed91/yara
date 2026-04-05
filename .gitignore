@@ -1,0 +1,24 @@
+# Build artifacts
+/yara
+/yara-test
+/dist/
+/bin/yara
+
+# Yara runtime
+.yara-worktrees/
+.yara-sandboxes/
+.yara/
+
+# Planning docs (local only)
+features.md
+
+# Editor / tools
+.vscode
+.playwright-mcp
+.claude/settings.local.json
+.claude/worktrees
+
+# Test artifacts
+test-*.sh
+*.help.txt
+test-project

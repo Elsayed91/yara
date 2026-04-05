@@ -1,0 +1,608 @@
+@import "tailwindcss";
+
+/*
+ * Design System: "The Monolith"
+ * See DESIGN.md and stitch/ for canonical references.
+ *
+ * Dark-first design with light mode support.
+ * Theme tokens defined as CSS custom properties, swapped via .dark/.light class on <html>.
+ * Defaults to system preference via prefers-color-scheme when no class is set.
+ */
+
+@theme {
+  /* Typography */
+  --font-headline: "Inter", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-label: "JetBrains Mono", monospace;
+  --font-mono: "JetBrains Mono", monospace;
+
+  /* Border radius - sharp, precision feel */
+  --radius-DEFAULT: 0.125rem;
+  --radius-sm: 0.125rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.75rem;
+
+  /*
+   * Color tokens — these reference CSS variables set by .dark / .light classes.
+   * Tailwind v4 @theme maps these to utility classes (bg-surface, text-primary, etc.).
+   */
+  --color-surface-container-lowest: var(--t-surface-container-lowest);
+  --color-surface-dim: var(--t-surface-dim);
+  --color-surface: var(--t-surface);
+  --color-background: var(--t-background);
+  --color-surface-container-low: var(--t-surface-container-low);
+  --color-surface-container: var(--t-surface-container);
+  --color-surface-container-high: var(--t-surface-container-high);
+  --color-surface-container-highest: var(--t-surface-container-highest);
+  --color-surface-variant: var(--t-surface-variant);
+  --color-surface-bright: var(--t-surface-bright);
+
+  --color-primary: var(--t-primary);
+  --color-primary-dim: var(--t-primary-dim);
+  --color-primary-container: var(--t-primary-container);
+  --color-primary-fixed: var(--t-primary-fixed);
+  --color-primary-fixed-dim: var(--t-primary-fixed-dim);
+  --color-on-primary: var(--t-on-primary);
+  --color-on-primary-container: var(--t-on-primary-container);
+  --color-on-primary-fixed: var(--t-on-primary-fixed);
+  --color-on-primary-fixed-variant: var(--t-on-primary-fixed-variant);
+  --color-inverse-primary: var(--t-inverse-primary);
+  --color-surface-tint: var(--t-surface-tint);
+
+  --color-secondary: var(--t-secondary);
+  --color-secondary-dim: var(--t-secondary-dim);
+  --color-secondary-container: var(--t-secondary-container);
+  --color-secondary-fixed: var(--t-secondary-fixed);
+  --color-secondary-fixed-dim: var(--t-secondary-fixed-dim);
+  --color-on-secondary: var(--t-on-secondary);
+  --color-on-secondary-container: var(--t-on-secondary-container);
+  --color-on-secondary-fixed: var(--t-on-secondary-fixed);
+  --color-on-secondary-fixed-variant: var(--t-on-secondary-fixed-variant);
+
+  --color-tertiary: var(--t-tertiary);
+  --color-tertiary-dim: var(--t-tertiary-dim);
+  --color-tertiary-fixed: var(--t-tertiary-fixed);
+  --color-tertiary-fixed-dim: var(--t-tertiary-fixed-dim);
+  --color-tertiary-container: var(--t-tertiary-container);
+  --color-on-tertiary: var(--t-on-tertiary);
+  --color-on-tertiary-container: var(--t-on-tertiary-container);
+  --color-on-tertiary-fixed: var(--t-on-tertiary-fixed);
+  --color-on-tertiary-fixed-variant: var(--t-on-tertiary-fixed-variant);
+
+  --color-error: var(--t-error);
+  --color-error-dim: var(--t-error-dim);
+  --color-error-container: var(--t-error-container);
+  --color-on-error: var(--t-on-error);
+  --color-on-error-container: var(--t-on-error-container);
+
+  --color-on-surface: var(--t-on-surface);
+  --color-on-surface-variant: var(--t-on-surface-variant);
+  --color-on-background: var(--t-on-background);
+  --color-outline: var(--t-outline);
+  --color-outline-variant: var(--t-outline-variant);
+  --color-inverse-surface: var(--t-inverse-surface);
+  --color-inverse-on-surface: var(--t-inverse-on-surface);
+
+  --color-success: var(--t-success);
+  --color-warning: var(--t-warning);
+  --color-search: var(--t-search);
+  --color-exec: var(--t-exec);
+}
+
+/* ─── Dark Theme (default) ─── */
+:root,
+.dark {
+  --t-surface-container-lowest: #000000;
+  --t-surface-dim: #0e0e0e;
+  --t-surface: #0e0e0e;
+  --t-background: #0e0e0e;
+  --t-surface-container-low: #131313;
+  --t-surface-container: #191919;
+  --t-surface-container-high: #1f1f1f;
+  --t-surface-container-highest: #262626;
+  --t-surface-variant: #262626;
+  --t-surface-bright: #2c2c2c;
+
+  --t-primary: #aec6ff;
+  --t-primary-dim: #99b8ff;
+  --t-primary-container: #004397;
+  --t-primary-fixed: #d8e2ff;
+  --t-primary-fixed-dim: #c3d4ff;
+  --t-on-primary: #003d8a;
+  --t-on-primary-container: #bdd0ff;
+  --t-on-primary-fixed: #003c88;
+  --t-on-primary-fixed-variant: #0057bf;
+  --t-inverse-primary: #005ac6;
+  --t-surface-tint: #aec6ff;
+
+  --t-secondary: #9e9e9d;
+  --t-secondary-dim: #9e9e9d;
+  --t-secondary-container: #3b3b3b;
+  --t-secondary-fixed: #e4e2e2;
+  --t-secondary-fixed-dim: #d5d4d4;
+  --t-on-secondary: #1f2020;
+  --t-on-secondary-container: #c0bfbf;
+  --t-on-secondary-fixed: #3f3f3f;
+  --t-on-secondary-fixed-variant: #5b5b5b;
+
+  --t-tertiary: #6a9cff;
+  --t-tertiary-dim: #006ff0;
+  --t-tertiary-fixed: #1074f7;
+  --t-tertiary-fixed-dim: #0068e2;
+  --t-tertiary-container: #1074f7;
+  --t-on-tertiary: #001e4b;
+  --t-on-tertiary-container: #000000;
+  --t-on-tertiary-fixed: #ffffff;
+  --t-on-tertiary-fixed-variant: #ecf0ff;
+
+  --t-error: #ee7d77;
+  --t-error-dim: #bb5551;
+  --t-error-container: #7f2927;
+  --t-on-error: #490106;
+  --t-on-error-container: #ff9993;
+
+  --t-on-surface: #e5e5e5;
+  --t-on-surface-variant: #ababab;
+  --t-on-background: #e5e5e5;
+  --t-outline: #757575;
+  --t-outline-variant: #484848;
+  --t-inverse-surface: #f9f9f9;
+  --t-inverse-on-surface: #555555;
+
+  --t-success: #4ade80;
+  --t-warning: #fbbf24;
+  --t-search: #c084fc;
+  --t-exec: #fbbf24;
+
+  color-scheme: dark;
+}
+
+/* ─── Light Theme ─── */
+.light {
+  --t-surface-container-lowest: #ffffff;
+  --t-surface-dim: #dcdcdc;
+  --t-surface: #f8f8f8;
+  --t-background: #f8f8f8;
+  --t-surface-container-low: #f2f2f2;
+  --t-surface-container: #ececec;
+  --t-surface-container-high: #e6e6e6;
+  --t-surface-container-highest: #e0e0e0;
+  --t-surface-variant: #e0e0e0;
+  --t-surface-bright: #f8f8f8;
+
+  --t-primary: #005ac6;
+  --t-primary-dim: #004da8;
+  --t-primary-container: #d8e2ff;
+  --t-primary-fixed: #d8e2ff;
+  --t-primary-fixed-dim: #c3d4ff;
+  --t-on-primary: #ffffff;
+  --t-on-primary-container: #001a40;
+  --t-on-primary-fixed: #003c88;
+  --t-on-primary-fixed-variant: #0057bf;
+  --t-inverse-primary: #aec6ff;
+  --t-surface-tint: #005ac6;
+
+  --t-secondary: #5b5b5b;
+  --t-secondary-dim: #5b5b5b;
+  --t-secondary-container: #e4e2e2;
+  --t-secondary-fixed: #e4e2e2;
+  --t-secondary-fixed-dim: #d5d4d4;
+  --t-on-secondary: #ffffff;
+  --t-on-secondary-container: #1f2020;
+  --t-on-secondary-fixed: #3f3f3f;
+  --t-on-secondary-fixed-variant: #5b5b5b;
+
+  --t-tertiary: #0057bf;
+  --t-tertiary-dim: #004da8;
+  --t-tertiary-fixed: #1074f7;
+  --t-tertiary-fixed-dim: #0068e2;
+  --t-tertiary-container: #d8e2ff;
+  --t-on-tertiary: #ffffff;
+  --t-on-tertiary-container: #001a40;
+  --t-on-tertiary-fixed: #ffffff;
+  --t-on-tertiary-fixed-variant: #ecf0ff;
+
+  --t-error: #ba1a1a;
+  --t-error-dim: #93000a;
+  --t-error-container: #ffdad6;
+  --t-on-error: #ffffff;
+  --t-on-error-container: #410002;
+
+  --t-on-surface: #1a1a1a;
+  --t-on-surface-variant: #555555;
+  --t-on-background: #1a1a1a;
+  --t-outline: #757575;
+  --t-outline-variant: #c8c8c8;
+  --t-inverse-surface: #303030;
+  --t-inverse-on-surface: #f0f0f0;
+
+  --t-success: #16a34a;
+  --t-warning: #d97706;
+  --t-search: #9333ea;
+  --t-exec: #d97706;
+
+  color-scheme: light;
+}
+
+/* System preference fallback (when no .dark or .light class).
+   WARNING: This block duplicates .light tokens — keep both in sync. */
+@media (prefers-color-scheme: light) {
+  :root:not(.dark):not(.light) {
+    --t-surface-container-lowest: #ffffff;
+    --t-surface-dim: #dcdcdc;
+    --t-surface: #f8f8f8;
+    --t-background: #f8f8f8;
+    --t-surface-container-low: #f2f2f2;
+    --t-surface-container: #ececec;
+    --t-surface-container-high: #e6e6e6;
+    --t-surface-container-highest: #e0e0e0;
+    --t-surface-variant: #e0e0e0;
+    --t-surface-bright: #f8f8f8;
+
+    --t-primary: #005ac6;
+    --t-primary-dim: #004da8;
+    --t-primary-container: #d8e2ff;
+    --t-primary-fixed: #d8e2ff;
+    --t-primary-fixed-dim: #c3d4ff;
+    --t-on-primary: #ffffff;
+    --t-on-primary-container: #001a40;
+    --t-on-primary-fixed: #003c88;
+    --t-on-primary-fixed-variant: #0057bf;
+    --t-inverse-primary: #aec6ff;
+    --t-surface-tint: #005ac6;
+
+    --t-secondary: #5b5b5b;
+    --t-secondary-dim: #5b5b5b;
+    --t-secondary-container: #e4e2e2;
+    --t-secondary-fixed: #e4e2e2;
+    --t-secondary-fixed-dim: #d5d4d4;
+    --t-on-secondary: #ffffff;
+    --t-on-secondary-container: #1f2020;
+    --t-on-secondary-fixed: #3f3f3f;
+    --t-on-secondary-fixed-variant: #5b5b5b;
+
+    --t-tertiary: #0057bf;
+    --t-tertiary-dim: #004da8;
+    --t-tertiary-fixed: #1074f7;
+    --t-tertiary-fixed-dim: #0068e2;
+    --t-tertiary-container: #d8e2ff;
+    --t-on-tertiary: #ffffff;
+    --t-on-tertiary-container: #001a40;
+    --t-on-tertiary-fixed: #ffffff;
+    --t-on-tertiary-fixed-variant: #ecf0ff;
+
+    --t-error: #ba1a1a;
+    --t-error-dim: #93000a;
+    --t-error-container: #ffdad6;
+    --t-on-error: #ffffff;
+    --t-on-error-container: #410002;
+
+    --t-on-surface: #1a1a1a;
+    --t-on-surface-variant: #555555;
+    --t-on-background: #1a1a1a;
+    --t-outline: #757575;
+    --t-outline-variant: #c8c8c8;
+    --t-inverse-surface: #303030;
+    --t-inverse-on-surface: #f0f0f0;
+
+    --t-success: #16a34a;
+    --t-warning: #d97706;
+    --t-search: #9333ea;
+    --t-exec: #d97706;
+
+    color-scheme: light;
+  }
+}
+
+/* Base styles */
+body {
+  font-family: var(--font-body);
+  background: var(--color-background);
+  color: var(--color-on-background);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-primary-container) 60%, transparent);
+  color: var(--color-on-primary-container);
+}
+
+/* Custom scrollbar - 4px thin, matching the monolith aesthetic */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-outline-variant); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-outline); }
+
+/* Material Symbols config */
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  font-size: 1.25rem;
+}
+
+/* Ghost border utility */
+.ghost-border {
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 15%, transparent);
+}
+
+/* Native dialog backdrop */
+dialog::backdrop {
+  background: color-mix(in srgb, var(--color-background) 60%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* Log line hover (subtle primary tint) */
+.log-line:hover {
+  background-color: color-mix(in srgb, var(--color-primary) 3%, transparent);
+}
+
+/* Glass panel for overlays */
+.glass-panel {
+  backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--color-surface-container-highest) 80%, transparent);
+}
+
+/* Signature glow for floating elements */
+.signature-glow {
+  box-shadow:
+    0px 24px 48px rgba(0, 0, 0, 0.5),
+    inset 0px 0px 1px 1px rgba(255, 255, 255, 0.063);
+}
+
+/* Light mode: softer shadow */
+.light .signature-glow {
+  box-shadow:
+    0px 24px 48px rgba(0, 0, 0, 0.12),
+    inset 0px 0px 1px 1px rgba(0, 0, 0, 0.06);
+}
+
+/* ─── Keyframe Animations ─── */
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes breathe {
+  0%, 100% { opacity: 0.04; }
+  50% { opacity: 0.08; }
+}
+
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 4px 0 currentColor; }
+  50% { box-shadow: 0 0 8px 2px currentColor; }
+}
+
+@keyframes expand-down {
+  from {
+    opacity: 0;
+    grid-template-rows: 0fr;
+  }
+  to {
+    opacity: 1;
+    grid-template-rows: 1fr;
+  }
+}
+
+/* ─── Entrance Animation Utilities ─── */
+
+.animate-entrance {
+  animation: fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-entrance-fade {
+  animation: fade-in 0.35s ease-out both;
+}
+
+.animate-entrance-left {
+  animation: slide-in-left 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Stagger delays — apply to children */
+.stagger-1 { animation-delay: 0.04s; }
+.stagger-2 { animation-delay: 0.08s; }
+.stagger-3 { animation-delay: 0.12s; }
+.stagger-4 { animation-delay: 0.16s; }
+.stagger-5 { animation-delay: 0.20s; }
+.stagger-6 { animation-delay: 0.24s; }
+.stagger-7 { animation-delay: 0.28s; }
+.stagger-8 { animation-delay: 0.32s; }
+
+/* Gradient progress bar fill */
+.gradient-progress {
+  background: linear-gradient(
+    90deg,
+    var(--color-primary) 0%,
+    var(--color-tertiary) 60%,
+    color-mix(in srgb, var(--color-primary) 60%, var(--color-success)) 100%
+  );
+  position: relative;
+  overflow: hidden;
+}
+.gradient-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-surface-bright) 20%, transparent) 50%,
+    transparent 100%
+  );
+  animation: shimmer-sweep 2.5s ease-in-out infinite;
+}
+
+/* Skeleton loading shimmer */
+@keyframes skeleton-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-container-high) 25%,
+    var(--color-surface-container-highest) 50%,
+    var(--color-surface-container-high) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.8s ease-in-out infinite;
+  border-radius: 0.25rem;
+}
+
+/* Breathing ambient glow */
+.ambient-breathe {
+  animation: breathe 6s ease-in-out infinite;
+}
+
+/* Status glow for running indicators */
+.glow-running {
+  animation: glow-pulse 2.5s ease-in-out infinite;
+  color: var(--color-primary);
+}
+
+/* Smooth expand/collapse via grid */
+.expand-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.25s ease-out;
+  opacity: 0;
+}
+.expand-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.expand-grid > * {
+  overflow: hidden;
+}
+
+/* ─── Gradient border card ───
+   Uses a wrapper with gradient background + padding trick.
+   The "border" is the gradient peeking through a 1px gap. */
+.gradient-border-card {
+  position: relative;
+  background: var(--color-surface-container-lowest);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 15%, transparent);
+  transition: border-color 0.4s ease, box-shadow 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.gradient-border-card::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--color-primary) 0%,
+    var(--color-tertiary) 50%,
+    color-mix(in srgb, var(--color-primary) 60%, var(--color-success)) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.gradient-border-card:hover::before {
+  opacity: 1;
+}
+.gradient-border-card:hover {
+  border-color: transparent;
+  box-shadow: 0 4px 32px -8px color-mix(in srgb, var(--color-primary) 15%, transparent);
+  transform: translateY(-2px);
+}
+.light .gradient-border-card:hover {
+  box-shadow: 0 4px 32px -8px color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+/* Simpler card hover for panels (no gradient, just subtle lift) */
+.card-hover-lift {
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.card-hover-lift:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
+  box-shadow: 0 2px 16px -4px color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+/* Glass header with gradient accent line */
+.glass-header {
+  background: color-mix(in srgb, var(--color-background) 80%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: none;
+}
+.glass-header::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-primary) 40%, transparent) 20%,
+    var(--color-primary) 50%,
+    color-mix(in srgb, var(--color-tertiary) 40%, transparent) 80%,
+    transparent 100%
+  );
+  opacity: 0.6;
+  transition: opacity 0.3s ease;
+}
+.glass-header[data-scrolled="true"] {
+  background: color-mix(in srgb, var(--color-background) 92%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.glass-header[data-scrolled="true"]::after {
+  opacity: 1;
+}
+
+/* Sidebar active indicator */
+.nav-active-bar {
+  position: relative;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

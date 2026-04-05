@@ -1,0 +1,135 @@
+version: "3"
+
+vars:
+  BINARY: yara
+  PKG: ./cmd/yara
+  DIST: dist
+  VERSION:
+    sh: grep 'VERSION = ' internal/version/version.go | sed 's/.*"\(.*\)".*/\1/'
+  LDFLAGS: -X github.com/Elsayed91/yara/internal/version.VERSION={{.VERSION}}
+
+tasks:
+  default:
+    desc: Build for current platform
+    cmds:
+      - go build -ldflags "{{.LDFLAGS}}" -o {{.BINARY}} {{.PKG}}
+
+  test:
+    desc: Run all tests
+    aliases: [t]
+    cmds:
+      - go test {{.CLI_ARGS | default "./..."}}
+
+  test:v:
+    desc: Run all tests (verbose)
+    cmds:
+      - go test -v {{.CLI_ARGS | default "./..."}}
+
+  lint:
+    desc: Vet and format
+    aliases: [l]
+    cmds:
+      - go vet ./...
+      - go fmt ./...
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -rf {{.DIST}} {{.BINARY}}
+
+  install:
+    desc: Install to GOPATH/bin
+    cmds:
+      - go install -ldflags "{{.LDFLAGS}}" {{.PKG}}
+
+  info:
+    desc: Show build configuration
+    silent: true
+    cmds:
+      - |
+        echo "Binary:  {{.BINARY}}"
+        echo "Version: {{.VERSION}}"
+        echo "Package: {{.PKG}}"
+
+  # --- Dev server ---
+
+  rerun:
+    desc: Kill server, rebuild frontend + binary, restart server
+    vars:
+      PORT: '{{.PORT | default "9902"}}'
+    cmds:
+      - pkill -f "bin/yara server" || true
+      - sleep 1
+      - cd web && npx vite build
+      - go build -ldflags "{{.LDFLAGS}}" -o bin/{{.BINARY}} {{.PKG}}
+      - echo "Starting server on port {{.PORT}}..."
+      - YARA_SERVER_PORT={{.PORT}} ./bin/{{.BINARY}} server
+
+  simulate:
+    desc: Run a loop simulator against the server
+    vars:
+      PORT: '{{.PORT | default "9902"}}'
+      NAME: '{{.NAME | default "test-project"}}'
+    cmds:
+      - go run ./cmd/simulate localhost:{{.PORT}} "{{.NAME}}"
+
+  # --- Cross-platform builds ---
+
+  dist:
+    desc: Build all platform binaries
+    deps: [dist:darwin-arm64, dist:darwin-x64, dist:linux-x64, dist:linux-arm64, dist:windows-x64]
+    cmds:
+      - echo "All platform binaries built"
+      - ls -lh {{.DIST}}
+
+  dist:darwin-arm64:
+    desc: macOS Apple Silicon
+    cmds:
+      - GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.DIST}}/{{.BINARY}}-darwin-arm64 {{.PKG}}
+    generates:
+      - "{{.DIST}}/{{.BINARY}}-darwin-arm64"
+
+  dist:darwin-x64:
+    desc: macOS Intel
+    cmds:
+      - GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.DIST}}/{{.BINARY}}-darwin-x64 {{.PKG}}
+    generates:
+      - "{{.DIST}}/{{.BINARY}}-darwin-x64"
+
+  dist:linux-x64:
+    desc: Linux AMD64
+    cmds:
+      - GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.DIST}}/{{.BINARY}}-linux-x64 {{.PKG}}
+    generates:
+      - "{{.DIST}}/{{.BINARY}}-linux-x64"
+
+  dist:linux-arm64:
+    desc: Linux ARM64
+    cmds:
+      - GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.DIST}}/{{.BINARY}}-linux-arm64 {{.PKG}}
+    generates:
+      - "{{.DIST}}/{{.BINARY}}-linux-arm64"
+
+  dist:windows-x64:
+    desc: Windows AMD64
+    cmds:
+      - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.DIST}}/{{.BINARY}}-windows-x64.exe {{.PKG}}
+    generates:
+      - "{{.DIST}}/{{.BINARY}}-windows-x64.exe"
+
+  verify:
+    desc: Quick compile-check for all platforms
+    cmds:
+      - for:
+          - {GOOS: darwin, GOARCH: arm64}
+          - {GOOS: darwin, GOARCH: amd64}
+          - {GOOS: linux, GOARCH: amd64}
+          - {GOOS: linux, GOARCH: arm64}
+          - {GOOS: windows, GOARCH: amd64}
+        cmd: GOOS={{.ITEM.GOOS}} GOARCH={{.ITEM.GOARCH}} go build -o /dev/null {{.PKG}} && echo "  {{.ITEM.GOOS}}/{{.ITEM.GOARCH}} ok"
+
+  release:
+    desc: Clean and build all platforms
+    cmds:
+      - task: clean
+      - task: dist
