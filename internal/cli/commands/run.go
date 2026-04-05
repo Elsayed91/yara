@@ -366,6 +366,11 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		LoopHooks:      loopConfig.Hooks,
 	}
 
+	// Pass HITL config from profile.
+	if profile != nil {
+		execOpts.HITLConfig = profile.HITL
+	}
+
 	if options.SyncIssue != nil {
 		execOpts.SyncIssue = *options.SyncIssue
 	}

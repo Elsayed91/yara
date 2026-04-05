@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Elsayed91/yara/internal/config"
 	"github.com/Elsayed91/yara/internal/cost"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/git"
+	"github.com/Elsayed91/yara/internal/hitl"
 	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
@@ -72,6 +75,10 @@ type ExecutionOptions struct {
 	LoopHooks tasks.HooksConfig
 	// CostTracker tracks cost accumulation and enforces budget limits (may be nil).
 	CostTracker *cost.Tracker
+	// HITLService is the human-in-the-loop interaction service (may be nil).
+	HITLService hitl.InteractionService
+	// HITLConfig holds the HITL configuration from the profile.
+	HITLConfig config.HITL
 }
 
 // ExecutionResult holds aggregate results from a sequential run.
@@ -114,6 +121,14 @@ func (noopSink) Emit(string, string, any) {}
 var eventSink EventSink = noopSink{}
 var eventLoopID string
 var commandCh <-chan string // receives "pause", "resume", "stop" from bridge
+
+// globalHITLService is the HITL service set from main.go when a bridge is connected.
+var globalHITLService hitl.InteractionService
+
+// SetHITLService sets the global HITL interaction service.
+func SetHITLService(svc hitl.InteractionService) {
+	globalHITLService = svc
+}
 
 // GuidanceMessage represents a human guidance message for the execution loop.
 type GuidanceMessage struct {
@@ -881,6 +896,64 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 		}
 	}
 
+	// Check HITL approval gates before marking complete.
+	hitlSvc := opts.HITLService
+	if hitlSvc == nil {
+		hitlSvc = globalHITLService
+	}
+	if hitlSvc != nil && opts.HITLConfig.Enabled {
+		filesChanged := 0
+		if diffStatsMap != nil {
+			if fc, ok := diffStatsMap["filesChanged"].(int); ok {
+				filesChanged = fc
+			}
+		}
+		for _, gate := range opts.HITLConfig.ApprovalGates {
+			if matchesApprovalGate(gate.Pattern, filesChanged) {
+				timeout := time.Duration(gate.Timeout) * time.Second
+				if timeout == 0 {
+					timeout = time.Duration(opts.HITLConfig.DefaultTimeout) * time.Second
+				}
+				if timeout == 0 {
+					timeout = 5 * time.Minute
+				}
+				urgency := hitl.Urgency(gate.Urgency)
+				if urgency == "" {
+					urgency = hitl.UrgencyNormal
+				}
+
+				ui.LogInfo(fmt.Sprintf("Approval required for task %q (%d files changed)", task.Title, filesChanged))
+				emitEvent("loop.state_changed", map[string]any{"state": "waiting_human"})
+
+				resp, err := hitlSvc.AskQuestion(context.Background(), hitl.Question{
+					ID:        fmt.Sprintf("approval-%s-%d", task.ID, time.Now().UnixNano()),
+					LoopID:    eventLoopID,
+					TaskID:    task.ID,
+					TaskTitle: task.Title,
+					Text:      fmt.Sprintf("Task %q completed with %d files changed. Approve to continue?", task.Title, filesChanged),
+					Options:   []string{"approve", "reject"},
+					Urgency:   urgency,
+					Timeout:   timeout,
+					Context: map[string]string{
+						"filesChanged": strconv.Itoa(filesChanged),
+						"gate":         gate.Pattern,
+					},
+				})
+
+				emitEvent("loop.state_changed", map[string]any{"state": "running"})
+
+				if err != nil {
+					ui.LogWarn(fmt.Sprintf("Approval timed out for task %q, continuing", task.Title))
+				} else if resp.Decision == hitl.DecisionReject {
+					ui.LogWarn(fmt.Sprintf("Task %q was rejected by %s", task.Title, resp.RespondedBy))
+				} else {
+					ui.LogSuccess(fmt.Sprintf("Task %q approved by %s", task.Title, resp.RespondedBy))
+				}
+				break // Only trigger first matching gate.
+			}
+		}
+	}
+
 	emitEvent("task.completed", map[string]any{
 		"taskId":       task.ID,
 		"taskTitle":    task.Title,
@@ -914,6 +987,28 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 			ui.LogSuccess(fmt.Sprintf("PR created: %s", prURL))
 		}
 	}
+}
+
+// matchesApprovalGate evaluates a simple pattern like "files_changed > 1" against
+// the actual number of files changed.
+func matchesApprovalGate(pattern string, filesChanged int) bool {
+	// Support patterns: "files_changed > N", "files_changed >= N"
+	var op string
+	var threshold int
+	if _, err := fmt.Sscanf(pattern, "files_changed >= %d", &threshold); err == nil {
+		op = ">="
+	} else if _, err := fmt.Sscanf(pattern, "files_changed > %d", &threshold); err == nil {
+		op = ">"
+	} else {
+		return false
+	}
+	switch op {
+	case ">":
+		return filesChanged > threshold
+	case ">=":
+		return filesChanged >= threshold
+	}
+	return false
 }
 
 // runOnMergeHooks runs on_merge hooks and returns an error if the OnFailure

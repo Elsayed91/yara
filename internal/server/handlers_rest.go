@@ -348,6 +348,15 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Look up the loopID for this question before answering (answer deletes it).
+	loopID := ""
+	for _, pq := range s.registry.PendingQuestions() {
+		if pq.QuestionID == questionID {
+			loopID = pq.LoopID
+			break
+		}
+	}
+
 	if err := s.registry.AnswerQuestion(questionID, daemon.HumanResponse{
 		QuestionID:  questionID,
 		Response:    req.Response,
@@ -356,6 +365,27 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
+	}
+
+	// Forward the response to the CLI process via WebSocket.
+	if loopID != "" {
+		s.connMu.RLock()
+		conn := s.connMap[loopID]
+		s.connMu.RUnlock()
+		if conn != nil {
+			msg := map[string]any{
+				"type": "human_response",
+				"event": map[string]any{
+					"payload": map[string]any{
+						"questionId":  questionID,
+						"response":    req.Response,
+						"decision":    req.Decision,
+						"respondedBy": req.RespondedBy,
+					},
+				},
+			}
+			_ = conn.WriteJSON(msg)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

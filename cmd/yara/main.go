@@ -12,6 +12,7 @@ import (
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/Elsayed91/yara/internal/execution"
+	"github.com/Elsayed91/yara/internal/hitl"
 	"github.com/Elsayed91/yara/internal/monitor"
 	"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/ui"
@@ -134,6 +135,21 @@ func run(result *cli.ParseResult) error {
 				execution.SetCommandChan(strCh)
 			}
 
+			// Wire HITL: convert bridge human messages to hitl channel.
+			rawHumanCh := client.HumanChan()
+			bridgeHumanCh := make(chan hitl.BridgeMessage, 16)
+			go func() {
+				for msg := range rawHumanCh {
+					bridgeHumanCh <- hitl.BridgeMessage{
+						QuestionID: msg.QuestionID,
+						Response:   msg.Response,
+						Decision:   msg.Decision,
+					}
+				}
+				close(bridgeHumanCh)
+			}()
+			execution.SetHITLService(hitl.NewBridgeService(client, bridgeHumanCh, loopID))
+
 			// Wire engine JSONL streaming lines to dashboard events.
 			engine.SetStreamLineCallback(func(agentID, line string) {
 				execution.ParseStreamLine(agentID, line)
@@ -168,8 +184,8 @@ func countTasksFromFile(prdFile string) int {
 		if strings.HasPrefix(line, "- [ ]") || strings.HasPrefix(line, "- [x]") || strings.HasPrefix(line, "- [X]") {
 			count++
 		}
-		// YAML: - title:
-		if strings.HasPrefix(line, "- title:") {
+		// YAML: - id: or - title: (top-level list items under tasks:)
+		if strings.HasPrefix(line, "- id:") || strings.HasPrefix(line, "- title:") {
 			count++
 		}
 	}
