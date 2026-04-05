@@ -74,14 +74,18 @@ tasks:
 
 ## Dashboard
 
-Connect the CLI to the dashboard for live monitoring:
+Run `yara server` in one terminal, run tasks in another. The CLI finds the dashboard automatically.
 
 ```bash
-# Terminal 1
 yara server
+yara --tasks tasks.yaml
+```
 
-# Terminal 2
-YARA_SERVER_ADDR=localhost:9876 yara --tasks tasks.yaml
+Custom port if you need it:
+
+```bash
+yara server --port 8080
+YARA_SERVER_ADDR=localhost:8080 yara --tasks tasks.yaml
 ```
 
 ## License

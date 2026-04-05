@@ -61,7 +61,7 @@ func run(result *cli.ParseResult) error {
 		return commands.RunMonitor()
 	}
 	if result.Task == "server" {
-		return commands.RunServer(0)
+		return commands.RunServer(result.ServerPort)
 	}
 	if result.Task == "clean-worktrees" {
 		return commands.RunCleanWorktrees(workDir, result.CleanTarget, result.CleanAll)
@@ -92,9 +92,9 @@ func run(result *cli.ParseResult) error {
 		monitor.FinalizeMonitor("completed")
 	}()
 
-	// Connect to dashboard server if YARA_SERVER_ADDR is set.
+	// Connect to dashboard server (auto-discovers at default address if YARA_SERVER_ADDR is not set).
 	serverAddr := os.Getenv("YARA_SERVER_ADDR")
-	if serverAddr != "" {
+	{
 		projectName := filepath.Base(workDir)
 		mode := "sequential"
 		if result.Options.Parallel {
@@ -140,6 +140,9 @@ func run(result *cli.ParseResult) error {
 			})
 
 			defer client.Close()
+			if serverAddr == "" {
+				serverAddr = bridge.DefaultServerAddr
+			}
 			ui.LogInfo(fmt.Sprintf("Connected to dashboard at %s (loop %s)", serverAddr, loopID))
 		}
 	}

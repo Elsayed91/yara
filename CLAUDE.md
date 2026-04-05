@@ -24,13 +24,16 @@ yara "task description"              # Single task (brownfield)
 yara --tasks tasks.yaml              # Run loop from task file
 yara --tasks tasks.yaml --parallel   # Parallel with worktrees
 yara --tasks tasks.yaml --parallel --sandbox  # Parallel with sandboxes
-yara server                          # Start dashboard server (port 9876)
+yara server                          # Start dashboard server (default port 9876)
+yara server --port 8080              # Start on custom port
 yara track / yara untrack            # Register/remove project from DB
 yara profile                         # Show profile
 yara profile-edit                    # Edit profile in $EDITOR
 
-# Connect CLI to dashboard
-YARA_SERVER_ADDR=localhost:9876 yara --tasks tasks.yaml
+# Connect CLI to dashboard (auto-connects to localhost:9876 by default)
+yara --tasks tasks.yaml
+# Or specify a custom server address
+YARA_SERVER_ADDR=localhost:8080 yara --tasks tasks.yaml
 ```
 
 ## Project Structure
@@ -97,14 +100,14 @@ yar/
 
 ## Using Codebase MCP
 
-The yar project is indexed. Always pass `project="yar"` to scope queries.
+The yar project is indexed. Always pass `project="yara"` to scope queries.
 
 ```python
 # Find functions by pattern
-search_graph(label="Function", name_pattern=".*RunParallel.*", project="yar")
+search_graph(label="Function", name_pattern=".*RunParallel.*", project="yara")
 
 # Read source code (use qualified_name from search results, must be Function/Class node)
-get_code_snippet(qualified_name="yar.internal.execution.sequential.RunSequential")
+get_code_snippet(qualified_name="yara.internal.execution.sequential.RunSequential")
 
 # Trace call paths
 trace_call_path(function_name="handleTaskSuccess", direction="outbound")

@@ -22,6 +22,7 @@ type ParseResult struct {
 	AddRule     string
 	CleanAll    bool
 	CleanTarget string
+	ServerPort  int
 }
 
 // CreateCommand creates the root Cobra command with all flags.
@@ -86,6 +87,7 @@ Arguments:
 	cmd.Flags().Bool("sonnet", false, "Shortcut for --claude --model sonnet")
 	cmd.Flags().Bool("no-merge", false, "Skip automatic branch merging after parallel execution")
 	cmd.Flags().BoolP("verbose", "v", false, "Verbose output")
+	cmd.Flags().Int("port", 0, "Dashboard server port (default 9876)")
 	cmd.Flags().String("max-cost", "", "Max session cost in USD (hard stop)")
 	cmd.Flags().String("max-cost-task", "", "Max cost per task in USD (hard stop)")
 	cmd.Flags().String("max-tokens-in", "", "Max input tokens per session")
@@ -347,6 +349,8 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		ChangedFlags:   changedFlags,
 	}
 
+	serverPort, _ := flags.GetInt("port")
+
 	return &ParseResult{
 		Options:     options,
 		Task:        task,
@@ -355,6 +359,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		AddRule:     getFlagString(flags, "add-rule"),
 		CleanAll:    cleanAll,
 		CleanTarget: cleanTarget,
+		ServerPort:  serverPort,
 	}, nil
 }
 

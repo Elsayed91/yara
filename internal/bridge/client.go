@@ -3,6 +3,7 @@ package bridge
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"sync"
 	"time"
 
@@ -42,11 +43,20 @@ type internalWSMessage struct {
 	Command string `json:"command,omitempty"`
 }
 
+// DefaultServerAddr is the default address for the yara dashboard server.
+const DefaultServerAddr = "localhost:9876"
+
 // Connect establishes a WebSocket connection to the yara server's internal
 // endpoint and registers this loop.
 func Connect(serverAddr string, registration events.LoopRegisteredPayload) (*Client, error) {
 	url := fmt.Sprintf("ws://%s/internal/ws", serverAddr)
-	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+	dialer := websocket.Dialer{
+		HandshakeTimeout: 2 * time.Second,
+		NetDial: func(network, addr string) (net.Conn, error) {
+			return net.DialTimeout(network, addr, 2*time.Second)
+		},
+	}
+	conn, _, err := dialer.Dial(url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect to yara server: %w", err)
 	}
@@ -191,10 +201,11 @@ func MustConnect(serverAddr string, registration events.LoopRegisteredPayload) E
 	return client
 }
 
-// AutoConnect tries to connect if YARA_SERVER_ADDR is set, otherwise returns Noop.
+// AutoConnect connects to the dashboard server. If envAddr is empty, it tries
+// the default address (localhost:9876). Returns Noop if no server is reachable.
 func AutoConnect(envAddr string, registration events.LoopRegisteredPayload) EventSink {
 	if envAddr == "" {
-		return &Noop{}
+		envAddr = DefaultServerAddr
 	}
 	return MustConnect(envAddr, registration)
 }
