@@ -26,7 +26,15 @@ function deriveProjectName(loop: LoopSummary): string {
 function getProjectStatus(project: Project): 'active' | 'stopped' | 'completed' | 'idle' {
   if (project.running > 0) return 'active';
   if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
-  if (project.loops.length > 0 && project.loops.every((l) => l.state === 'completed')) return 'completed';
+  // Only "completed" if all loops finished AND tasks actually ran to completion
+  if (project.loops.length > 0 && project.loops.every((l) => l.state === 'completed' || l.state === 'failed')) {
+    const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
+    const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
+    if (total > 0 && done >= total) return 'completed';
+    // Loops ended but tasks didn't all finish — treat as stopped
+    if (total > 0 && done < total) return 'stopped';
+    return 'completed';
+  }
   return 'idle';
 }
 

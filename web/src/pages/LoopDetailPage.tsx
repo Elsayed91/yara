@@ -21,12 +21,13 @@ import { api } from '../api/rest';
 
 const EMPTY_EVENTS: YaraEvent[] = [];
 
-type Tab = 'tasks' | 'changes' | 'monitor' | 'test-view';
+type Tab = 'tasks' | 'changes' | 'monitor' | 'view' | 'test-view';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'tasks', label: 'Tasks' },
   { value: 'changes', label: 'Changes' },
   { value: 'monitor', label: 'Monitor' },
+  { value: 'view', label: 'View' },
   { value: 'test-view', label: 'Test View' },
 ];
 
@@ -129,6 +130,18 @@ export function LoopDetailPage() {
   const [monitorTaskFilter, setMonitorTaskFilter] = useState<string>('all');
   const [taskSearch, setTaskSearch] = useState('');
   const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | 'running' | 'completed' | 'failed'>('all');
+  // View tab state — lifted here so it survives tab switches
+  const [vGlobalExpanded, setVGlobalExpanded] = useState(false);
+  const [vTaskFilter, setVTaskFilter] = useState<string>('all');
+  const [vLocalExpanded, setVLocalExpanded] = useState<Record<string, boolean | null>>({});
+  const [vSortAsc, setVSortAsc] = useState<Record<string, boolean>>({});
+  const [vScrollPositions, setVScrollPositions] = useState<Record<string, number>>({});
+  // Test View tab state — independent copy
+  const [tvGlobalExpanded, setTvGlobalExpanded] = useState(false);
+  const [tvTaskFilter, setTvTaskFilter] = useState<string>('all');
+  const [tvLocalExpanded, setTvLocalExpanded] = useState<Record<string, boolean | null>>({});
+  const [tvSortAsc, setTvSortAsc] = useState<Record<string, boolean>>({});
+  const [tvScrollPositions, setTvScrollPositions] = useState<Record<string, number>>({});
   const fetchedRef = useRef(false);
   const [fetchDone, setFetchDone] = useState(false);
 
@@ -662,11 +675,40 @@ export function LoopDetailPage() {
         </div>
       )}
 
+      {activeTab === 'view' && (
+        <ConversationView
+          eventList={eventList}
+          taskGroups={taskGroups}
+          isLive={loop?.state === 'running'}
+          globalExpanded={vGlobalExpanded}
+          onGlobalExpandedChange={setVGlobalExpanded}
+          taskFilter={vTaskFilter}
+          onTaskFilterChange={setVTaskFilter}
+          localExpanded={vLocalExpanded}
+          onLocalExpandedChange={setVLocalExpanded}
+          sortAsc={vSortAsc}
+          onSortAscChange={setVSortAsc}
+          scrollPositions={vScrollPositions}
+          onScrollPositionsChange={setVScrollPositions}
+        />
+      )}
+
       {activeTab === 'test-view' && (
         <ConversationView
           eventList={eventList}
           taskGroups={taskGroups}
           isLive={loop?.state === 'running'}
+          globalExpanded={tvGlobalExpanded}
+          onGlobalExpandedChange={setTvGlobalExpanded}
+          taskFilter={tvTaskFilter}
+          onTaskFilterChange={setTvTaskFilter}
+          localExpanded={tvLocalExpanded}
+          onLocalExpandedChange={setTvLocalExpanded}
+          rich
+          sortAsc={tvSortAsc}
+          onSortAscChange={setTvSortAsc}
+          scrollPositions={tvScrollPositions}
+          onScrollPositionsChange={setTvScrollPositions}
         />
       )}
 

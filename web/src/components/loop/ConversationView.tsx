@@ -1,6 +1,25 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useMemo, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import type { YaraEvent } from '../../types/events';
 import type { TaskGroup } from './TaskCard';
+
+// Lazy-load rich content to keep the base bundle small
+const RichMarkdownLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichMarkdown })));
+const RichResultLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichResult })));
+const RichEditDiffLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichEditDiff })));
+const RichWriteContentLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichWriteContent })));
+
+function RichMarkdown(props: { text: string; className?: string }) {
+  return <Suspense fallback={<span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>{props.text}</span>}><RichMarkdownLazy {...props} /></Suspense>;
+}
+function RichResult(props: { text: string; className?: string }) {
+  return <Suspense fallback={<span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>{props.text}</span>}><RichResultLazy {...props} /></Suspense>;
+}
+function RichEditDiff(props: { filePath: string; oldStr: string; newStr: string; className?: string }) {
+  return <Suspense fallback={<pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all text-xs">{props.oldStr ? `─ old:\n${props.oldStr}\n` : ''}+ new:\n{props.newStr}</pre>}><RichEditDiffLazy {...props} /></Suspense>;
+}
+function RichWriteContent(props: { filePath: string; content: string; className?: string }) {
+  return <Suspense fallback={<pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all text-xs">{props.content}</pre>}><RichWriteContentLazy {...props} /></Suspense>;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers — same as LoopDetailPage MonitorLine
@@ -16,7 +35,7 @@ function formatTime(ts: string): string {
 }
 
 /** Extract clean summary + expandable detail from tool payloads. */
-function toolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string } {
+function toolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; editOld?: string; editNew?: string; editFile?: string; writeFile?: string; writeContent?: string; isBash?: boolean } {
   const tool = String(payload.tool ?? payload.name ?? 'unknown');
   let input = payload.input;
   if (typeof input === 'string') {
@@ -45,13 +64,16 @@ function toolDisplay(payload: Record<string, unknown>): { tool: string; summary:
   let detail = '';
   if (tool === 'Write' && content) {
     detail = `file: ${filePath}\n───\n${content}`;
+    return { tool, summary, detail, writeFile: filePath, writeContent: content };
   } else if (tool === 'Edit' && (old_string || new_string)) {
     detail = `file: ${filePath}`;
     if (old_string) detail += `\n─ old:\n${old_string}`;
     if (new_string) detail += `\n+ new:\n${new_string}`;
+    return { tool, summary, detail, editOld: old_string, editNew: new_string, editFile: filePath };
   } else if (tool === 'Bash' && command) {
     const desc = obj.description ? `# ${obj.description}\n` : '';
     detail = `${desc}$ ${command}`;
+    return { tool, summary, detail, isBash: true };
   } else if (tool === 'Read' && filePath) {
     detail = filePath;
   } else if (tool === 'Grep' && pattern) {
@@ -66,11 +88,6 @@ function toolDisplay(payload: Record<string, unknown>): { tool: string; summary:
   return { tool, summary, detail };
 }
 
-const TRUNCATE_LINES = 4;
-
-function shouldTruncate(text: string): boolean {
-  return text.split('\n').length > TRUNCATE_LINES || text.length > 300;
-}
 
 // ---------------------------------------------------------------------------
 // ConversationLine — 1:1 MonitorLine style + expand/truncate controls
@@ -81,9 +98,10 @@ interface LineProps {
   expanded: boolean;
   onToggle: () => void;
   canExpand: boolean;
+  rich?: boolean;
 }
 
-function ConversationLine({ event, expanded, onToggle, canExpand }: LineProps) {
+function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LineProps) {
   const p = (event.payload ?? {}) as Record<string, unknown>;
   const ts = formatTime(event.timestamp);
 
@@ -101,14 +119,23 @@ function ConversationLine({ event, expanded, onToggle, canExpand }: LineProps) {
   if (event.type === 'stream.text') {
     const text = String(p.text ?? '').trimStart();
     if (!text) return null;
-    const truncatable = shouldTruncate(text);
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className={`text-on-surface/80 whitespace-pre-wrap break-all flex-1 ${!expanded && truncatable ? 'line-clamp-4' : ''}`}>
-          {text}
-        </span>
-        {truncatable && expandBtn}
+        {expanded ? (
+          rich ? (
+            <RichMarkdown text={text} className="text-on-surface/80 flex-1 min-w-0" />
+          ) : (
+            <span className="text-on-surface/80 whitespace-pre-wrap break-all flex-1">{text}</span>
+          )
+        ) : (
+          rich ? (
+            <div className="text-on-surface/80 truncate flex-1"><RichMarkdown text={text.split('\n')[0]} className="inline [&>p]:inline" /></div>
+          ) : (
+            <span className="text-on-surface/80 truncate flex-1">{text.split('\n')[0]}</span>
+          )
+        )}
+        {expandBtn}
       </div>
     );
   }
@@ -117,34 +144,56 @@ function ConversationLine({ event, expanded, onToggle, canExpand }: LineProps) {
   if (event.type === 'stream.thinking') {
     const text = String(p.text ?? '');
     if (!text) return null;
-    const truncatable = shouldTruncate(text);
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className={`text-on-surface-variant/40 italic whitespace-pre-wrap break-all flex-1 ${!expanded && truncatable ? 'line-clamp-4' : ''}`}>
-          <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
-          {text}
-        </span>
-        {truncatable && expandBtn}
+        {expanded ? (
+          rich ? (
+            <div className="text-on-surface-variant/40 italic flex-1 min-w-0">
+              <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+              <RichMarkdown text={text} className="inline" />
+            </div>
+          ) : (
+            <span className="text-on-surface-variant/40 italic whitespace-pre-wrap break-all flex-1">
+              <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+              {text}
+            </span>
+          )
+        ) : (
+          <span className="text-on-surface-variant/40 italic truncate flex-1">
+            <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+            {text.split('\n')[0]}
+          </span>
+        )}
+        {expandBtn}
       </div>
     );
   }
 
-  // ── stream.tool_use ── exact monitor style + expandable detail
+  // ── stream.tool_use ── collapsed: just "⚡ Tool: Read", expanded: full detail
   if (event.type === 'stream.tool_use') {
-    const { tool, summary, detail } = toolDisplay(p);
+    const { tool, summary, detail, editOld, editNew, editFile, writeFile, writeContent } = toolDisplay(p);
     const hasDetail = detail.length > 0;
+    const isEdit = editOld !== undefined || editNew !== undefined;
+    const isWrite = writeFile !== undefined && writeContent !== undefined;
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
         <div className="text-primary/80 flex-1 min-w-0">
           <span className="mr-1" aria-hidden="true">⚡</span>
           Tool: {tool}
-          {!expanded && <span>{summary}</span>}
           {expanded && hasDetail && (
-            <pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all mt-1 text-xs">
-              {detail}
-            </pre>
+            rich && isEdit ? (
+              <RichEditDiff filePath={editFile ?? ''} oldStr={editOld ?? ''} newStr={editNew ?? ''} className="mt-1 text-xs" />
+            ) : rich && isWrite ? (
+              <RichWriteContent filePath={writeFile} content={writeContent} className="mt-1 text-xs" />
+            ) : rich ? (
+              <pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all mt-1 text-xs font-mono">{detail}</pre>
+            ) : (
+              <pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all mt-1 text-xs">
+                {detail}
+              </pre>
+            )
           )}
           {expanded && !hasDetail && <span>{summary}</span>}
         </div>
@@ -153,18 +202,23 @@ function ConversationLine({ event, expanded, onToggle, canExpand }: LineProps) {
     );
   }
 
-  // ── stream.tool_result ── exact monitor style
+  // ── stream.tool_result ── collapsed: single truncated line, expanded: full output
   if (event.type === 'stream.tool_result') {
     const text = String(p.result ?? p.output ?? p.text ?? '');
     if (!text) return null;
-    const truncatable = shouldTruncate(text);
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className={`text-on-surface-variant/40 whitespace-pre-wrap break-all flex-1 ${!expanded && truncatable ? 'line-clamp-4' : ''}`}>
-          {text}
-        </span>
-        {truncatable && expandBtn}
+        {expanded ? (
+          rich ? (
+            <RichResult text={text} className="text-on-surface-variant/40 flex-1 min-w-0" />
+          ) : (
+            <span className="text-on-surface-variant/40 whitespace-pre-wrap break-all flex-1">{text}</span>
+          )
+        ) : (
+          <span className="text-on-surface-variant/40 truncate flex-1">{text.split('\n')[0]}</span>
+        )}
+        {expandBtn}
       </div>
     );
   }
@@ -271,20 +325,29 @@ function ConversationLine({ event, expanded, onToggle, canExpand }: LineProps) {
 interface TaskContainerProps {
   task: TaskGroup;
   globalExpanded: boolean;
-  globalTruncate: boolean;
+  sortAsc: boolean;
+  onSortToggle: () => void;
+  localExpanded: Record<string, boolean | null>;
+  onLocalExpandedChange: (update: Record<string, boolean | null>) => void;
+  savedScrollTop?: number;
+  onScroll: (scrollTop: number) => void;
+  rich?: boolean;
 }
 
-function TaskContainer({ task, globalExpanded, globalTruncate }: TaskContainerProps) {
-  const [sortAsc, setSortAsc] = useState(true); // oldest first by default
-  const [localExpanded, setLocalExpanded] = useState<Record<string, boolean | null>>({});
+function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpanded, onLocalExpandedChange, savedScrollTop, onScroll, rich }: TaskContainerProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Restore scroll position on mount
+  useEffect(() => {
+    if (savedScrollTop && scrollRef.current) {
+      scrollRef.current.scrollTop = savedScrollTop;
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleEvent = useCallback((id: string) => {
-    setLocalExpanded((prev) => {
-      const current = prev[id] ?? null;
-      const effective = current ?? globalExpanded;
-      return { ...prev, [id]: !effective };
-    });
-  }, [globalExpanded]);
+    const current = localExpanded[id] ?? null;
+    const effective = current ?? globalExpanded;
+    onLocalExpandedChange({ ...localExpanded, [id]: !effective });
+  }, [globalExpanded, localExpanded, onLocalExpandedChange]);
 
   // All events except task lifecycle (shown in header) and usage (hidden like monitor tab)
   const events = useMemo(() => {
@@ -320,7 +383,7 @@ function TaskContainer({ task, globalExpanded, globalTruncate }: TaskContainerPr
           )}
           {/* Sort toggle */}
           <button
-            onClick={() => setSortAsc((v) => !v)}
+            onClick={onSortToggle}
             className="text-on-surface-variant/30 hover:text-on-surface-variant transition-colors select-none p-0.5"
             aria-label={sortAsc ? 'Sort newest first' : 'Sort oldest first'}
             title={sortAsc ? 'Oldest first' : 'Newest first'}
@@ -336,39 +399,38 @@ function TaskContainer({ task, globalExpanded, globalTruncate }: TaskContainerPr
       </div>
 
       {/* Events — exact same scroll container + spacing as monitor tab */}
-      <div className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs">
+      <div
+        ref={scrollRef}
+        onScroll={() => { if (scrollRef.current) onScroll(scrollRef.current.scrollTop); }}
+        className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs"
+      >
         {sorted.length === 0 ? (
           <div className="text-on-surface-variant/20 text-center py-12 text-xs uppercase tracking-widest">
             {task.status === 'running' ? 'Waiting for events...' : 'No stream events yet'}
           </div>
         ) : (
-          <div className="space-y-0.5">
-            {sorted.map((evt) => {
+          <div>
+            {sorted.map((evt, idx) => {
               const localState = localExpanded[evt.id] ?? null;
-              const effective = !globalTruncate ? true : (localState ?? globalExpanded);
-              const p = (evt.payload ?? {}) as Record<string, unknown>;
+              const effective = localState ?? globalExpanded;
 
-              // Determine if this event can expand
-              let canExpand = false;
-              if (evt.type === 'stream.text') {
-                canExpand = shouldTruncate(String(p.text ?? ''));
-              } else if (evt.type === 'stream.thinking') {
-                canExpand = shouldTruncate(String(p.text ?? ''));
-              } else if (evt.type === 'stream.tool_use') {
-                const { detail } = toolDisplay(p);
-                canExpand = detail.length > 0;
-              } else if (evt.type === 'stream.tool_result') {
-                canExpand = shouldTruncate(String(p.result ?? p.output ?? p.text ?? ''));
-              }
+              // Add spacing when switching between text/thinking and tool events
+              const isToolEvent = evt.type === 'stream.tool_use' || evt.type === 'stream.tool_result';
+              const prevEvt = idx > 0 ? sorted[idx - 1] : null;
+              const prevIsTool = prevEvt && (prevEvt.type === 'stream.tool_use' || prevEvt.type === 'stream.tool_result');
+              const needsSpacer = idx > 0 && isToolEvent !== prevIsTool;
 
               return (
-                <ConversationLine
-                  key={evt.id}
-                  event={evt}
-                  expanded={effective}
-                  onToggle={() => toggleEvent(evt.id)}
-                  canExpand={canExpand}
-                />
+                <div key={evt.id}>
+                  {needsSpacer && <div className="h-2" />}
+                  <ConversationLine
+                    event={evt}
+                    expanded={effective}
+                    onToggle={() => toggleEvent(evt.id)}
+                    canExpand={true}
+                    rich={rich}
+                  />
+                </div>
               );
             })}
           </div>
@@ -386,36 +448,28 @@ export interface ConversationViewProps {
   eventList: YaraEvent[];
   taskGroups: { tasks: TaskGroup[]; preamble: YaraEvent[] };
   isLive: boolean;
+  globalExpanded: boolean;
+  onGlobalExpandedChange: (v: boolean) => void;
+  taskFilter: string;
+  onTaskFilterChange: (v: string) => void;
+  localExpanded: Record<string, boolean | null>;
+  onLocalExpandedChange: React.Dispatch<React.SetStateAction<Record<string, boolean | null>>>;
+  sortAsc: Record<string, boolean>;
+  onSortAscChange: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  scrollPositions: Record<string, number>;
+  onScrollPositionsChange: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  rich?: boolean;
 }
 
-export function ConversationView({ eventList, taskGroups, isLive }: ConversationViewProps) {
-  const [globalExpanded, setGlobalExpanded] = useState(false);
-  const [globalTruncate, setGlobalTruncate] = useState(true);
-  const [taskFilter, setTaskFilter] = useState<string>('all');
-
-  // Preserve scroll position when new events arrive — do NOT auto-scroll
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const prevEventCount = useRef(eventList.length);
-  const savedScroll = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (eventList.length !== prevEventCount.current && scrollRef.current) {
-      const el = scrollRef.current;
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      if (!atBottom) {
-        savedScroll.current = el.scrollTop;
-      }
-      prevEventCount.current = eventList.length;
-    }
-  }, [eventList.length]);
-
-  useEffect(() => {
-    if (savedScroll.current !== null && scrollRef.current) {
-      scrollRef.current.scrollTop = savedScroll.current;
-      savedScroll.current = null;
-    }
-  });
-
+export function ConversationView({
+  taskGroups, isLive,
+  globalExpanded, onGlobalExpandedChange,
+  taskFilter, onTaskFilterChange,
+  localExpanded, onLocalExpandedChange,
+  sortAsc, onSortAscChange,
+  scrollPositions, onScrollPositionsChange,
+  rich,
+}: ConversationViewProps) {
   // Filter tasks
   const displayTasks = useMemo(() => {
     if (taskFilter === 'all') return [...taskGroups.tasks].reverse();
@@ -436,7 +490,7 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
           {taskGroups.tasks.length > 0 && taskGroups.tasks.length <= 20 && (
             <div className="flex items-center gap-1 bg-surface-dim rounded p-0.5">
               <button
-                onClick={() => setTaskFilter('all')}
+                onClick={() => onTaskFilterChange('all')}
                 className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
                   taskFilter === 'all' ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/40 hover:text-on-surface-variant'
                 }`}
@@ -444,7 +498,7 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
               {[...taskGroups.tasks].reverse().map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => setTaskFilter(t.id)}
+                  onClick={() => onTaskFilterChange(t.id)}
                   className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
                     taskFilter === t.id ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/40 hover:text-on-surface-variant'
                   }`}
@@ -455,7 +509,7 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
           {taskGroups.tasks.length > 20 && (
             <select
               value={taskFilter}
-              onChange={(e) => setTaskFilter(e.target.value)}
+              onChange={(e) => onTaskFilterChange(e.target.value)}
               className="bg-surface-container-high border border-outline-variant/20 rounded px-2 py-0.5 text-[10px] font-mono text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="all">All tasks</option>
@@ -467,16 +521,8 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Global toggles */}
           <button
-            onClick={() => setGlobalTruncate((v) => !v)}
-            className="text-[10px] font-mono text-on-surface-variant/30 hover:text-on-surface-variant transition-colors select-none"
-            title={globalTruncate ? 'Show full content' : 'Truncate content'}
-          >
-            {globalTruncate ? 'untruncate' : 'truncate'}
-          </button>
-          <button
-            onClick={() => setGlobalExpanded((v) => !v)}
+            onClick={() => onGlobalExpandedChange(!globalExpanded)}
             className="text-[10px] font-mono text-on-surface-variant/30 hover:text-on-surface-variant transition-colors select-none"
           >
             {globalExpanded ? 'collapse' : 'expand'}
@@ -492,7 +538,7 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
       </div>
 
       {/* Task containers */}
-      <div ref={scrollRef} className="space-y-3">
+      <div className="space-y-3">
         {displayTasks.length === 0 && taskGroups.tasks.length === 0 ? (
           <div className="bg-surface-dim border border-outline-variant/15 rounded-lg overflow-hidden">
             <div className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs">
@@ -507,7 +553,13 @@ export function ConversationView({ eventList, taskGroups, isLive }: Conversation
               key={task.id}
               task={task}
               globalExpanded={globalExpanded}
-              globalTruncate={globalTruncate}
+              sortAsc={sortAsc[task.id] ?? true}
+              onSortToggle={() => onSortAscChange((prev) => ({ ...prev, [task.id]: !(prev[task.id] ?? true) }))}
+              localExpanded={localExpanded}
+              onLocalExpandedChange={(updated) => onLocalExpandedChange(updated)}
+              savedScrollTop={scrollPositions[task.id]}
+              onScroll={(top) => onScrollPositionsChange((prev) => ({ ...prev, [task.id]: top }))}
+              rich={rich}
             />
           ))
         )}
