@@ -84,7 +84,7 @@ export default function App() {
         } : undefined}
         onBrandClick={() => goToProjects()}
       />
-      <main id="main" className="mt-14 p-4 sm:p-6 lg:p-8 min-h-screen">
+      <main id="main" className="mt-14 pb-10 p-4 sm:p-6 lg:p-8 min-h-screen">
         <Suspense fallback={<PageFallback />}>
           <div
             className="transition-opacity duration-150 ease-out"
@@ -104,12 +104,12 @@ export default function App() {
         {wsConnected ? (
           <>
             <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-            <span className="text-on-surface-variant/30">Uptime {formatUptime(displayUptime)}</span>
+            <span className="text-on-surface-variant/50">Uptime {formatUptime(displayUptime)}</span>
           </>
         ) : (
           <>
             <span className="w-1.5 h-1.5 rounded-full bg-error/60" />
-            <span className="text-on-surface-variant/40">Not connected to server</span>
+            <span className="text-on-surface-variant/50">Not connected to server</span>
           </>
         )}
       </footer>

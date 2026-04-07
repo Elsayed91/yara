@@ -168,11 +168,11 @@ function DiffLines({ hunk }: { hunk: Hunk }) {
         return (
           <div key={i} className={`flex font-mono text-xs leading-5 ${bgClass}`}>
             {/* Old line number */}
-            <span className="w-10 shrink-0 text-right pr-1 text-on-surface-variant/30 select-none">
+            <span className="w-10 shrink-0 text-right pr-1 text-on-surface-variant/50 select-none">
               {line.type !== 'addition' ? line.oldLine : ''}
             </span>
             {/* New line number */}
-            <span className="w-10 shrink-0 text-right pr-2 text-on-surface-variant/30 select-none">
+            <span className="w-10 shrink-0 text-right pr-2 text-on-surface-variant/50 select-none">
               {line.type !== 'deletion' ? line.newLine : ''}
             </span>
             {/* Marker */}
@@ -216,7 +216,7 @@ export function DiffViewer({ diff }: DiffViewerProps) {
 
   if (files.length === 0) {
     return (
-      <div className="text-on-surface-variant/40 text-xs text-center py-3 font-mono">
+      <div className="text-on-surface-variant/50 text-xs text-center py-3 font-mono">
         No diff data available
       </div>
     );

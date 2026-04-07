@@ -261,7 +261,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                     <>
                       <div className="flex items-center justify-between mb-3">
                         <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Progress</span>
-                        <span className="text-[10px] font-mono text-on-surface-variant/40">
+                        <span className="text-[10px] font-mono text-on-surface-variant/50">
                           {done}/{total} tasks
                         </span>
                       </div>
@@ -276,7 +276,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                           {done > 0 && <span className="text-on-surface-variant"><span className="text-success">{done}</span> completed</span>}
                           {running > 0 && <span className="text-primary">{running} running</span>}
                           {failed > 0 && <span className="text-error">{failed} failed</span>}
-                          {remaining > 0 && <span className="text-on-surface-variant/40">{remaining} remaining</span>}
+                          {remaining > 0 && <span className="text-on-surface-variant/50">{remaining} remaining</span>}
                         </div>
                       )}
                     </>
@@ -287,19 +287,19 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
               {/* Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-                  <div className="text-[10px] font-mono text-on-surface-variant/40 uppercase tracking-widest mb-1">Input</div>
+                  <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Input</div>
                   <div className="text-sm font-mono text-on-surface">{totalInput > 0 ? (totalInput >= 1000 ? `${(totalInput / 1000).toFixed(1)}k` : totalInput) : '—'}</div>
                 </div>
                 <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-                  <div className="text-[10px] font-mono text-on-surface-variant/40 uppercase tracking-widest mb-1">Output</div>
+                  <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Output</div>
                   <div className="text-sm font-mono text-on-surface">{totalOutput > 0 ? (totalOutput >= 1000 ? `${(totalOutput / 1000).toFixed(1)}k` : totalOutput) : '—'}</div>
                 </div>
                 <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-                  <div className="text-[10px] font-mono text-on-surface-variant/40 uppercase tracking-widest mb-1">Cost</div>
+                  <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Cost</div>
                   <div className="text-sm font-mono text-on-surface">{estimatedCost}</div>
                 </div>
                 <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-                  <div className="text-[10px] font-mono text-on-surface-variant/40 uppercase tracking-widest mb-1">Events</div>
+                  <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Events</div>
                   <div className="text-sm font-mono text-on-surface">{eventList.length}</div>
                 </div>
               </div>
@@ -325,7 +325,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   <div className="divide-y divide-outline-variant/5">
                     {[...taskGroups.tasks].reverse().slice(0, 5).map((task) => (
                       <div key={task.id} className="px-5 py-2.5 flex items-center gap-3">
-                        <span className="text-[10px] font-mono text-on-surface-variant/30">#{task.iteration}</span>
+                        <span className="text-[10px] font-mono text-on-surface-variant/50">#{task.iteration}</span>
                         <span className="text-xs text-on-surface/70 truncate flex-1">{task.title}</span>
                         <StatusBadge state={task.status} />
                       </div>
@@ -335,7 +335,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                     <div className="px-5 py-2 border-t border-outline-variant/10">
                       <button
                         onClick={() => setActiveTab('tasks-view')}
-                        className="text-[10px] font-mono text-on-surface-variant/40 hover:text-primary transition-colors"
+                        className="text-[10px] font-mono text-on-surface-variant/50 hover:text-primary transition-colors"
                       >
                         View all {taskGroups.tasks.length} tasks →
                       </button>
@@ -424,7 +424,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
         <div className="flex-1">
           {changeSummary.tasksWithDiffs === 0 ? (
             <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-12 text-center">
-              <div className="text-on-surface-variant/30 font-mono text-xs uppercase tracking-widest">
+              <div className="text-on-surface-variant/50 font-mono text-xs uppercase tracking-widest">
                 No diffs available yet
               </div>
             </div>
@@ -451,7 +451,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                         <span className="text-sm text-on-surface font-medium truncate">{task.title}</span>
                       </div>
                       <span className="text-xs font-mono shrink-0">
-                        <span className="text-on-surface-variant/40">{task.diffStats?.filesChanged ?? 0} file{(task.diffStats?.filesChanged ?? 0) !== 1 ? 's' : ''}</span>
+                        <span className="text-on-surface-variant/50">{task.diffStats?.filesChanged ?? 0} file{(task.diffStats?.filesChanged ?? 0) !== 1 ? 's' : ''}</span>
                         <span className="text-success ml-2">+{task.diffStats?.insertions ?? 0}</span>
                         <span className="text-error ml-1">-{task.diffStats?.deletions ?? 0}</span>
                       </span>
@@ -476,10 +476,10 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
           ) : conflicts.length === 0 ? (
             <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-12 text-center">
               <span className="material-symbols-outlined text-3xl text-on-surface-variant/15 mb-3 block" aria-hidden="true">check_circle</span>
-              <div className="text-on-surface-variant/30 font-mono text-xs uppercase tracking-widest">
+              <div className="text-on-surface-variant/50 font-mono text-xs uppercase tracking-widest">
                 No conflicts
               </div>
-              <p className="text-on-surface-variant/20 text-xs mt-2">Merge conflicts will appear here when detected</p>
+              <p className="text-on-surface-variant/50 text-xs mt-2">Merge conflicts will appear here when detected</p>
             </div>
           ) : selectedConflict ? (
             // Conflict detail view
@@ -499,11 +499,11 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
               <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
                 <div className="flex items-center gap-3 text-xs font-mono">
                   <span className="text-on-surface/70">{selectedConflict.branch}</span>
-                  <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">arrow_forward</span>
+                  <span className="material-symbols-outlined text-sm text-on-surface-variant/50" aria-hidden="true">arrow_forward</span>
                   <span className="text-on-surface/70">{selectedConflict.targetBranch}</span>
                 </div>
                 {selectedConflict.taskTitle && (
-                  <div className="text-[10px] font-mono text-on-surface-variant/40 mt-1">
+                  <div className="text-[10px] font-mono text-on-surface-variant/50 mt-1">
                     Task: {selectedConflict.taskTitle}
                     {selectedConflict.pipeline && <span className="ml-2">Pipeline: {selectedConflict.pipeline}</span>}
                   </div>
@@ -527,7 +527,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                     <div className="divide-y divide-outline-variant/5">
                       {selectedConflict.conflictedFiles.map((file) => (
                         <div key={file} className="px-4 py-2.5 flex items-center gap-2">
-                          <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">description</span>
+                          <span className="material-symbols-outlined text-sm text-on-surface-variant/50" aria-hidden="true">description</span>
                           <span className="text-xs font-mono text-on-surface/70 truncate">{file}</span>
                         </div>
                       ))}
@@ -573,13 +573,13 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                         {conflict.branch} → {conflict.targetBranch}
                       </div>
                       {conflict.taskTitle && (
-                        <div className="text-[10px] font-mono text-on-surface-variant/40 truncate">{conflict.taskTitle}</div>
+                        <div className="text-[10px] font-mono text-on-surface-variant/50 truncate">{conflict.taskTitle}</div>
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-on-surface-variant/30">
+                    <span className="text-[10px] font-mono text-on-surface-variant/50">
                       {conflict.conflictedFiles.length} file{conflict.conflictedFiles.length !== 1 ? 's' : ''}
                     </span>
-                    <span className="material-symbols-outlined text-sm text-on-surface-variant/20" aria-hidden="true">chevron_right</span>
+                    <span className="material-symbols-outlined text-sm text-on-surface-variant/50" aria-hidden="true">chevron_right</span>
                   </div>
                 </button>
               ))}

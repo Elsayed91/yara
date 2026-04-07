@@ -192,7 +192,7 @@ export function TaskCard({ task, defaultOpen, globalExpanded }: { task: TaskGrou
         <div className="overflow-hidden">
           <div id={`task-events-${task.id}`} className="border-t border-outline-variant/10 px-4 py-3 font-mono text-[0.8125rem] leading-relaxed space-y-0.5">
             {displayEvents.length === 0 && hiddenCount === 0 ? (
-              <div className="text-on-surface-variant/30 text-center py-4 text-xs uppercase tracking-widest">
+              <div className="text-on-surface-variant/50 text-center py-4 text-xs uppercase tracking-widest">
                 {task.status === 'running' ? 'Working...' : 'No detailed events captured'}
               </div>
             ) : (

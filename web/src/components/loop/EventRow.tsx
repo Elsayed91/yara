@@ -169,7 +169,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.started') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-primary-dim font-bold text-xs">[STARTED]</span>
         <span className="text-on-surface text-sm">{String(p.taskTitle ?? '')}</span>
       </div>
@@ -180,7 +180,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.completed') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-success font-bold text-xs">[COMPLETED]</span>
         <span className="text-on-surface text-sm">
           {String(p.taskTitle ?? '')} — {String(p.inputTokens ?? 0)}/{String(p.outputTokens ?? 0)} tokens
@@ -193,7 +193,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.failed') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-error font-bold text-xs">[FAILED]</span>
         <span className="text-error-dim text-sm">{String(p.error ?? '')}</span>
       </div>
@@ -204,7 +204,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.spawned') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-tertiary-fixed font-bold text-xs">[SPAWNED]</span>
         <span className="text-on-surface text-sm">Agent #{String(p.agentNum ?? '')} — {String(p.taskTitle ?? '')}</span>
       </div>
@@ -215,7 +215,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.done') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-success font-bold text-xs">[DONE]</span>
         <span className="text-on-surface text-sm">Agent #{String(p.agentNum ?? p.agentId ?? '')}</span>
       </div>
@@ -226,7 +226,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.failed') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-error font-bold text-xs">[FAILED]</span>
         <span className="text-error-dim text-sm">Agent #{String(p.agentNum ?? '')}: {String(p.error ?? '')}</span>
       </div>
@@ -237,7 +237,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'human.question') {
     return (
       <div className="py-2 flex items-start gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-amber-400 font-bold text-xs">[QUESTION]</span>
         <span className="text-on-surface text-sm">{String(p.question ?? '')}</span>
       </div>
@@ -248,7 +248,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'human.response') {
     return (
       <div className="py-2 flex items-start gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-green-400 font-bold text-xs">[ANSWER]</span>
         <span className="text-on-surface text-sm">{String(p.response ?? '')}</span>
       </div>
@@ -259,7 +259,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'human.timeout') {
     return (
       <div className="py-2 flex items-start gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-orange-400 font-bold text-xs">[TIMEOUT]</span>
         <span className="text-on-surface-variant text-sm">No response received for: {String(p.question ?? '')}</span>
       </div>
@@ -269,7 +269,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   // --- Default ---
   return (
     <div className="py-1.5 flex items-center gap-3">
-      <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+      <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
       <span className="text-on-surface-variant font-bold text-xs">[{event.type.split('.').pop()?.toUpperCase()}]</span>
       <span className="text-on-surface-variant text-sm">{event.type}</span>
     </div>

@@ -130,19 +130,19 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
       {/* Search + filter bar */}
       <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0">
         <div className="flex items-center bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-3 py-2 flex-1 min-w-[200px] max-w-sm">
-          <span className="material-symbols-outlined text-on-surface-variant/40 text-sm mr-2" aria-hidden="true">search</span>
+          <span className="material-symbols-outlined text-on-surface-variant/50 text-sm mr-2" aria-hidden="true">search</span>
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search projects..."
             aria-label="Search projects"
-            className="bg-transparent border-none focus:outline-none text-sm w-full text-on-surface placeholder:text-on-surface-variant/30"
+            className="bg-transparent border-none focus:outline-none text-sm w-full text-on-surface placeholder:text-on-surface-variant/50"
           />
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant/40 hover:text-on-surface-variant"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant/50 hover:text-on-surface-variant"
             >
               <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
             </button>
@@ -163,7 +163,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
             </button>
           ))}
         </div>
-        <span className="text-[10px] text-on-surface-variant/30 font-mono ml-auto">
+        <span className="text-[10px] text-on-surface-variant/50 font-mono ml-auto">
           {filtered.length}/{projects.length} project{projects.length !== 1 ? 's' : ''}
         </span>
       </div>
@@ -217,7 +217,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                       </span>
                       <div className="min-w-0 flex-1">
                         <span className="text-sm font-semibold text-on-surface block truncate">{project.name}</span>
-                        <span className="text-[10px] font-mono text-on-surface-variant/40 block truncate" title={project.dir}>
+                        <span className="text-[10px] font-mono text-on-surface-variant/50 block truncate" title={project.dir}>
                           {project.dir}
                         </span>
                       </div>
@@ -238,7 +238,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                           <span className="text-primary ml-1">({project.running} running)</span>
                         )}
                       </span>
-                      <span className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/40'}`}>
+                      <span className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}`}>
                         {project.totalProgress}%
                       </span>
                       <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
@@ -270,7 +270,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                           <span className="text-on-surface-variant/50">
                             {project.totalProgress === 100 ? 'Complete' : project.status === 'active' ? 'Processing...' : ''}
                           </span>
-                          <span className={project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/40'}>
+                          <span className={project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}>
                             {project.totalProgress}%
                           </span>
                         </div>
@@ -303,7 +303,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                               <span className="text-xs font-mono text-on-surface-variant truncate">
                                 {loop.id.slice(0, 16)}
                               </span>
-                              <span className="material-symbols-outlined text-sm text-on-surface-variant/20 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
+                              <span className="material-symbols-outlined text-sm text-on-surface-variant/50 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
                             </div>
                             <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
                               <span className="sm:col-span-2">
@@ -321,7 +321,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                                     style={{ transform: `scaleX(${progress / 100})` }}
                                   />
                                 </div>
-                                <span className="material-symbols-outlined text-sm text-on-surface-variant/20 hidden sm:inline" aria-hidden="true">chevron_right</span>
+                                <span className="material-symbols-outlined text-sm text-on-surface-variant/50 hidden sm:inline" aria-hidden="true">chevron_right</span>
                               </div>
                             </div>
                           </button>
@@ -336,7 +336,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
 
           {/* Footer */}
           <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0">
-            <span className="text-[10px] text-on-surface-variant/30 font-mono">
+            <span className="text-[10px] text-on-surface-variant/50 font-mono">
               {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {loops.length} total loop{loops.length !== 1 ? 's' : ''}
             </span>
           </div>

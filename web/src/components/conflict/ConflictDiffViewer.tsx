@@ -92,7 +92,7 @@ export function ConflictDiffViewer({ filePath, oursContent, theirsContent, confl
       {/* Diff body */}
       <div className="overflow-x-auto">
         {lines.length === 0 ? (
-          <p className="text-on-surface-variant/40 text-center py-8 text-xs uppercase tracking-widest">
+          <p className="text-on-surface-variant/50 text-center py-8 text-xs uppercase tracking-widest">
             No diff data available
           </p>
         ) : (

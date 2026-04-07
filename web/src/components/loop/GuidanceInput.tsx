@@ -40,11 +40,11 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
     <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant/10">
         <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-on-surface-variant/40 text-sm" aria-hidden="true">chat</span>
+          <span className="material-symbols-outlined text-on-surface-variant/50 text-sm" aria-hidden="true">chat</span>
           <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Guidance</span>
         </div>
         {guidanceEvents.length > 0 && (
-          <span className="text-[10px] font-mono text-on-surface-variant/30">{guidanceEvents.length} sent</span>
+          <span className="text-[10px] font-mono text-on-surface-variant/50">{guidanceEvents.length} sent</span>
         )}
       </div>
 
@@ -55,7 +55,7 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
             const p = evt.payload as { text: string; source: string };
             return (
               <div key={evt.id} className="flex gap-2 text-[10px] font-mono">
-                <span className="text-on-surface-variant/30 shrink-0">
+                <span className="text-on-surface-variant/50 shrink-0">
                   {new Date(evt.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })}
                 </span>
                 <span className="text-on-surface-variant/50">{p.source ?? 'user'}:</span>
@@ -71,6 +71,7 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
         <input
           type="text"
           value={text}
+          aria-label="Send guidance to loop"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && text.trim()) {
@@ -79,7 +80,7 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
           }}
           placeholder="Send guidance to the loop..."
           disabled={sending}
-          className="flex-1 px-2.5 py-1.5 text-xs bg-surface-dim border border-outline-variant/15 rounded focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/25"
+          className="flex-1 px-2.5 py-1.5 text-xs bg-surface-dim border border-outline-variant/15 rounded focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/40"
         />
         <button
           onClick={handleSend}

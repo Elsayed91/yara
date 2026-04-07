@@ -15,10 +15,10 @@ function RichResult(props: { text: string; className?: string }) {
   return <Suspense fallback={<span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>{props.text}</span>}><RichResultLazy {...props} /></Suspense>;
 }
 function RichEditDiff(props: { filePath: string; oldStr: string; newStr: string; className?: string }) {
-  return <Suspense fallback={<pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all text-xs">{props.oldStr ? `─ old:\n${props.oldStr}\n` : ''}+ new:\n{props.newStr}</pre>}><RichEditDiffLazy {...props} /></Suspense>;
+  return <Suspense fallback={<pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">{props.oldStr ? `─ old:\n${props.oldStr}\n` : ''}+ new:\n{props.newStr}</pre>}><RichEditDiffLazy {...props} /></Suspense>;
 }
 function RichWriteContent(props: { filePath: string; content: string; className?: string }) {
-  return <Suspense fallback={<pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all text-xs">{props.content}</pre>}><RichWriteContentLazy {...props} /></Suspense>;
+  return <Suspense fallback={<pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">{props.content}</pre>}><RichWriteContentLazy {...props} /></Suspense>;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +108,7 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   const expandBtn = canExpand ? (
     <button
       onClick={(e) => { e.stopPropagation(); onToggle(); }}
-      className="shrink-0 ml-1 text-on-surface-variant/25 hover:text-on-surface-variant/60 text-[10px] font-mono transition-colors select-none"
+      className="shrink-0 ml-1 text-on-surface-variant/50 hover:text-on-surface-variant/60 text-[10px] font-mono transition-colors select-none"
       aria-label={expanded ? 'Collapse' : 'Expand'}
     >
       {expanded ? '−' : '+'}
@@ -121,7 +121,7 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     if (!text) return null;
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         {expanded ? (
           rich ? (
             <RichMarkdown text={text} className="text-on-surface/80 flex-1 min-w-0" />
@@ -146,22 +146,22 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     if (!text) return null;
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         {expanded ? (
           rich ? (
-            <div className="text-on-surface-variant/40 italic flex-1 min-w-0">
-              <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+            <div className="text-on-surface-variant/50 italic flex-1 min-w-0">
+              <span className="text-on-surface-variant/50 not-italic mr-1">thinking</span>
               <RichMarkdown text={text} className="inline" />
             </div>
           ) : (
-            <span className="text-on-surface-variant/40 italic whitespace-pre-wrap break-all flex-1">
-              <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+            <span className="text-on-surface-variant/50 italic whitespace-pre-wrap break-all flex-1">
+              <span className="text-on-surface-variant/50 not-italic mr-1">thinking</span>
               {text}
             </span>
           )
         ) : (
-          <span className="text-on-surface-variant/40 italic truncate flex-1">
-            <span className="text-on-surface-variant/30 not-italic mr-1">thinking</span>
+          <span className="text-on-surface-variant/50 italic truncate flex-1">
+            <span className="text-on-surface-variant/50 not-italic mr-1">thinking</span>
             {text.split('\n')[0]}
           </span>
         )}
@@ -178,7 +178,7 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     const isWrite = writeFile !== undefined && writeContent !== undefined;
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <div className="text-primary/80 flex-1 min-w-0">
           <span className="mr-1" aria-hidden="true">⚡</span>
           Tool: {tool}
@@ -188,9 +188,9 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
             ) : rich && isWrite ? (
               <RichWriteContent filePath={writeFile} content={writeContent} className="mt-1 text-xs" />
             ) : rich ? (
-              <pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all mt-1 text-xs font-mono">{detail}</pre>
+              <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all mt-1 text-xs font-mono">{detail}</pre>
             ) : (
-              <pre className="text-on-surface-variant/40 whitespace-pre-wrap break-all mt-1 text-xs">
+              <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all mt-1 text-xs">
                 {detail}
               </pre>
             )
@@ -208,15 +208,15 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     if (!text) return null;
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         {expanded ? (
           rich ? (
-            <RichResult text={text} className="text-on-surface-variant/40 flex-1 min-w-0" />
+            <RichResult text={text} className="text-on-surface-variant/50 flex-1 min-w-0" />
           ) : (
-            <span className="text-on-surface-variant/40 whitespace-pre-wrap break-all flex-1">{text}</span>
+            <span className="text-on-surface-variant/50 whitespace-pre-wrap break-all flex-1">{text}</span>
           )
         ) : (
-          <span className="text-on-surface-variant/40 truncate flex-1">{text.split('\n')[0]}</span>
+          <span className="text-on-surface-variant/50 truncate flex-1">{text.split('\n')[0]}</span>
         )}
         {expandBtn}
       </div>
@@ -235,9 +235,9 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   if (event.type === 'human.question') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <span className="text-on-surface/80">
-          <span className="text-on-surface-variant/30 mr-1">question</span>
+          <span className="text-on-surface-variant/50 mr-1">question</span>
           {String(p.question ?? '')}
         </span>
       </div>
@@ -247,9 +247,9 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   if (event.type === 'human.response') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <span className="text-on-surface/80">
-          <span className="text-on-surface-variant/30 mr-1">answer</span>
+          <span className="text-on-surface-variant/50 mr-1">answer</span>
           {String(p.response ?? '')}
         </span>
       </div>
@@ -259,9 +259,9 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   if (event.type === 'human.timeout') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className="text-on-surface-variant/40">
-          <span className="text-on-surface-variant/30 mr-1">timeout</span>
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50">
+          <span className="text-on-surface-variant/50 mr-1">timeout</span>
           {String(p.question ?? '')}
         </span>
       </div>
@@ -273,8 +273,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     const hookName = String(p.hookName ?? p.name ?? '');
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className="text-on-surface-variant/40">
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50">
           hook.{label}{hookName ? `: ${hookName}` : ''}
         </span>
       </div>
@@ -284,8 +284,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   if (event.type === 'agent.spawned') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className="text-on-surface-variant/40">
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50">
           agent spawned #{String(p.agentNum ?? '')} — {String(p.taskTitle ?? '')}
         </span>
       </div>
@@ -295,8 +295,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   if (event.type === 'agent.done' || event.type === 'agent.failed') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
-        <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-        <span className="text-on-surface-variant/40">
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface-variant/50">
           agent {event.type === 'agent.done' ? 'done' : 'failed'} #{String(p.agentNum ?? p.agentId ?? '')}
           {event.type === 'agent.failed' && p.error ? ` — ${String(p.error)}` : ''}
         </span>
@@ -312,8 +312,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   // ── fallback — same quiet style ──
   return (
     <div className="flex gap-3 py-0.5 leading-relaxed">
-      <span className="text-on-surface-variant/25 shrink-0 tabular-nums">{ts}</span>
-      <span className="text-on-surface-variant/40">{event.type}</span>
+      <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+      <span className="text-on-surface-variant/50">{event.type}</span>
     </div>
   );
 }
@@ -374,7 +374,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             {task.title}
           </span>
           <span className={`text-[10px] font-mono ${
-            task.status === 'running' ? 'text-primary/60' : task.status === 'completed' ? 'text-on-surface-variant/30' : 'text-error/60'
+            task.status === 'running' ? 'text-primary/60' : task.status === 'completed' ? 'text-on-surface-variant/50' : 'text-error/60'
           }`}>
             {statusLabel}
           </span>
@@ -384,7 +384,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
           {/* Sort toggle */}
           <button
             onClick={onSortToggle}
-            className="text-on-surface-variant/30 hover:text-on-surface-variant transition-colors select-none p-0.5"
+            className="text-on-surface-variant/50 hover:text-on-surface-variant transition-colors select-none p-0.5"
             aria-label={sortAsc ? 'Sort newest first' : 'Sort oldest first'}
             title={sortAsc ? 'Oldest first' : 'Newest first'}
           >
@@ -393,7 +393,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             </svg>
           </button>
         </div>
-        <span className="text-[10px] font-mono text-on-surface-variant/30">
+        <span className="text-[10px] font-mono text-on-surface-variant/50">
           {events.length} event{events.length !== 1 ? 's' : ''}
         </span>
       </div>
@@ -405,7 +405,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
         className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs"
       >
         {sorted.length === 0 ? (
-          <div className="text-on-surface-variant/20 text-center py-12 text-xs uppercase tracking-widest">
+          <div className="text-on-surface-variant/50 text-center py-12 text-xs uppercase tracking-widest">
             {task.status === 'running' ? 'Waiting for events...' : 'No stream events yet'}
           </div>
         ) : (
@@ -492,7 +492,7 @@ export function ConversationView({
               <button
                 onClick={() => onTaskFilterChange('all')}
                 className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
-                  taskFilter === 'all' ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/40 hover:text-on-surface-variant'
+                  taskFilter === 'all' ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/50 hover:text-on-surface-variant'
                 }`}
               >All</button>
               {[...taskGroups.tasks].reverse().map((t) => (
@@ -500,7 +500,7 @@ export function ConversationView({
                   key={t.id}
                   onClick={() => onTaskFilterChange(t.id)}
                   className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
-                    taskFilter === t.id ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/40 hover:text-on-surface-variant'
+                    taskFilter === t.id ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/50 hover:text-on-surface-variant'
                   }`}
                 >#{t.iteration}</button>
               ))}
@@ -510,6 +510,7 @@ export function ConversationView({
             <select
               value={taskFilter}
               onChange={(e) => onTaskFilterChange(e.target.value)}
+              aria-label="Filter by task"
               className="bg-surface-container-high border border-outline-variant/20 rounded px-2 py-0.5 text-[10px] font-mono text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="all">All tasks</option>
@@ -523,7 +524,7 @@ export function ConversationView({
         <div className="flex items-center gap-3">
           <button
             onClick={() => onGlobalExpandedChange(!globalExpanded)}
-            className="text-[10px] font-mono text-on-surface-variant/30 hover:text-on-surface-variant transition-colors select-none"
+            className="text-[10px] font-mono text-on-surface-variant/50 hover:text-on-surface-variant transition-colors select-none"
           >
             {globalExpanded ? 'collapse' : 'expand'}
           </button>
@@ -542,7 +543,7 @@ export function ConversationView({
         {displayTasks.length === 0 && taskGroups.tasks.length === 0 ? (
           <div className="bg-surface-dim border border-outline-variant/15 rounded-lg overflow-hidden">
             <div className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs">
-              <div className="text-on-surface-variant/20 text-center py-12 text-xs uppercase tracking-widest">
+              <div className="text-on-surface-variant/50 text-center py-12 text-xs uppercase tracking-widest">
                 No stream events yet
               </div>
             </div>

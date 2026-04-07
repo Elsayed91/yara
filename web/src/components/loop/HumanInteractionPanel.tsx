@@ -159,6 +159,7 @@ export function HumanInteractionPanel({ events }: Props) {
             ref={inputRef}
             type="text"
             value={response}
+            aria-label="Respond to agent question"
             onChange={(e) => setResponse(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && response.trim()) {
@@ -167,7 +168,7 @@ export function HumanInteractionPanel({ events }: Props) {
             }}
             placeholder="Type a response..."
             disabled={sending}
-            className="flex-1 px-3 py-1.5 text-xs bg-surface-dim border border-outline-variant/20 rounded focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/30"
+            className="flex-1 px-3 py-1.5 text-xs bg-surface-dim border border-outline-variant/20 rounded focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/50"
           />
           <button
             onClick={() => handleAnswer(response)}

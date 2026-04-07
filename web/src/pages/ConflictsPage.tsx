@@ -207,7 +207,7 @@ export function ConflictsPage() {
 
 
       {loading ? (
-        <div className="text-center py-12 text-on-surface-variant/40 font-mono text-xs uppercase tracking-widest">
+        <div className="text-center py-12 text-on-surface-variant/50 font-mono text-xs uppercase tracking-widest">
           Loading...
         </div>
       ) : error ? (

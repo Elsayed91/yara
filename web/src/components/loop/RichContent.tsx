@@ -97,7 +97,7 @@ function InlineDiff({ text }: { text: string }) {
       {lines.map((line, i) => {
         if (line.startsWith('@@')) {
           return (
-            <div key={i} className="text-on-surface-variant/40 italic select-none">
+            <div key={i} className="text-on-surface-variant/50 italic select-none">
               {line}
             </div>
           );
@@ -118,7 +118,7 @@ function InlineDiff({ text }: { text: string }) {
         }
         if (line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('---') || line.startsWith('+++')) {
           return (
-            <div key={i} className="text-on-surface-variant/30">
+            <div key={i} className="text-on-surface-variant/50">
               {line}
             </div>
           );
@@ -278,7 +278,7 @@ export function RichEditDiff({ filePath, oldStr, newStr, className }: { filePath
   return (
     <div className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}>
       {/* File header */}
-      <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/40 text-[10px]">
+      <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/50 text-[10px]">
         {filePath}
       </div>
       <div className="px-0 py-1 leading-5">
@@ -318,7 +318,7 @@ export function RichWriteContent({ filePath, content, className }: { filePath: s
   const lang = langFromPath(filePath);
   return (
     <div className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}>
-      <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/40 text-[10px]">
+      <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/50 text-[10px]">
         {filePath}
       </div>
       {lang ? (
