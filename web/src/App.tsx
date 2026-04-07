@@ -29,12 +29,10 @@ function formatUptime(seconds: number) {
   return `${m}m ${s}s`;
 }
 
-export default function App() {
-  useWebSocket(`ws://${window.location.host}/ws`);
+function StatusFooter() {
   const serverUptime = useLoopStore((s) => s.serverUptime);
   const wsConnected = useLoopStore((s) => s.wsConnected);
 
-  // Local tick so uptime updates every second without waiting for server pushes
   const [localOffset, setLocalOffset] = useState(0);
   const baseRef = useRef(serverUptime);
   if (serverUptime !== baseRef.current) {
@@ -47,6 +45,26 @@ export default function App() {
     return () => clearInterval(interval);
   }, [serverUptime]);
   const displayUptime = serverUptime > 0 ? serverUptime + localOffset : 0;
+
+  return (
+    <footer className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-center gap-2 py-1.5 bg-surface-dim/80 backdrop-blur-sm border-t border-outline-variant/10 text-[10px] font-mono uppercase tracking-widest">
+      {wsConnected ? (
+        <>
+          <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+          <span className="text-on-surface-variant/50">Uptime {formatUptime(displayUptime)}</span>
+        </>
+      ) : (
+        <>
+          <span className="w-1.5 h-1.5 rounded-full bg-error/60" />
+          <span className="text-on-surface-variant/50">Not connected to server</span>
+        </>
+      )}
+    </footer>
+  );
+}
+
+export default function App() {
+  useWebSocket(`ws://${window.location.host}/ws`);
 
   const [view, setView] = useState<View>({ page: 'projects' });
   const [fadeIn, setFadeIn] = useState(true);
@@ -99,20 +117,7 @@ export default function App() {
           </div>
         </Suspense>
       </main>
-      {/* Status footer */}
-      <footer className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-center gap-2 py-1.5 bg-surface-dim/80 backdrop-blur-sm border-t border-outline-variant/10 text-[10px] font-mono uppercase tracking-widest">
-        {wsConnected ? (
-          <>
-            <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-            <span className="text-on-surface-variant/50">Uptime {formatUptime(displayUptime)}</span>
-          </>
-        ) : (
-          <>
-            <span className="w-1.5 h-1.5 rounded-full bg-error/60" />
-            <span className="text-on-surface-variant/50">Not connected to server</span>
-          </>
-        )}
-      </footer>
+      <StatusFooter />
       {/* Breathing ambient glow */}
       <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
       <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />

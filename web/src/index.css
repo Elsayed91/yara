@@ -339,12 +339,6 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--color-primary) 3%, transparent);
 }
 
-/* Glass panel for overlays */
-.glass-panel {
-  backdrop-filter: blur(12px);
-  background: color-mix(in srgb, var(--color-surface-container-highest) 80%, transparent);
-}
-
 /* Signature glow for floating elements */
 .signature-glow {
   box-shadow:
@@ -479,9 +473,11 @@ dialog::backdrop {
   border-radius: 0.25rem;
 }
 
-/* Breathing ambient glow */
-.ambient-breathe {
-  animation: breathe 6s ease-in-out infinite;
+/* Breathing ambient glow — respect reduced motion */
+@media (prefers-reduced-motion: no-preference) {
+  .ambient-breathe {
+    animation: breathe 6s ease-in-out infinite;
+  }
 }
 
 /* Status glow for running indicators */
