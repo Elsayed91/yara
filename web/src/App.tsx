@@ -1,24 +1,9 @@
-import { BrowserRouter, Routes, Route, useLocation, Link } from 'react-router-dom';
-import { lazy, Suspense, useRef, useEffect, useState } from 'react';
-import { Sidebar } from './components/layout/Sidebar';
+import { lazy, Suspense, useState, useCallback } from 'react';
 import { Header } from './components/layout/Header';
 import { useWebSocket } from './api/websocket';
 
-function NotFoundPage() {
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] text-on-surface-variant animate-entrance">
-      <span className="material-symbols-outlined text-5xl opacity-20 mb-4" aria-hidden="true">search_off</span>
-      <p className="text-lg font-semibold text-on-surface mb-1">Page not found</p>
-      <p className="text-sm opacity-60 mb-6">The page you're looking for doesn't exist.</p>
-      <Link to="/" className="text-sm font-medium text-primary hover:underline">Back to Dashboard</Link>
-    </div>
-  );
-}
-
-const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
-const LoopDetailPage = lazy(() => import('./pages/LoopDetailPage').then((m) => ({ default: m.LoopDetailPage })));
-const ConflictsPage = lazy(() => import('./pages/ConflictsPage').then((m) => ({ default: m.ConflictsPage })));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const LoopDetailPage = lazy(() => import('./pages/LoopDetailPage').then((m) => ({ default: m.LoopDetailPage })));
 
 function PageFallback() {
   return (
@@ -29,33 +14,31 @@ function PageFallback() {
   );
 }
 
-/** Cross-fade wrapper that triggers on route change */
-function PageTransition({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
-  const [visible, setVisible] = useState(true);
-  const prevKey = useRef(location.pathname);
+type View =
+  | { page: 'projects' }
+  | { page: 'loop'; loopId: string; projectName?: string };
 
-  useEffect(() => {
-    if (location.pathname !== prevKey.current) {
-      prevKey.current = location.pathname;
-      setVisible(false);
-      const t = setTimeout(() => setVisible(true), 50);
-      return () => clearTimeout(t);
-    }
-  }, [location.pathname]);
-
-  return (
-    <div
-      className="transition-opacity duration-200 ease-out"
-      style={{ opacity: visible ? 1 : 0 }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function AppLayout() {
+export default function App() {
   useWebSocket(`ws://${window.location.host}/ws`);
+
+  const [view, setView] = useState<View>({ page: 'projects' });
+  const [fadeIn, setFadeIn] = useState(true);
+
+  const navigateTo = useCallback((next: View) => {
+    setFadeIn(false);
+    setTimeout(() => {
+      setView(next);
+      setFadeIn(true);
+    }, 100);
+  }, []);
+
+  const goToProjects = useCallback(() => {
+    navigateTo({ page: 'projects' });
+  }, [navigateTo]);
+
+  const goToLoop = useCallback((loopId: string, projectName?: string) => {
+    navigateTo({ page: 'loop', loopId, projectName });
+  }, [navigateTo]);
 
   return (
     <>
@@ -65,32 +48,27 @@ function AppLayout() {
       >
         Skip to content
       </a>
-      <Header />
-      <Sidebar />
-      <main id="main" className="mt-14 p-4 sm:p-6 lg:ml-64 lg:p-8 min-h-screen">
+      <Header
+        breadcrumb={view.page === 'loop' ? { projectName: view.projectName, loopId: view.loopId, onBack: goToProjects } : undefined}
+      />
+      <main id="main" className="mt-14 p-4 sm:p-6 lg:p-8 min-h-screen">
         <Suspense fallback={<PageFallback />}>
-          <PageTransition>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/loops/:id" element={<LoopDetailPage />} />
-              <Route path="/conflicts" element={<ConflictsPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </PageTransition>
+          <div
+            className="transition-opacity duration-150 ease-out"
+            style={{ opacity: fadeIn ? 1 : 0 }}
+          >
+            {view.page === 'projects' && (
+              <ProjectsPage onSelectLoop={goToLoop} />
+            )}
+            {view.page === 'loop' && (
+              <LoopDetailPage loopId={view.loopId} onBack={goToProjects} />
+            )}
+          </div>
         </Suspense>
       </main>
       {/* Breathing ambient glow */}
       <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
       <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
     </>
-  );
-}
-
-export default function App() {
-  return (
-    <BrowserRouter>
-      <AppLayout />
-    </BrowserRouter>
   );
 }

@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useShallow } from 'zustand/shallow';
 import { useLoopStore } from '../stores/loopStore';
 import { StatusBadge } from '../components/shared/StatusBadge';
@@ -53,9 +52,8 @@ const statusConfig = {
 
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
-export function ProjectsPage() {
+export function ProjectsPage({ onSelectLoop }: { onSelectLoop?: (loopId: string, projectName?: string) => void }) {
   const loops = useLoopStore(useShallow((s) => Object.values(s.loops)));
-  const navigate = useNavigate();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -285,7 +283,7 @@ export function ProjectsPage() {
                         return (
                           <button
                             key={loop.id}
-                            onClick={() => navigate(`/loops/${loop.id}`)}
+                            onClick={() => onSelectLoop?.(loop.id, project.name)}
                             className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                           >
                             <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">

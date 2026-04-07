@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLoopStore } from '../../stores/loopStore';
-import { useLayoutStore } from '../../stores/layoutStore';
 import { useThemeStore } from '../../stores/themeStore';
 
 function formatUptime(seconds: number) {
@@ -13,7 +12,13 @@ function formatUptime(seconds: number) {
   return `${m}m ${s}s`;
 }
 
-export function Header() {
+interface BreadcrumbProps {
+  projectName?: string;
+  loopId: string;
+  onBack: () => void;
+}
+
+export function Header({ breadcrumb }: { breadcrumb?: BreadcrumbProps }) {
   const loopCount = useLoopStore((s) => Object.keys(s.loops).length);
   const runningCount = useLoopStore((s) =>
     Object.values(s.loops).filter((l) => l.state === 'running').length
@@ -26,7 +31,6 @@ export function Header() {
     }
     return total;
   });
-  const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
 
   const tokenDisplay = totalTokens >= 1_000_000
     ? `${(totalTokens / 1_000_000).toFixed(1)}M`
@@ -36,7 +40,6 @@ export function Header() {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
 
-  // Track scroll for glass header intensity (RAF-throttled)
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     let ticking = false;
@@ -53,7 +56,6 @@ export function Header() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Local tick so we don't push store updates every second.
   const [localOffset, setLocalOffset] = useState(0);
   const baseRef = useRef(serverUptime);
   if (serverUptime !== baseRef.current) {
@@ -82,19 +84,32 @@ export function Header() {
 
   return (
     <header
-      className="glass-header fixed top-0 right-0 left-0 lg:left-64 z-50 flex justify-between items-center px-4 sm:px-6 h-14 border-b border-outline-variant/15 transition-all duration-300"
+      className="glass-header fixed top-0 right-0 left-0 z-50 flex justify-between items-center px-4 sm:px-6 lg:px-8 h-14 border-b border-outline-variant/15 transition-all duration-300"
       data-scrolled={scrolled}
     >
       <div className="flex items-center gap-4 sm:gap-6">
-        <button
-          onClick={toggleSidebar}
-          aria-label="Toggle navigation menu"
-          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">menu</span>
-        </button>
+        {/* Brand — always visible */}
+        <span className="flex items-center gap-2 text-sm font-semibold text-on-surface tracking-tight shrink-0">
+          <span className="material-symbols-outlined text-base" aria-hidden="true">all_inclusive</span>
+          yara
+        </span>
 
-        {/* Daemon status — connection indicator always visible, full details on md+ */}
+        {/* Breadcrumb — when viewing a loop */}
+        {breadcrumb && (
+          <nav className="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
+            <span className="text-on-surface-variant/15">/</span>
+            <button
+              onClick={breadcrumb.onBack}
+              className="text-on-surface-variant/50 hover:text-primary transition-colors font-mono text-xs"
+            >
+              {breadcrumb.projectName || 'Projects'}
+            </button>
+            <span className="text-on-surface-variant/15">/</span>
+            <span className="text-on-surface/70 text-xs font-mono truncate max-w-[100px]">{breadcrumb.loopId.slice(0, 12)}</span>
+          </nav>
+        )}
+
+        {/* Status indicators */}
         <div className="flex items-center gap-4 text-[0.6875rem] font-mono uppercase tracking-wider">
           <span className="flex items-center gap-1.5 text-on-surface-variant">
             {displayUptime > 0 ? (
@@ -129,12 +144,6 @@ export function Header() {
           className="p-2 text-on-surface-variant hover:text-primary hover:bg-surface-container/50 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <span className="material-symbols-outlined" aria-hidden="true">{themeIcon}</span>
-        </button>
-        <button
-          aria-label="View notifications"
-          className="p-2 text-on-surface-variant hover:text-primary hover:bg-surface-container/50 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">notifications</span>
         </button>
       </div>
     </header>
