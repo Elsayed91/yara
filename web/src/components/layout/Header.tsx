@@ -1,42 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { useLoopStore } from '../../stores/loopStore';
+import { useEffect, useState } from 'react';
 import { useThemeStore } from '../../stores/themeStore';
-
-function formatUptime(seconds: number) {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m ${s}s`;
-  return `${m}m ${s}s`;
-}
 
 interface BreadcrumbProps {
   projectName?: string;
   loopId: string;
-  onBack: () => void;
+  onHome: () => void;
+  onProjectClick: () => void;
 }
 
-export function Header({ breadcrumb }: { breadcrumb?: BreadcrumbProps }) {
-  const loopCount = useLoopStore((s) => Object.keys(s.loops).length);
-  const runningCount = useLoopStore((s) =>
-    Object.values(s.loops).filter((l) => l.state === 'running').length
-  );
-  const serverUptime = useLoopStore((s) => s.serverUptime);
-  const totalTokens = useLoopStore((s) => {
-    let total = 0;
-    for (const loop of Object.values(s.loops)) {
-      total += (loop.inputTokens ?? 0) + (loop.outputTokens ?? 0);
-    }
-    return total;
-  });
-
-  const tokenDisplay = totalTokens >= 1_000_000
-    ? `${(totalTokens / 1_000_000).toFixed(1)}M`
-    : totalTokens >= 1000
-      ? `${(totalTokens / 1000).toFixed(0)}k`
-      : totalTokens > 0 ? String(totalTokens) : '';
+export function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbProps; onBrandClick?: () => void }) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
 
@@ -55,19 +27,6 @@ export function Header({ breadcrumb }: { breadcrumb?: BreadcrumbProps }) {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  const [localOffset, setLocalOffset] = useState(0);
-  const baseRef = useRef(serverUptime);
-  if (serverUptime !== baseRef.current) {
-    baseRef.current = serverUptime;
-    setLocalOffset(0);
-  }
-  useEffect(() => {
-    if (serverUptime === 0) return;
-    const interval = setInterval(() => setLocalOffset((o) => o + 1), 1000);
-    return () => clearInterval(interval);
-  }, [serverUptime]);
-  const displayUptime = serverUptime > 0 ? serverUptime + localOffset : 0;
 
   const cycleTheme = () => {
     const next = theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark';
@@ -88,18 +47,21 @@ export function Header({ breadcrumb }: { breadcrumb?: BreadcrumbProps }) {
       data-scrolled={scrolled}
     >
       <div className="flex items-center gap-4 sm:gap-6">
-        {/* Brand — always visible */}
-        <span className="flex items-center gap-2 text-sm font-semibold text-on-surface tracking-tight shrink-0">
-          <span className="material-symbols-outlined text-base" aria-hidden="true">all_inclusive</span>
-          yara
-        </span>
+        {/* Brand — always visible, clickable to go home */}
+        <button
+          onClick={onBrandClick}
+          className="flex flex-col items-center text-on-surface tracking-tight shrink-0 hover:text-primary transition-colors leading-none"
+        >
+          <span className="material-symbols-outlined text-lg" aria-hidden="true">all_inclusive</span>
+          <span className="text-[8px] font-semibold uppercase tracking-widest">yara</span>
+        </button>
 
         {/* Breadcrumb — when viewing a loop */}
         {breadcrumb && (
           <nav className="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
             <span className="text-on-surface-variant/15">/</span>
             <button
-              onClick={breadcrumb.onBack}
+              onClick={breadcrumb.onProjectClick}
               className="text-on-surface-variant/50 hover:text-primary transition-colors font-mono text-xs"
             >
               {breadcrumb.projectName || 'Projects'}
@@ -108,33 +70,6 @@ export function Header({ breadcrumb }: { breadcrumb?: BreadcrumbProps }) {
             <span className="text-on-surface/70 text-xs font-mono truncate max-w-[100px]">{breadcrumb.loopId.slice(0, 12)}</span>
           </nav>
         )}
-
-        {/* Status indicators */}
-        <div className="flex items-center gap-4 text-[0.6875rem] font-mono uppercase tracking-wider">
-          <span className="flex items-center gap-1.5 text-on-surface-variant">
-            {displayUptime > 0 ? (
-              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-            ) : (
-              <span className="w-1.5 h-1.5 rounded-full bg-outline-variant" />
-            )}
-            <span className="hidden md:inline">
-              {displayUptime > 0 ? formatUptime(displayUptime) : 'Connecting...'}
-            </span>
-          </span>
-          {runningCount > 0 && (
-            <span className="hidden md:inline text-primary font-medium">
-              {runningCount} running
-            </span>
-          )}
-          <span className="hidden md:inline text-on-surface-variant">
-            {loopCount} loop{loopCount !== 1 ? 's' : ''}
-          </span>
-          {tokenDisplay && (
-            <span className="hidden md:inline text-on-surface-variant">
-              {tokenDisplay} tokens
-            </span>
-          )}
-        </div>
       </div>
 
       <div className="flex items-center gap-1">

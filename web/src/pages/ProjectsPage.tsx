@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { useLoopStore } from '../stores/loopStore';
 import { StatusBadge } from '../components/shared/StatusBadge';
@@ -52,9 +52,9 @@ const statusConfig = {
 
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
-export function ProjectsPage({ onSelectLoop }: { onSelectLoop?: (loopId: string, projectName?: string) => void }) {
+export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (loopId: string, projectName?: string) => void; expandProject?: string }) {
   const loops = useLoopStore(useShallow((s) => Object.values(s.loops)));
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
@@ -85,6 +85,18 @@ export function ProjectsPage({ onSelectLoop }: { onSelectLoop?: (loopId: string,
       return a.name.localeCompare(b.name);
     });
   }, [loops]);
+
+  // Auto-expand a project when navigated to from breadcrumb
+  const expandedOnce = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (expandProject && expandProject !== expandedOnce.current) {
+      expandedOnce.current = expandProject;
+      const match = projects.find((p) => p.name === expandProject || p.dir === expandProject);
+      if (match) {
+        setExpanded(new Set([match.dir]));
+      }
+    }
+  }, [expandProject, projects]);
 
   const filtered = useMemo(() => {
     return projects.filter((p) => {

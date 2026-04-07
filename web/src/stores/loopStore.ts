@@ -4,10 +4,12 @@ import type { LoopSummary, YaraEvent, LoopSession } from '../types/events';
 interface LoopStore {
   loops: Record<string, LoopSummary>;
   serverUptime: number;
+  wsConnected: boolean;
   selectedLoop: LoopSession | null;
 
   setSnapshot: (loops: LoopSummary[], uptime: number) => void;
   setServerUptime: (uptime: number) => void;
+  setWsConnected: (connected: boolean) => void;
   applyEvent: (event: YaraEvent) => void;
   removeLoop: (loopId: string) => void;
   setSelectedLoop: (loop: LoopSession | null) => void;
@@ -16,6 +18,7 @@ interface LoopStore {
 export const useLoopStore = create<LoopStore>((set) => ({
   loops: {},
   serverUptime: 0,
+  wsConnected: false,
   selectedLoop: null,
 
   setSnapshot: (loops, uptime) =>
@@ -39,6 +42,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
     }),
 
   setServerUptime: (uptime) => set({ serverUptime: uptime }),
+  setWsConnected: (connected) => set({ wsConnected: connected }),
 
   applyEvent: (event) =>
     set((state) => {
