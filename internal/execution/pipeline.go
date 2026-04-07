@@ -31,6 +31,7 @@ type pipelineRunnerOptions struct {
 	PipelineNum    int
 	Tasks          []tasks.Task
 	Engine         engine.AIEngine
+	TaskSource     tasks.TaskSource
 	BaseBranch     string
 	WorktreeBase   string
 	OriginalDir    string
@@ -159,6 +160,7 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 				PipelineNum:    idx + 1,
 				Tasks:          p.tasks,
 				Engine:         opts.Engine,
+				TaskSource:     opts.TaskSource,
 				BaseBranch:     originalBaseBranch,
 				WorktreeBase:   worktreeBase,
 				OriginalDir:    opts.WorkDir,
@@ -190,11 +192,6 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 		result.TasksFailed += pr.TasksFailed
 		result.TotalInputTokens += pr.TotalInputTokens
 		result.TotalOutputTokens += pr.TotalOutputTokens
-
-		// Mark completed tasks in the task source file.
-		if pr.TasksCompleted > 0 {
-			MarkPipelineTasksComplete(opts.TaskSource, pipelineSrc, pr.PipelineName, pr.TasksCompleted)
-		}
 
 		if pr.Error != "" {
 			failedPipelines = append(failedPipelines, pr.PipelineName)
@@ -451,6 +448,13 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			pr.TasksCompleted++
 			pr.TotalInputTokens += aiResult.InputTokens
 			pr.TotalOutputTokens += aiResult.OutputTokens
+
+			// Mark complete immediately so completions survive pause/stop.
+			if opts.TaskSource != nil {
+				if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
+					ui.LogError(fmt.Sprintf("[%s] Failed to mark task %q complete: %s", opts.PipelineName, task.Title, markErr))
+				}
+			}
 
 			ui.LogSuccess(fmt.Sprintf("[%s] Task %q completed", opts.PipelineName, task.Title))
 

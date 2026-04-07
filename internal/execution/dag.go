@@ -353,11 +353,18 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TotalOutputTokens += aiResult.OutputTokens
 
 				// Compute diff.
+				// For worktrees the branch lives in the worktree directory, so we
+				// must run git there; for sandboxes the branch was committed into the
+				// main repo so opts.WorkDir is correct.
 				var diffContent string
 				var diffStatsMap map[string]any
 				if branchName != "" && originalBaseBranch != "" {
-					diffContent, _ = git.GetDiffBetween(opts.WorkDir, originalBaseBranch, branchName)
-					filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, originalBaseBranch, branchName)
+					diffDir := opts.WorkDir
+					if !agentUsedSandbox && worktreeDir != "" {
+						diffDir = worktreeDir
+					}
+					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
+					filesChanged, insertions, deletions, _ := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
 					diffStatsMap = map[string]any{
 						"filesChanged": filesChanged,
 						"insertions":   insertions,

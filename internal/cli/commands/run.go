@@ -16,6 +16,7 @@ import (
 	"github.com/Elsayed91/yara/internal/git"
 	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/notifications"
+	"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
@@ -256,6 +257,7 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 
 	taskSource := tasks.NewCachedTaskSource(innerTaskSource, nil)
 	defer taskSource.Dispose()
+	signals.Register(func() error { return taskSource.Flush() })
 
 	remaining, err := taskSource.CountRemaining()
 	if err != nil {

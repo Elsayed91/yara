@@ -14,18 +14,20 @@ import { PipelineView } from '../components/loop/PipelineView';
 import { EventRow } from '../components/loop/EventRow';
 import { TaskCard, groupEventsByTask, type TaskGroup } from '../components/loop/TaskCard';
 import { DiffViewer } from '../components/loop/DiffViewer';
+import { ConversationView } from '../components/loop/ConversationView';
 import { HumanInteractionPanel } from '../components/loop/HumanInteractionPanel';
 import { GuidanceInput } from '../components/loop/GuidanceInput';
 import { api } from '../api/rest';
 
 const EMPTY_EVENTS: YaraEvent[] = [];
 
-type Tab = 'tasks' | 'changes' | 'monitor';
+type Tab = 'tasks' | 'changes' | 'monitor' | 'test-view';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'tasks', label: 'Tasks' },
   { value: 'changes', label: 'Changes' },
   { value: 'monitor', label: 'Monitor' },
+  { value: 'test-view', label: 'Test View' },
 ];
 
 const VIRTUAL_THRESHOLD = 30;
@@ -142,10 +144,22 @@ export function LoopDetailPage() {
     }).catch(() => {}).finally(() => setFetchDone(true));
   }, [id, eventList.length, pushEvent]);
 
-  // Scroll feed to bottom on new events.
+  // Scroll feed to bottom on new events — only when user is already near bottom.
   const bottomRef = useRef<HTMLDivElement>(null);
+  const isNearBottom = useRef(true);
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const threshold = 150;
+    const onScroll = () => {
+      const scrollBottom = window.innerHeight + window.scrollY;
+      isNearBottom.current = scrollBottom >= document.body.scrollHeight - threshold;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    if (isNearBottom.current) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
   }, [eventList.length]);
 
   // Monitor tab auto-scroll ref.
@@ -182,7 +196,7 @@ export function LoopDetailPage() {
     return filtered;
   }, [eventList, monitorTaskFilter]);
   useEffect(() => {
-    if (activeTab === 'monitor') {
+    if (activeTab === 'monitor' && isNearBottom.current) {
       monitorBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [monitorEvents.length, activeTab]);
@@ -646,6 +660,14 @@ export function LoopDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeTab === 'test-view' && (
+        <ConversationView
+          eventList={eventList}
+          taskGroups={taskGroups}
+          isLive={loop?.state === 'running'}
+        />
       )}
 
       <ConfirmDialog

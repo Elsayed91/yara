@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "WebFetch(github.com)"
+      "WebFetch(github.com)",
+      "Bash(agent-browser *)"
     ]
-  }
+  },
+  "$version": 3
 }
