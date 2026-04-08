@@ -333,12 +333,6 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
-
-/* Log line hover (subtle primary tint) */
-.log-line:hover {
-  background-color: color-mix(in srgb, var(--color-primary) 3%, transparent);
-}
-
 /* Signature glow for floating elements */
 .signature-glow {
   box-shadow:
@@ -502,56 +496,6 @@ dialog::backdrop {
   overflow: hidden;
 }
 
-/* ─── Gradient border card ───
-   Uses a wrapper with gradient background + padding trick.
-   The "border" is the gradient peeking through a 1px gap. */
-.gradient-border-card {
-  position: relative;
-  background: var(--color-surface-container-lowest);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 15%, transparent);
-  transition: border-color 0.4s ease, box-shadow 0.4s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.gradient-border-card::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(
-    135deg,
-    var(--color-primary) 0%,
-    var(--color-tertiary) 50%,
-    color-mix(in srgb, var(--color-primary) 60%, var(--color-success)) 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.4s ease;
-  pointer-events: none;
-}
-.gradient-border-card:hover::before {
-  opacity: 1;
-}
-.gradient-border-card:hover {
-  border-color: transparent;
-  box-shadow: 0 4px 32px -8px color-mix(in srgb, var(--color-primary) 15%, transparent);
-  transform: translateY(-2px);
-}
-.light .gradient-border-card:hover {
-  box-shadow: 0 4px 32px -8px color-mix(in srgb, var(--color-primary) 10%, transparent);
-}
-
-/* Simpler card hover for panels (no gradient, just subtle lift) */
-.card-hover-lift {
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
-}
-.card-hover-lift:hover {
-  border-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
-  box-shadow: 0 2px 16px -4px color-mix(in srgb, var(--color-primary) 10%, transparent);
-}
-
 /* Glass header with gradient accent line */
 .glass-header {
   background: color-mix(in srgb, var(--color-background) 80%, transparent);
@@ -584,11 +528,6 @@ dialog::backdrop {
 }
 .glass-header[data-scrolled="true"]::after {
   opacity: 1;
-}
-
-/* Sidebar active indicator */
-.nav-active-bar {
-  position: relative;
 }
 
 /* Respect reduced motion preferences */

@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { api } from '../../api/rest';
+import { toast } from '../../stores/toastStore';
 import type { YaraEvent } from '../../types/events';
 
 interface Props {
@@ -27,8 +28,9 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
     try {
       await api.sendMessage(loopId, text.trim());
       setText('');
+      toast.success('Guidance sent');
     } catch {
-      // Silently handle — UI will show via event.
+      toast.error('Failed to send guidance');
     } finally {
       setSending(false);
     }

@@ -1,5 +1,8 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { Header } from './components/layout/Header';
+import { KeyboardHelp } from './components/shared/KeyboardHelp';
+import { ToastContainer } from './components/shared/ToastContainer';
+import { useHotkeys } from './hooks/useHotkeys';
 import { useWebSocket } from './api/websocket';
 import { useLoopStore } from './stores/loopStore';
 
@@ -59,6 +62,8 @@ function StatusFooter() {
           <span className="text-on-surface-variant/50">Not connected to server</span>
         </>
       )}
+      <span className="text-on-surface-variant/25 hidden sm:inline">·</span>
+      <span className="text-on-surface-variant/25 hidden sm:inline">Press <kbd className="px-1 border border-outline-variant/20 rounded text-on-surface-variant/40">?</kbd> for shortcuts</span>
     </footer>
   );
 }
@@ -68,6 +73,7 @@ export default function App() {
 
   const [view, setView] = useState<View>({ page: 'projects' });
   const [fadeIn, setFadeIn] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const navigateTo = useCallback((next: View) => {
     setFadeIn(false);
@@ -84,6 +90,35 @@ export default function App() {
   const goToLoop = useCallback((loopId: string, projectName?: string) => {
     navigateTo({ page: 'loop', loopId, projectName });
   }, [navigateTo]);
+
+  // Global hotkey — ? for help
+  useHotkeys(useMemo(() => ({
+    '?': () => setHelpOpen((o) => !o),
+  }), []));
+
+  // Escape: close help overlay first, or close ConfirmDialog, or navigate back.
+  // KeyboardHelp is a div (not a <dialog>), so we check helpOpen directly.
+  // ConfirmDialog is a <dialog> — check via DOM query.
+  const helpOpenRef = useRef(helpOpen);
+  helpOpenRef.current = helpOpen;
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      document.title = `ESC: helpOpen=${helpOpenRef.current} dialog=${!!document.querySelector('dialog[open]')} page=${view.page}`;
+      // If help overlay is open, close it (don't navigate)
+      if (helpOpenRef.current) { setHelpOpen(false); e.preventDefault(); return; }
+      // If a native dialog is open (ConfirmDialog), let it handle Escape
+      if (document.querySelector('dialog[open]')) return;
+      if (view.page === 'loop') {
+        e.preventDefault();
+        goToProjects();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [view.page, goToProjects]);
 
   return (
     <>
@@ -121,6 +156,8 @@ export default function App() {
       {/* Breathing ambient glow */}
       <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
       <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
+      <ToastContainer />
+      <KeyboardHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </>
   );
 }

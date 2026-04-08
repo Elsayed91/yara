@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { useHotkeys } from '../hooks/useHotkeys';
 // SPA: loopId and onBack passed as props instead of router
 import { useLoopSubscription } from '../api/websocket';
 import { useEventStore } from '../stores/eventStore';
@@ -13,6 +14,7 @@ import { ConversationView } from '../components/loop/ConversationView';
 import { HumanInteractionPanel } from '../components/loop/HumanInteractionPanel';
 import { GuidanceInput } from '../components/loop/GuidanceInput';
 import { api } from '../api/rest';
+import { toast } from '../stores/toastStore';
 import { ResolutionPanel } from '../components/conflict/ResolutionPanel';
 import type { ConflictInfo } from '../types/events';
 
@@ -61,7 +63,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       for (const evt of historical) {
         pushEvent(evt);
       }
-    }).catch(() => {}).finally(() => setFetchDone(true));
+    }).catch(() => toast.error('Failed to load historical events')).finally(() => setFetchDone(true));
   }, [id, eventList.length, pushEvent]);
 
   // Fetch conflicts when conflicts tab is selected
@@ -165,6 +167,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     setStopping(true);
     try {
       await api.stopLoop(id);
+      toast.success('Loop stopping after current task');
+    } catch {
+      toast.error('Failed to stop loop');
     } finally {
       setStopping(false);
       setConfirmStop(false);
@@ -175,6 +180,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     setTerminateLoading(true);
     try {
       await api.terminateLoop(id);
+      toast.success('Loop terminated');
+    } catch {
+      toast.error('Failed to terminate loop');
     } finally {
       setTerminateLoading(false);
       setConfirmTerminate(false);
@@ -185,20 +193,42 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     setContinuing(true);
     try {
       await api.continueLoop(id);
+      toast.success('Loop continued');
+    } catch {
+      toast.error('Failed to continue loop');
     } finally {
       setContinuing(false);
     }
   }, [id]);
+
+  // Keyboard shortcuts for tab switching and loop controls
+  const loopState = loop?.state;
+  useHotkeys(useMemo(() => ({
+    '1': () => setActiveTab('overview'),
+    '2': () => setActiveTab('tasks-view'),
+    '3': () => setActiveTab('conflicts'),
+    '4': () => setActiveTab('changes'),
+    'p': () => {
+      if (loopState === 'running') api.pauseLoop(id).then(() => toast.success('Loop paused')).catch(() => toast.error('Failed to pause loop'));
+      else if (loopState === 'paused') api.resumeLoop(id).then(() => toast.success('Loop resumed')).catch(() => toast.error('Failed to resume loop'));
+    },
+    's': () => {
+      if (loopState === 'running' || loopState === 'paused' || loopState === 'waiting_human') {
+        setConfirmStop(true);
+      }
+    },
+  }), [id, loopState]));
 
   return (
     <div className="flex flex-col min-h-[calc(100vh-3.5rem-4rem)]">
       {/* Tabs + inline controls */}
       <div className="flex items-center gap-3 mb-6 flex-wrap">
         <div className="flex items-center gap-1 bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-0.5">
-          {TABS.map(({ value, label }) => (
+          {TABS.map(({ value, label }, idx) => (
             <button
               key={value}
               onClick={() => setActiveTab(value)}
+              title={`${label} (${idx + 1})`}
               className={`px-4 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-md transition-all ${
                 activeTab === value
                   ? 'bg-surface-container-high text-on-surface'
@@ -213,21 +243,21 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
         {/* Loop controls — compact */}
         <div className="flex items-center gap-1.5">
           {loop?.state === 'running' && (
-            <button onClick={() => api.pauseLoop(id)} aria-label="Pause" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-outline-variant/20 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors rounded-md flex items-center gap-1.5">
+            <button onClick={() => api.pauseLoop(id).then(() => toast.success('Loop paused')).catch(() => toast.error('Failed to pause loop'))} aria-label="Pause" title="Pause loop (p)" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-outline-variant/20 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors rounded-md flex items-center gap-1.5">
               <span className="material-symbols-outlined text-xs" aria-hidden="true">pause</span>Pause
             </button>
           )}
           {loop?.state === 'paused' && (
-            <button onClick={() => api.resumeLoop(id)} aria-label="Resume" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-primary/20 text-primary hover:bg-primary/10 transition-colors rounded-md flex items-center gap-1.5">
+            <button onClick={() => api.resumeLoop(id).then(() => toast.success('Loop resumed')).catch(() => toast.error('Failed to resume loop'))} aria-label="Resume" title="Resume loop (p)" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-primary/20 text-primary hover:bg-primary/10 transition-colors rounded-md flex items-center gap-1.5">
               <span className="material-symbols-outlined text-xs" aria-hidden="true">play_arrow</span>Resume
             </button>
           )}
           {(loop?.state === 'running' || loop?.state === 'paused' || loop?.state === 'waiting_human') && (
             <>
-              <button onClick={() => setConfirmStop(true)} aria-label="Stop" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-outline-variant/20 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors rounded-md flex items-center gap-1.5">
+              <button onClick={() => setConfirmStop(true)} aria-label="Stop" title="Graceful stop after current task (s)" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-outline-variant/20 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors rounded-md flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-xs" aria-hidden="true">stop</span>Stop
               </button>
-              <button onClick={() => setConfirmTerminate(true)} aria-label="Terminate" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-error-dim/20 text-error-dim hover:bg-error-container/20 transition-colors rounded-md flex items-center gap-1.5">
+              <button onClick={() => setConfirmTerminate(true)} aria-label="Terminate" title="Immediately terminate the loop" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-error-dim/20 text-error-dim hover:bg-error-container/20 transition-colors rounded-md flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-xs" aria-hidden="true">cancel</span>Kill
               </button>
             </>
@@ -286,19 +316,19 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
 
               {/* Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
+                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total input tokens sent to the AI engine">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Input</div>
                   <div className="text-sm font-mono text-on-surface">{totalInput > 0 ? (totalInput >= 1000 ? `${(totalInput / 1000).toFixed(1)}k` : totalInput) : '—'}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
+                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total output tokens generated by the AI engine">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Output</div>
                   <div className="text-sm font-mono text-on-surface">{totalOutput > 0 ? (totalOutput >= 1000 ? `${(totalOutput / 1000).toFixed(1)}k` : totalOutput) : '—'}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
+                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Estimated API cost based on token usage">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Cost</div>
                   <div className="text-sm font-mono text-on-surface">{estimatedCost}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
+                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total WebSocket events received for this loop">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Events</div>
                   <div className="text-sm font-mono text-on-surface">{eventList.length}</div>
                 </div>
@@ -351,22 +381,22 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
               <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
                 <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-3">Configuration</div>
                 <div className="space-y-2.5">
-                  <div className="flex justify-between text-xs">
+                  <div className="flex justify-between text-xs" title="AI coding tool used to execute tasks">
                     <span className="text-on-surface-variant/50 font-mono">Engine</span>
                     <span className="text-on-surface font-mono">{loop?.engine ?? '—'}</span>
                   </div>
-                  <div className="flex justify-between text-xs">
+                  <div className="flex justify-between text-xs" title="Sequential runs tasks one at a time; Parallel uses worktrees/sandboxes">
                     <span className="text-on-surface-variant/50 font-mono">Mode</span>
                     <span className="text-on-surface font-mono">{loop?.mode ?? '—'}</span>
                   </div>
                   {(loop?.mode === 'parallel' || loop?.mode === 'pipeline') && loop?.maxParallel && (
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-xs" title="Maximum concurrent tasks">
                       <span className="text-on-surface-variant/50 font-mono">Max Parallel</span>
                       <span className="text-on-surface font-mono">{loop.maxParallel}</span>
                     </div>
                   )}
                   {pipelineCount > 0 && (
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-xs" title="Number of distinct pipeline stages">
                       <span className="text-on-surface-variant/50 font-mono">Pipelines</span>
                       <span className="text-on-surface font-mono">{pipelineCount}</span>
                     </div>
@@ -549,10 +579,10 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   )}
                   <ResolutionPanel
                     riskLevel={selectedConflict.blockedTasks && selectedConflict.blockedTasks.length > 0 ? 'HIGH' : 'LOW'}
-                    onResolveAI={async () => { await api.resolveConflictAI(selectedConflict.conflictId); setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
-                    onKeepOurs={async () => { await api.resolveConflict(selectedConflict.conflictId, 'keep_ours'); setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
-                    onAcceptTheirs={async () => { await api.resolveConflict(selectedConflict.conflictId, 'keep_theirs'); setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
-                    onAbort={async () => { await api.abortConflict(selectedConflict.conflictId); setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
+                    onResolveAI={async () => { try { await api.resolveConflictAI(selectedConflict.conflictId); toast.success('AI resolution started'); } catch { toast.error('AI resolution failed'); } setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
+                    onKeepOurs={async () => { try { await api.resolveConflict(selectedConflict.conflictId, 'keep_ours'); toast.success('Resolved — kept ours'); } catch { toast.error('Failed to resolve conflict'); } setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
+                    onAcceptTheirs={async () => { try { await api.resolveConflict(selectedConflict.conflictId, 'keep_theirs'); toast.success('Resolved — accepted theirs'); } catch { toast.error('Failed to resolve conflict'); } setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
+                    onAbort={async () => { try { await api.abortConflict(selectedConflict.conflictId); toast.info('Merge aborted'); } catch { toast.error('Failed to abort merge'); } setSelectedConflict(null); setConflicts((prev) => prev.filter((c) => c.conflictId !== selectedConflict.conflictId)); }}
                   />
                 </div>
               </div>

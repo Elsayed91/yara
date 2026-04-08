@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { useLoopStore } from '../stores/loopStore';
+import { useHotkeys } from '../hooks/useHotkeys';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import type { LoopSummary } from '../types/events';
 
@@ -57,6 +58,11 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useHotkeys(useMemo(() => ({
+    '/': () => searchRef.current?.focus(),
+  }), []));
 
   const projects = useMemo(() => {
     const byDir = new Map<string, Project>();
@@ -132,11 +138,12 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
         <div className="flex items-center bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-3 py-2 flex-1 min-w-[200px] max-w-sm">
           <span className="material-symbols-outlined text-on-surface-variant/50 text-sm mr-2" aria-hidden="true">search</span>
           <input
+            ref={searchRef}
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search projects..."
-            aria-label="Search projects"
+            aria-label="Search projects (press / to focus)"
             className="bg-transparent border-none focus:outline-none text-sm w-full text-on-surface placeholder:text-on-surface-variant/50"
           />
           {search && (

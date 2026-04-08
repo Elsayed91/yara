@@ -43,6 +43,7 @@ export function ConfirmDialog({
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onCancel();
         return;
       }
@@ -83,6 +84,7 @@ export function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
       onKeyDown={handleKeyDown}
+      onCancel={(e) => { e.preventDefault(); onCancel(); }}
       onClick={(e) => { if (e.target === dialogRef.current) onCancel(); }}
     >
       {/* Panel */}

@@ -16,10 +16,10 @@ const stateStyles: Record<string, { bg: string; text: string; dot?: string; glow
     glow: 'shadow-[0_0_12px_4px] shadow-error/35 ring-1 ring-error/30',
   },
   waiting_human: {
-    bg: 'bg-amber-500/15',
-    text: 'text-amber-500',
-    dot: 'bg-amber-500 animate-pulse',
-    glow: 'shadow-[0_0_12px_4px] shadow-amber-500/40 ring-1 ring-amber-500/30',
+    bg: 'bg-warning/15',
+    text: 'text-warning',
+    dot: 'bg-warning animate-pulse',
+    glow: 'shadow-[0_0_12px_4px] shadow-warning/40 ring-1 ring-warning/30',
   },
   resolving: {
     bg: 'bg-primary/15',
