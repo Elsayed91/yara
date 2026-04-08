@@ -1,4 +1,5 @@
 import { useMemo, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import type { YaraEvent } from '../../types/events';
 import type { TaskGroup } from './TaskCard';
 
@@ -360,6 +361,18 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
     return sortAsc ? events : [...events].reverse();
   }, [events, sortAsc]);
 
+  const virtualizer = useVirtualizer({
+    count: sorted.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 24,
+    overscan: 20,
+  });
+
+  // Re-measure all items when expand state changes (rows resize)
+  useEffect(() => {
+    virtualizer.measure();
+  }, [globalExpanded, localExpanded, virtualizer]);
+
   const statusLabel = task.status === 'running' ? 'running' : task.status === 'completed' ? 'completed' : 'failed';
 
   return (
@@ -398,7 +411,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
         </span>
       </div>
 
-      {/* Events — exact same scroll container + spacing as monitor tab */}
+      {/* Events — virtualized scroll container */}
       <div
         ref={scrollRef}
         onScroll={() => { if (scrollRef.current) onScroll(scrollRef.current.scrollTop); }}
@@ -409,19 +422,31 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             {task.status === 'running' ? 'Waiting for events...' : 'No stream events yet'}
           </div>
         ) : (
-          <div>
-            {sorted.map((evt, idx) => {
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative' }}>
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const evt = sorted[virtualRow.index];
+              const idx = virtualRow.index;
               const localState = localExpanded[evt.id] ?? null;
               const effective = localState ?? globalExpanded;
 
-              // Add spacing when switching between text/thinking and tool events
               const isToolEvent = evt.type === 'stream.tool_use' || evt.type === 'stream.tool_result';
               const prevEvt = idx > 0 ? sorted[idx - 1] : null;
               const prevIsTool = prevEvt && (prevEvt.type === 'stream.tool_use' || prevEvt.type === 'stream.tool_result');
               const needsSpacer = idx > 0 && isToolEvent !== prevIsTool;
 
               return (
-                <div key={evt.id}>
+                <div
+                  key={evt.id}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
                   {needsSpacer && <div className="h-2" />}
                   <ConversationLine
                     event={evt}
