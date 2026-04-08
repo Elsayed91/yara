@@ -392,7 +392,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             {statusLabel}
           </span>
           {task.status === 'running' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
           )}
           {/* Sort toggle */}
           <button
@@ -556,7 +556,7 @@ export function ConversationView({
 
           {isLive && (
             <span className="flex items-center gap-1.5 text-[10px] font-mono text-primary">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
               LIVE
             </span>
           )}

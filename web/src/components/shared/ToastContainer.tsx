@@ -15,6 +15,8 @@ const variantIcons = {
 export function ToastContainer() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
+  const pause = useToastStore((s) => s.pause);
+  const resume = useToastStore((s) => s.resume);
 
   if (toasts.length === 0) return null;
 
@@ -25,6 +27,10 @@ export function ToastContainer() {
           key={t.id}
           role="status"
           aria-live="polite"
+          onMouseEnter={() => pause(t.id)}
+          onMouseLeave={() => resume(t.id)}
+          onFocus={() => pause(t.id)}
+          onBlur={() => resume(t.id)}
           className={`pointer-events-auto flex items-center gap-2 px-4 py-2 bg-surface-container-highest/90 backdrop-blur-sm border rounded-md text-xs font-mono animate-entrance ${variantStyles[t.variant]}`}
         >
           <span className="material-symbols-outlined text-sm" aria-hidden="true">

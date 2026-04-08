@@ -2,7 +2,7 @@ const stateStyles: Record<string, { bg: string; text: string; dot?: string; glow
   running: {
     bg: 'bg-primary/15',
     text: 'text-primary',
-    dot: 'bg-primary animate-pulse',
+    dot: 'bg-primary motion-safe:animate-pulse',
     glow: 'shadow-[0_0_12px_4px] shadow-primary/40 ring-1 ring-primary/30',
   },
   paused: { bg: 'bg-secondary-container', text: 'text-on-secondary-container' },
@@ -18,13 +18,13 @@ const stateStyles: Record<string, { bg: string; text: string; dot?: string; glow
   waiting_human: {
     bg: 'bg-warning/15',
     text: 'text-warning',
-    dot: 'bg-warning animate-pulse',
+    dot: 'bg-warning motion-safe:animate-pulse',
     glow: 'shadow-[0_0_12px_4px] shadow-warning/40 ring-1 ring-warning/30',
   },
   resolving: {
     bg: 'bg-primary/15',
     text: 'text-primary',
-    dot: 'bg-primary animate-ping',
+    dot: 'bg-primary motion-safe:animate-ping',
     glow: 'shadow-[0_0_12px_4px] shadow-primary/40 ring-1 ring-primary/30',
   },
   resolved: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },

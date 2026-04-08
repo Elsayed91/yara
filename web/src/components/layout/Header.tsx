@@ -59,14 +59,14 @@ export function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbPr
         {/* Breadcrumb — when viewing a loop */}
         {breadcrumb && (
           <nav className="flex items-center gap-2 text-sm min-w-0 overflow-hidden" aria-label="Breadcrumb">
-            <span className="text-on-surface-variant/15">/</span>
+            <span className="text-on-surface-variant/15" aria-hidden="true">/</span>
             <button
               onClick={breadcrumb.onProjectClick}
               className="text-on-surface-variant/50 hover:text-primary transition-colors font-mono text-xs truncate max-w-[150px]"
             >
               {breadcrumb.projectName || 'Projects'}
             </button>
-            <span className="text-on-surface-variant/15">/</span>
+            <span className="text-on-surface-variant/15" aria-hidden="true">/</span>
             <span className="text-on-surface/70 text-xs font-mono truncate max-w-[100px]">{breadcrumb.loopId.slice(0, 12)}</span>
           </nav>
         )}

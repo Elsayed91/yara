@@ -4,7 +4,8 @@ import { useHotkeys } from '../hooks/useHotkeys';
 import { useLoopSubscription } from '../api/websocket';
 import { useEventStore } from '../stores/eventStore';
 import { useLoopStore } from '../stores/loopStore';
-import type { YaraEvent } from '../types/events';
+import type { YaraEvent, ConflictInfo, StreamUsagePayload, TaskStartedPayload } from '../types/events';
+import { eventPayload } from '../types/events';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { FilesModified } from '../components/loop/FilesModified';
@@ -16,7 +17,6 @@ import { GuidanceInput } from '../components/loop/GuidanceInput';
 import { api } from '../api/rest';
 import { toast } from '../stores/toastStore';
 import { ResolutionPanel } from '../components/conflict/ResolutionPanel';
-import type { ConflictInfo } from '../types/events';
 
 const EMPTY_EVENTS: YaraEvent[] = [];
 
@@ -73,7 +73,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     api.getConflicts().then((all) => {
       // Filter to conflicts belonging to this loop's tasks
       const loopConflicts = all.filter((c) =>
-        c.taskId && eventList.some((e) => e.type === 'task.started' && (e.payload as Record<string, unknown>).taskId === c.taskId)
+        c.taskId && eventList.some((e) => e.type === 'task.started' && eventPayload<TaskStartedPayload>(e).taskId === c.taskId)
       );
       // If no task-level match, show conflicts matching the loop's project
       setConflicts(loopConflicts.length > 0 ? loopConflicts : all.filter((c) => {
@@ -110,7 +110,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     let trackedCost = 0;
     for (const evt of eventList) {
       if (evt.type === 'stream.usage' || evt.type === 'task.completed') {
-        const p = evt.payload as { inputTokens: number; outputTokens: number; sessionCostUSD?: number };
+        const p = eventPayload<StreamUsagePayload>(evt);
         input += p.inputTokens ?? 0;
         output += p.outputTokens ?? 0;
         if (evt.type === 'task.completed' && p.sessionCostUSD) {

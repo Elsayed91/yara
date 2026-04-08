@@ -90,7 +90,6 @@ export function ConfirmDialog({
       {/* Panel */}
       <div className="fixed inset-0 flex items-center justify-center p-4">
         <div
-          role="document"
           className="bg-surface-container-highest/90 backdrop-blur-xl border border-outline-variant/15 rounded-lg p-6 w-full max-w-md signature-glow"
           onClick={(e) => e.stopPropagation()}
         >

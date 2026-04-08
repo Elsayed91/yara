@@ -46,6 +46,87 @@ export interface YaraEvent {
   payload: unknown;
 }
 
+/** Safely extract a typed payload, defaulting to empty object if nullish. */
+export function eventPayload<T = Record<string, unknown>>(event: { payload: unknown }): T {
+  return (event.payload ?? {}) as T;
+}
+
+// ── Payload types per event ──
+
+export interface LoopRegisteredPayload {
+  projectDir: string;
+  projectName: string;
+  engine: string;
+  mode: string;
+  taskCount: number;
+  taskFile?: string;
+}
+
+export interface LoopStateChangedPayload {
+  newState: string;
+}
+
+export interface TaskStartedPayload {
+  taskId: string;
+  taskTitle: string;
+  iteration?: number;
+  pipeline?: string;
+}
+
+export interface TaskCompletedPayload {
+  taskId?: string;
+  taskTitle: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUSD?: number;
+  sessionCostUSD?: number;
+  durationMs?: number;
+}
+
+export interface TaskFailedPayload {
+  taskId?: string;
+  taskTitle: string;
+  error?: string;
+}
+
+export interface StreamUsagePayload {
+  inputTokens?: number;
+  outputTokens?: number;
+  sessionCostUSD?: number;
+}
+
+export interface ToolUsePayload {
+  tool?: string;
+  name?: string;
+  input?: unknown;
+  summary?: string;
+}
+
+export interface TokensUpdatePayload {
+  tasksCompleted: number;
+  tasksFailed: number;
+  sessionCostUSD?: number;
+}
+
+export interface CostLimitPayload {
+  action: string;
+}
+
+export interface HumanGuidancePayload {
+  text: string;
+  source: string;
+}
+
+export interface HumanResponsePayload {
+  questionId: string;
+  response?: string;
+}
+
+export interface HumanTimeoutPayload {
+  questionId: string;
+  question?: string;
+}
+
 export type LoopState = 'running' | 'paused' | 'stopped' | 'completed' | 'failed' | 'waiting_human';
 
 export interface LoopSession {

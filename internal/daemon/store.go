@@ -243,9 +243,20 @@ func (s *Store) TrackProject(name, repoPath string) error {
 	return err
 }
 
-// UntrackProject removes a project from the database.
-func (s *Store) UntrackProject(name string) error {
-	_, err := s.db.Exec(`DELETE FROM projects WHERE name = ?`, name)
+// UntrackProject removes a project and its associated loops/events from the database.
+func (s *Store) UntrackProject(name string, repoPath string) error {
+	// Delete events belonging to loops for this project.
+	_, err := s.db.Exec(`DELETE FROM events WHERE loop_id IN (SELECT id FROM loops WHERE project_dir = ? OR project_name = ?)`, repoPath, name)
+	if err != nil {
+		return err
+	}
+	// Delete loops for this project.
+	_, err = s.db.Exec(`DELETE FROM loops WHERE project_dir = ? OR project_name = ?`, repoPath, name)
+	if err != nil {
+		return err
+	}
+	// Delete the project tracking entry.
+	_, err = s.db.Exec(`DELETE FROM projects WHERE name = ?`, name)
 	return err
 }
 

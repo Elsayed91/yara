@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/rest';
-import type { YaraEvent, HumanQuestionPayload } from '../../types/events';
+import type { YaraEvent, HumanQuestionPayload, HumanResponsePayload } from '../../types/events';
+import { eventPayload } from '../../types/events';
 
 const urgencyStyles: Record<string, { bg: string; text: string; label: string }> = {
   critical: { bg: 'bg-red-500/15', text: 'text-red-500', label: 'CRITICAL' },
@@ -26,8 +27,8 @@ export function HumanInteractionPanel({ events }: Props) {
   // Check if the current question has been answered or timed out.
   const question = questionEvent ? (questionEvent.payload as HumanQuestionPayload) : null;
   const isAnswered = question
-    ? responseEvents.some((e) => (e.payload as { questionId: string }).questionId === question.questionId) ||
-      timeoutEvents.some((e) => (e.payload as { questionId: string }).questionId === question.questionId)
+    ? responseEvents.some((e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId) ||
+      timeoutEvents.some((e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId)
     : true;
 
   const activeQuestion = question && !isAnswered ? question : null;

@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import type { YaraEvent } from '../../types/events';
+import type { YaraEvent, StreamUsagePayload } from '../../types/events';
+import { eventPayload } from '../../types/events';
 import { EventRow } from './EventRow';
 import { StatusBadge } from '../shared/StatusBadge';
 import { formatTokens } from '../../utils/format';
@@ -118,7 +119,7 @@ export function TaskCard({ task, defaultOpen, globalExpanded }: { task: TaskGrou
     let input = 0, output = 0;
     for (const e of task.events) {
       if (e.type === 'stream.usage') {
-        const p = e.payload as { inputTokens?: number; outputTokens?: number };
+        const p = eventPayload<StreamUsagePayload>(e);
         input += p.inputTokens ?? 0;
         output += p.outputTokens ?? 0;
       }

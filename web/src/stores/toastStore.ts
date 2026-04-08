@@ -7,11 +7,22 @@ export interface Toast {
 }
 
 let nextId = 0;
+const pausedToasts = new Set<string>();
 
 interface ToastStore {
   toasts: Toast[];
   add: (message: string, variant?: Toast['variant']) => void;
   dismiss: (id: string) => void;
+  pause: (id: string) => void;
+  resume: (id: string) => void;
+}
+
+function scheduleDismiss(id: string, delay: number) {
+  setTimeout(() => {
+    if (pausedToasts.has(id)) return; // paused — resume will re-schedule
+    pausedToasts.delete(id);
+    useToastStore.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  }, delay);
 }
 
 export const useToastStore = create<ToastStore>((set) => ({
@@ -19,11 +30,11 @@ export const useToastStore = create<ToastStore>((set) => ({
   add: (message, variant = 'info') => {
     const id = String(++nextId);
     set((s) => ({ toasts: [...s.toasts, { id, message, variant }] }));
-    setTimeout(() => {
-      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 4000);
+    scheduleDismiss(id, variant === 'error' ? 6000 : 4000);
   },
-  dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  dismiss: (id) => { pausedToasts.delete(id); set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })); },
+  pause: (id) => { pausedToasts.add(id); },
+  resume: (id) => { pausedToasts.delete(id); scheduleDismiss(id, 2000); },
 }));
 
 /** Convenience for use outside React components (e.g. in catch blocks). */

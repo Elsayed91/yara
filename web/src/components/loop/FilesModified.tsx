@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import type { YaraEvent } from '../../types/events';
+import type { YaraEvent, ToolUsePayload } from '../../types/events';
+import { eventPayload } from '../../types/events';
 
 function extractFiles(events: YaraEvent[]): string[] {
   const files = new Set<string>();
   for (const evt of events) {
     if (evt.type === 'stream.tool_use') {
-      const p = evt.payload as { tool: string; input: unknown };
+      const p = eventPayload<ToolUsePayload>(evt);
       // Extract file paths from tool calls (Read, Edit, Write).
       if (['Read', 'Edit', 'Write', 'read', 'edit', 'write'].includes(p.tool)) {
         const input = p.input as Record<string, unknown>;

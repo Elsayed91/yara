@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
 import { api } from '../../api/rest';
 import { toast } from '../../stores/toastStore';
-import type { YaraEvent } from '../../types/events';
+import type { YaraEvent, HumanGuidancePayload } from '../../types/events';
+import { eventPayload } from '../../types/events';
 
 interface Props {
   loopId: string;
@@ -54,7 +55,7 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
       {guidanceEvents.length > 0 && (
         <div className="px-4 py-2 space-y-1 max-h-28 overflow-y-auto border-b border-outline-variant/5">
           {guidanceEvents.slice(-5).map((evt) => {
-            const p = evt.payload as { text: string; source: string };
+            const p = eventPayload<HumanGuidancePayload>(evt);
             return (
               <div key={evt.id} className="flex gap-2 text-[10px] font-mono">
                 <span className="text-on-surface-variant/50 shrink-0">

@@ -1,48 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useShallow } from 'zustand/shallow';
-import { useLoopStore } from '../stores/loopStore';
+import { useLoopStore, selectProjects } from '../stores/loopStore';
 import { useHotkeys } from '../hooks/useHotkeys';
 import { StatusBadge } from '../components/shared/StatusBadge';
-import type { LoopSummary } from '../types/events';
-
-interface Project {
-  name: string;
-  dir: string;
-  loops: LoopSummary[];
-  running: number;
-  completed: number;
-  totalProgress: number;
-  status: 'active' | 'stopped' | 'completed' | 'idle';
-}
-
-function deriveProjectName(loop: LoopSummary): string {
-  if (loop.projectDir) {
-    const parts = loop.projectDir.split('/');
-    return parts[parts.length - 1] || loop.projectName;
-  }
-  return loop.projectName;
-}
-
-function getProjectStatus(project: Project): 'active' | 'stopped' | 'completed' | 'idle' {
-  if (project.running > 0) return 'active';
-  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
-  // Only "completed" if all loops finished AND tasks actually ran to completion
-  if (project.loops.length > 0 && project.loops.every((l) => l.state === 'completed' || l.state === 'failed')) {
-    const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
-    const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
-    if (total > 0 && done >= total) return 'completed';
-    // Loops ended but tasks didn't all finish — treat as stopped
-    if (total > 0 && done < total) return 'stopped';
-    return 'completed';
-  }
-  return 'idle';
-}
-
-function getProjectProgress(project: Project): number {
-  const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
-  const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
-  return total > 0 ? Math.round((done / total) * 100) : 0;
-}
 
 const statusConfig = {
   active: { label: 'Active', dotClass: 'bg-primary', badgeClass: 'bg-primary/10 border-primary/20 text-primary', barClass: 'bg-primary' },
@@ -54,7 +13,8 @@ const statusConfig = {
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
 export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (loopId: string, projectName?: string) => void; expandProject?: string }) {
-  const loops = useLoopStore(useShallow((s) => Object.values(s.loops)));
+  const projects = useLoopStore(selectProjects);
+  const loopCount = useLoopStore((s) => Object.keys(s.loops).length);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -63,34 +23,6 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   useHotkeys(useMemo(() => ({
     '/': () => searchRef.current?.focus(),
   }), []));
-
-  const projects = useMemo(() => {
-    const byDir = new Map<string, Project>();
-
-    for (const loop of loops) {
-      const dir = loop.projectDir || loop.projectName;
-      const name = deriveProjectName(loop);
-
-      if (!byDir.has(dir)) {
-        byDir.set(dir, { name, dir, loops: [], running: 0, completed: 0, totalProgress: 0, status: 'idle' });
-      }
-      const proj = byDir.get(dir)!;
-      proj.loops.push(loop);
-      if (loop.state === 'running') proj.running++;
-      if (loop.state === 'completed' || loop.state === 'stopped') proj.completed++;
-    }
-
-    for (const proj of byDir.values()) {
-      proj.status = getProjectStatus(proj);
-      proj.totalProgress = getProjectProgress(proj);
-    }
-
-    return Array.from(byDir.values()).sort((a, b) => {
-      if (a.running > 0 && b.running === 0) return -1;
-      if (b.running > 0 && a.running === 0) return 1;
-      return a.name.localeCompare(b.name);
-    });
-  }, [loops]);
 
   // Auto-expand a project when navigated to from breadcrumb
   const expandedOnce = useRef<string | undefined>(undefined);
@@ -231,7 +163,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                       {/* Status badge inline on mobile */}
                       <div className="sm:hidden">
                         <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'animate-pulse' : ''}`} />
+                          <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
                           {cfg.label}
                         </span>
                       </div>
@@ -259,7 +191,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                     {/* Desktop columns — hidden on mobile */}
                     <div className="hidden sm:block sm:col-span-2">
                       <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'animate-pulse' : ''}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
                         {cfg.label}
                       </span>
                     </div>
@@ -344,7 +276,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           {/* Footer */}
           <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0">
             <span className="text-[10px] text-on-surface-variant/50 font-mono">
-              {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {loops.length} total loop{loops.length !== 1 ? 's' : ''}
+              {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {loopCount} total loop{loopCount !== 1 ? 's' : ''}
             </span>
           </div>
         </div>

@@ -1,4 +1,5 @@
-import type { YaraEvent } from '../../types/events';
+import type { YaraEvent, TaskStartedPayload, TaskCompletedPayload, TaskFailedPayload } from '../../types/events';
+import { eventPayload } from '../../types/events';
 
 interface PipelineStep {
   title: string;
@@ -12,13 +13,13 @@ function deriveSteps(events: YaraEvent[]): PipelineStep[] {
 
   for (const evt of events) {
     if (evt.type === 'task.started') {
-      const p = evt.payload as { taskTitle: string };
+      const p = eventPayload<TaskStartedPayload>(evt);
       if (!currentActive) {
         steps.push({ title: p.taskTitle, status: 'active', subtitle: 'ANALYZING...' });
         currentActive = true;
       }
     } else if (evt.type === 'task.completed') {
-      const p = evt.payload as { taskTitle: string; durationMs?: number };
+      const p = eventPayload<TaskCompletedPayload>(evt);
       const existing = steps.find((s) => s.title === p.taskTitle);
       if (existing) {
         existing.status = 'complete';
@@ -28,7 +29,7 @@ function deriveSteps(events: YaraEvent[]): PipelineStep[] {
         steps.push({ title: p.taskTitle, status: 'complete', subtitle: 'COMPLETE' });
       }
     } else if (evt.type === 'task.failed') {
-      const p = evt.payload as { taskTitle: string };
+      const p = eventPayload<TaskFailedPayload>(evt);
       const existing = steps.find((s) => s.title === p.taskTitle);
       if (existing) {
         existing.status = 'complete';
@@ -74,7 +75,7 @@ export function TaskPipeline({ events }: { events: YaraEvent[] }) {
                 </div>
               ) : step.status === 'active' ? (
                 <div className="z-10 w-[19px] h-[19px] rounded-full border-2 border-primary bg-background flex items-center justify-center shrink-0">
-                  <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                  <div className="w-1.5 h-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
                 </div>
               ) : (
                 <div className="z-10 w-[19px] h-[19px] rounded-full border-2 border-outline-variant bg-background shrink-0" />

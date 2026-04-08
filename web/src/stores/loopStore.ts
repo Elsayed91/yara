@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { LoopSummary, YaraEvent, LoopSession } from '../types/events';
+import type { LoopSummary, YaraEvent, LoopSession, LoopRegisteredPayload, LoopStateChangedPayload, TaskCompletedPayload, TokensUpdatePayload, CostLimitPayload } from '../types/events';
+import { eventPayload } from '../types/events';
 
 interface LoopStore {
   loops: Record<string, LoopSummary>;
@@ -51,14 +52,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
       switch (event.type) {
         case 'loop.registered': {
-          const p = event.payload as {
-            projectDir: string;
-            projectName: string;
-            engine: string;
-            mode: string;
-            taskCount: number;
-            taskFile?: string;
-          };
+          const p = eventPayload<LoopRegisteredPayload>(event);
           loops[event.loopId] = {
             id: event.loopId,
             projectDir: p.projectDir ?? '',
@@ -90,7 +84,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
         case 'loop.state_changed': {
           if (loop) {
-            const p = event.payload as { newState: string };
+            const p = eventPayload<LoopStateChangedPayload>(event);
             loops[event.loopId] = { ...loop, state: p.newState };
           }
           break;
@@ -98,12 +92,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
         case 'task.completed': {
           if (loop) {
-            const p = event.payload as {
-              inputTokens?: number;
-              outputTokens?: number;
-              costUSD?: number;
-              sessionCostUSD?: number;
-            };
+            const p = eventPayload<TaskCompletedPayload>(event);
             loops[event.loopId] = {
               ...loop,
               tasksDone: loop.tasksDone + 1,
@@ -124,11 +113,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
         case 'tokens.update': {
           if (loop) {
-            const p = event.payload as {
-              tasksCompleted: number;
-              tasksFailed: number;
-              sessionCostUSD?: number;
-            };
+            const p = eventPayload<TokensUpdatePayload>(event);
             loops[event.loopId] = {
               ...loop,
               tasksDone: p.tasksCompleted,
@@ -140,7 +125,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
         case 'cost.limit_reached': {
           if (loop) {
-            const p = event.payload as { action: string };
+            const p = eventPayload<CostLimitPayload>(event);
             if (p.action === 'stop') {
               loops[event.loopId] = { ...loop, state: 'stopped' };
             } else if (p.action === 'pause') {
@@ -180,3 +165,76 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
   setSelectedLoop: (loop) => set({ selectedLoop: loop }),
 }));
+
+// ── Derived project selector ──
+
+export interface Project {
+  name: string;
+  dir: string;
+  loops: LoopSummary[];
+  running: number;
+  completed: number;
+  totalProgress: number;
+  status: 'active' | 'stopped' | 'completed' | 'idle';
+}
+
+function deriveProjectName(loop: LoopSummary): string {
+  if (loop.projectDir) {
+    const parts = loop.projectDir.split('/');
+    return parts[parts.length - 1] || loop.projectName;
+  }
+  return loop.projectName;
+}
+
+function getProjectStatus(project: Project): Project['status'] {
+  if (project.running > 0) return 'active';
+  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
+  if (project.loops.length > 0 && project.loops.every((l) => l.state === 'completed' || l.state === 'failed')) {
+    const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
+    const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
+    if (total > 0 && done >= total) return 'completed';
+    if (total > 0 && done < total) return 'stopped';
+    return 'completed';
+  }
+  return 'idle';
+}
+
+function getProjectProgress(project: Project): number {
+  const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
+  const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
+  return total > 0 ? Math.round((done / total) * 100) : 0;
+}
+
+let _cachedLoops: Record<string, LoopSummary> = {};
+let _cachedProjects: Project[] = [];
+
+/** Memoized selector — recomputes only when the loops record identity changes. */
+export function selectProjects(state: { loops: Record<string, LoopSummary> }): Project[] {
+  if (state.loops === _cachedLoops) return _cachedProjects;
+  _cachedLoops = state.loops;
+
+  const byDir = new Map<string, Project>();
+  for (const loop of Object.values(state.loops)) {
+    const dir = loop.projectDir || loop.projectName;
+    const name = deriveProjectName(loop);
+    if (!byDir.has(dir)) {
+      byDir.set(dir, { name, dir, loops: [], running: 0, completed: 0, totalProgress: 0, status: 'idle' });
+    }
+    const proj = byDir.get(dir)!;
+    proj.loops.push(loop);
+    if (loop.state === 'running') proj.running++;
+    if (loop.state === 'completed' || loop.state === 'stopped') proj.completed++;
+  }
+
+  for (const proj of byDir.values()) {
+    proj.status = getProjectStatus(proj);
+    proj.totalProgress = getProjectProgress(proj);
+  }
+
+  _cachedProjects = Array.from(byDir.values()).sort((a, b) => {
+    if (a.running > 0 && b.running === 0) return -1;
+    if (b.running > 0 && a.running === 0) return 1;
+    return a.name.localeCompare(b.name);
+  });
+  return _cachedProjects;
+}

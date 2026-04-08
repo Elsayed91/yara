@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { lazy, Suspense, useState, useCallback, useEffect, useRef, useMemo, Component } from 'react';
+import type { ReactNode } from 'react';
 import { Header } from './components/layout/Header';
 import { KeyboardHelp } from './components/shared/KeyboardHelp';
 import { ToastContainer } from './components/shared/ToastContainer';
@@ -16,6 +17,29 @@ function PageFallback() {
       <div className="skeleton h-3 w-48" />
     </div>
   );
+}
+
+class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[300px] text-on-surface-variant animate-entrance">
+          <span className="material-symbols-outlined text-4xl opacity-20 mb-4" aria-hidden="true">error</span>
+          <p className="text-sm font-semibold text-on-surface mb-1">Something went wrong</p>
+          <p className="text-xs opacity-60 mb-4">{this.state.error.message}</p>
+          <button
+            onClick={() => this.setState({ error: null })}
+            className="text-sm font-medium text-primary hover:underline"
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 type View =
@@ -53,7 +77,7 @@ function StatusFooter() {
     <footer className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-center gap-2 py-1.5 bg-surface-dim/80 backdrop-blur-sm border-t border-outline-variant/10 text-[10px] font-mono uppercase tracking-widest">
       {wsConnected ? (
         <>
-          <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full bg-success motion-safe:animate-pulse" />
           <span className="text-on-surface-variant/50">Uptime {formatUptime(displayUptime)}</span>
         </>
       ) : (
@@ -106,7 +130,6 @@ export default function App() {
       if (e.key !== 'Escape') return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      document.title = `ESC: helpOpen=${helpOpenRef.current} dialog=${!!document.querySelector('dialog[open]')} page=${view.page}`;
       // If help overlay is open, close it (don't navigate)
       if (helpOpenRef.current) { setHelpOpen(false); e.preventDefault(); return; }
       // If a native dialog is open (ConfirmDialog), let it handle Escape
@@ -138,19 +161,21 @@ export default function App() {
         onBrandClick={() => goToProjects()}
       />
       <main id="main" className="mt-14 pb-10 p-4 sm:p-6 lg:p-8 min-h-screen">
-        <Suspense fallback={<PageFallback />}>
-          <div
-            className="transition-opacity duration-150 ease-out"
-            style={{ opacity: fadeIn ? 1 : 0 }}
-          >
-            {view.page === 'projects' && (
-              <ProjectsPage onSelectLoop={goToLoop} expandProject={view.page === 'projects' ? view.expandProject : undefined} />
-            )}
-            {view.page === 'loop' && (
-              <LoopDetailPage loopId={view.loopId} onBack={goToProjects} />
-            )}
-          </div>
-        </Suspense>
+        <PageErrorBoundary>
+          <Suspense fallback={<PageFallback />}>
+            <div
+              className="transition-opacity duration-150 ease-out"
+              style={{ opacity: fadeIn ? 1 : 0 }}
+            >
+              {view.page === 'projects' && (
+                <ProjectsPage onSelectLoop={goToLoop} expandProject={view.page === 'projects' ? view.expandProject : undefined} />
+              )}
+              {view.page === 'loop' && (
+                <LoopDetailPage loopId={view.loopId} onBack={goToProjects} />
+              )}
+            </div>
+          </Suspense>
+        </PageErrorBoundary>
       </main>
       <StatusFooter />
       {/* Breathing ambient glow */}

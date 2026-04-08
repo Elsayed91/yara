@@ -85,7 +85,7 @@ func RunUntrack(workDir string) error {
 		return nil
 	}
 
-	if err := store.UntrackProject(project.Name); err != nil {
+	if err := store.UntrackProject(project.Name, project.RepoPath); err != nil {
 		return fmt.Errorf("failed to untrack project: %w", err)
 	}
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 
 interface Shortcut {
   key: string;
@@ -52,6 +52,41 @@ export function KeyboardHelp({ open, onClose }: { open: boolean; onClose: () => 
     }
   }, [open]);
 
+  // Focus trap: cycle focus within the panel (matches ConfirmDialog pattern)
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = panel.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
+    [onClose]
+  );
+
   if (!open) return null;
 
   const groups = [GLOBAL_SHORTCUTS, LOOP_SHORTCUTS];
@@ -70,6 +105,7 @@ export function KeyboardHelp({ open, onClose }: { open: boolean; onClose: () => 
         role="dialog"
         aria-label="Keyboard shortcuts"
         tabIndex={-1}
+        onKeyDown={handleKeyDown}
         className="relative bg-surface-container-highest/90 backdrop-blur-xl border border-outline-variant/15 rounded-2xl p-6 w-full max-w-md signature-glow outline-none"
         onClick={(e) => e.stopPropagation()}
       >
