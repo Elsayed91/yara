@@ -23,6 +23,7 @@ type ParseResult struct {
 	CleanAll    bool
 	CleanTarget string
 	ServerPort  int
+	NoUI        bool
 }
 
 // CreateCommand creates the root Cobra command with all flags.
@@ -92,6 +93,7 @@ Arguments:
 	cmd.Flags().String("max-cost-task", "", "Max cost per task in USD (hard stop)")
 	cmd.Flags().String("max-tokens-in", "", "Max input tokens per session")
 	cmd.Flags().String("max-tokens-out", "", "Max output tokens per session")
+	cmd.Flags().Bool("no-ui", false, "Don't auto-start the dashboard server")
 
 	return cmd
 }
@@ -360,6 +362,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		CleanAll:    cleanAll,
 		CleanTarget: cleanTarget,
 		ServerPort:  serverPort,
+		NoUI:        getFlagBool(flags, "no-ui"),
 	}, nil
 }
 

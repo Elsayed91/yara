@@ -329,10 +329,19 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   </div>
                   <div className="divide-y divide-outline-variant/5">
                     {[...taskGroups.tasks].reverse().slice(0, 5).map((task) => (
-                      <div key={task.id} className="px-5 py-2.5 flex items-center gap-3">
-                        <span className="text-[10px] font-mono text-on-surface-variant/50">#{task.iteration}</span>
-                        <span className="text-xs text-on-surface/70 truncate flex-1">{task.title}</span>
-                        <StatusBadge state={task.status} />
+                      <div key={task.id}>
+                        <div className="px-5 py-2.5 flex items-center gap-3">
+                          <span className="text-[10px] font-mono text-on-surface-variant/50">#{task.iteration}</span>
+                          <span className="text-xs text-on-surface/70 truncate flex-1">{task.title}</span>
+                          <StatusBadge state={task.status} />
+                        </div>
+                        {task.status === 'failed' && task.failedError && (
+                          <div className="px-5 pb-2 -mt-1">
+                            <p className="text-[10px] font-mono text-error-dim/70 truncate pl-7" title={task.failedError}>
+                              {task.failedError}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -422,6 +431,10 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
           onSortAscChange={setTvSortAsc}
           scrollPositions={tvScrollPositions}
           onScrollPositionsChange={setTvScrollPositions}
+          loopId={id}
+          loopState={loop?.state}
+          taskFile={loop?.taskFile}
+          fileState={loop?.fileState}
         />
       )}
 

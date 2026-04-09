@@ -87,6 +87,9 @@ export interface TaskFailedPayload {
   taskId?: string;
   taskTitle: string;
   error?: string;
+  retryable?: boolean;
+  deferrals?: number;
+  agentId?: string;
 }
 
 export interface StreamUsagePayload {

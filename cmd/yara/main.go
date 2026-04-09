@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Elsayed91/yara/internal/bridge"
 	"github.com/Elsayed91/yara/internal/cli"
@@ -102,8 +105,36 @@ func run(result *cli.ParseResult) error {
 		monitor.FinalizeMonitor("completed")
 	}()
 
-	// Connect to dashboard server (auto-discovers at default address if YARA_SERVER_ADDR is not set).
+	// Auto-start dashboard server if not already running (unless --no-ui).
 	serverAddr := os.Getenv("YARA_SERVER_ADDR")
+	if !result.NoUI {
+		addr := serverAddr
+		if addr == "" {
+			addr = bridge.DefaultServerAddr
+		}
+		if conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond); err != nil {
+			// Server not reachable — start it in the background.
+			selfBin, _ := os.Executable()
+			cmd := exec.Command(selfBin, "server")
+			cmd.Stdout = nil
+			cmd.Stderr = nil
+			if err := cmd.Start(); err == nil {
+				ui.LogInfo(fmt.Sprintf("Auto-started dashboard server (pid %d)", cmd.Process.Pid))
+				// Detach so it survives after this process exits.
+				cmd.Process.Release()
+				// Give the server a moment to bind.
+				for i := 0; i < 10; i++ {
+					if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
+						c.Close()
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			}
+		} else {
+			conn.Close()
+		}
+	}
 	{
 		projectName := filepath.Base(workDir)
 		mode := "sequential"

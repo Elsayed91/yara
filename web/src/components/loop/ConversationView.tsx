@@ -2,6 +2,7 @@ import { useMemo, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { YaraEvent } from '../../types/events';
 import type { TaskGroup } from './TaskCard';
+import { FailedTaskBanner } from './FailedTaskBanner';
 
 // Lazy-load rich content to keep the base bundle small
 const RichMarkdownLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichMarkdown })));
@@ -344,9 +345,13 @@ interface TaskContainerProps {
   savedScrollTop?: number;
   onScroll: (scrollTop: number) => void;
   rich?: boolean;
+  loopId?: string;
+  loopState?: string;
+  taskFile?: string;
+  fileState?: string;
 }
 
-function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpanded, onLocalExpandedChange, savedScrollTop, onScroll, rich }: TaskContainerProps) {
+function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpanded, onLocalExpandedChange, savedScrollTop, onScroll, rich, loopId, loopState, taskFile, fileState }: TaskContainerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Restore scroll position on mount
@@ -430,6 +435,19 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
         </span>
       </div>
 
+      {/* Error banner for failed tasks */}
+      {task.status === 'failed' && task.failedError && (
+        <FailedTaskBanner
+          error={task.failedError}
+          retryable={task.failedRetryable}
+          deferrals={task.failedDeferrals}
+          loopId={loopId ?? ''}
+          loopState={loopState}
+          taskFile={taskFile}
+          fileState={fileState}
+        />
+      )}
+
       {/* Events — virtualized scroll container */}
       <div
         ref={scrollRef}
@@ -503,6 +521,10 @@ export interface ConversationViewProps {
   scrollPositions: Record<string, number>;
   onScrollPositionsChange: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   rich?: boolean;
+  loopId?: string;
+  loopState?: string;
+  taskFile?: string;
+  fileState?: string;
 }
 
 export function ConversationView({
@@ -513,6 +535,7 @@ export function ConversationView({
   sortAsc, onSortAscChange,
   scrollPositions, onScrollPositionsChange,
   rich,
+  loopId, loopState, taskFile, fileState,
 }: ConversationViewProps) {
   // Filter tasks
   const displayTasks = useMemo(() => {
@@ -599,6 +622,10 @@ export function ConversationView({
               savedScrollTop={scrollPositions[task.id]}
               onScroll={(top) => onScrollPositionsChange((prev) => ({ ...prev, [task.id]: top }))}
               rich={rich}
+              loopId={loopId}
+              loopState={loopState}
+              taskFile={taskFile}
+              fileState={fileState}
             />
           ))
         )}

@@ -17,6 +17,9 @@ export interface TaskGroup {
   agentNum?: number;
   diff?: string;
   diffStats?: { filesChanged: number; insertions: number; deletions: number };
+  failedError?: string;
+  failedRetryable?: boolean;
+  failedDeferrals?: number;
 }
 
 /** Group a flat event list into per-task groups.
@@ -78,6 +81,9 @@ export function groupEventsByTask(events: YaraEvent[]): { tasks: TaskGroup[]; pr
       const target = taskId ? taskById.get(taskId) : undefined;
       if (target) {
         target.status = 'failed';
+        target.failedError = p.error != null ? String(p.error) : undefined;
+        target.failedRetryable = p.retryable === true;
+        target.failedDeferrals = p.deferrals != null ? Number(p.deferrals) : undefined;
         target.events.push(evt);
         continue;
       }
