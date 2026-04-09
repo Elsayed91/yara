@@ -84,6 +84,8 @@ type LoopConfig struct {
 	EngineArgs []string `json:"engine_args,omitempty" yaml:"engine_args,omitempty"`
 	// Merge controls conflict resolution behavior.
 	Merge MergeConfig `json:"merge,omitempty" yaml:"merge,omitempty"`
+	// Worktree runs sequential tasks in an isolated git worktree.
+	Worktree *bool `json:"worktree,omitempty" yaml:"worktree,omitempty"`
 	// BranchPerTask creates a git branch per task (sequential mode).
 	BranchPerTask *bool `json:"branch_per_task,omitempty" yaml:"branch_per_task,omitempty"`
 	// BaseBranch is the target branch for merges.

@@ -127,6 +127,7 @@ type RuntimeOptions struct {
 	AutoCommit     bool        `json:"autoCommit"`
 	BrowserEnabled BrowserMode `json:"browserEnabled"`
 	ModelOverride  *string     `json:"modelOverride,omitempty"`
+	Worktree       bool        `json:"worktree"`
 	SkipMerge      *bool       `json:"skipMerge,omitempty"`
 	EngineArgs     []string        `json:"engineArgs,omitempty"`
 	CostLimits     CostLimits      `json:"costLimits,omitempty"`

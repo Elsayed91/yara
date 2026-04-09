@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
@@ -122,7 +125,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 	// the original ID so the dashboard shows a single unified loop.
 	loopID := regPayload.ContinueLoopID
 	if loopID == "" {
-		loopID = fmt.Sprintf("loop-%d", time.Now().UnixNano())
+		loopID = deriveLoopID(regPayload.TaskFile, s.registry)
 	}
 
 	// For continued loops, update the existing session back to running.
@@ -272,4 +275,36 @@ func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// deriveLoopID builds a human-readable loop ID from the task file name
+// (e.g. "features/auth.yaml" → "auth"). Appends a numeric suffix on collision.
+func deriveLoopID(taskFile string, registry *daemon.Registry) string {
+	base := ""
+	if taskFile != "" {
+		base = filepath.Base(taskFile)
+		ext := filepath.Ext(base)
+		if ext != "" {
+			base = strings.TrimSuffix(base, ext)
+		}
+		base = strings.Trim(slugRe.ReplaceAllString(strings.ToLower(base), "-"), "-")
+	}
+	if base == "" {
+		base = "loop"
+	}
+
+	// No collision → use as-is.
+	if _, exists := registry.Get(base); !exists {
+		return base
+	}
+
+	// Append incrementing suffix until unique.
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("%s-%d", base, i)
+		if _, exists := registry.Get(candidate); !exists {
+			return candidate
+		}
+	}
 }

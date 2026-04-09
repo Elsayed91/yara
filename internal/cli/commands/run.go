@@ -63,6 +63,11 @@ func applyFileConfig(opts *config.RuntimeOptions, cfg tasks.LoopConfig, changedF
 		opts.MaxParallel = cfg.MaxParallel
 	}
 
+	// Worktree isolation.
+	if cfg.Worktree != nil && !opts.Worktree {
+		opts.Worktree = *cfg.Worktree
+	}
+
 	// Branch per task.
 	if cfg.BranchPerTask != nil && !opts.BranchPerTask {
 		opts.BranchPerTask = *cfg.BranchPerTask
@@ -310,7 +315,7 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 
 	// Get base branch if needed
 	baseBranch := options.BaseBranch
-	needsBaseBranch := options.BranchPerTask || options.CreatePR || effectiveMode == tasks.ModeParallel || effectiveMode == tasks.ModePipeline || effectiveMode == tasks.ModeDAG
+	needsBaseBranch := options.Worktree || options.BranchPerTask || options.CreatePR || effectiveMode == tasks.ModeParallel || effectiveMode == tasks.ModePipeline || effectiveMode == tasks.ModeDAG
 	if needsBaseBranch && baseBranch == "" {
 		baseBranch, err = git.GetDefaultBaseBranch(workDir)
 		if err != nil {
@@ -454,6 +459,26 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		ui.LogSuccess("Pre-loop hooks passed")
 	}
 
+	// Set up worktree isolation for sequential mode.
+	var worktreeDir, worktreeBranch string
+	if options.Worktree && effectiveMode == tasks.ModeSequential {
+		if !git.CanUseWorktrees(workDir) {
+			return fmt.Errorf("--worktree requires a git repository that supports worktrees")
+		}
+		worktreeBase, wtErr := git.GetWorktreeBase(workDir)
+		if wtErr != nil {
+			return fmt.Errorf("get worktree base: %w", wtErr)
+		}
+		wDir, wBranch, wtErr := git.CreateAgentWorktree("sequential", 0, baseBranch, worktreeBase, workDir)
+		if wtErr != nil {
+			return fmt.Errorf("create worktree: %w", wtErr)
+		}
+		worktreeDir = wDir
+		worktreeBranch = wBranch
+		execOpts.WorkDir = worktreeDir
+		ui.LogInfo(fmt.Sprintf("Running in worktree: %s (branch: %s)", worktreeDir, worktreeBranch))
+	}
+
 	var result execution.ExecutionResult
 	switch effectiveMode {
 	case tasks.ModeDAG:
@@ -464,6 +489,18 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		result, err = execution.RunParallel(execOpts)
 	default:
 		result, err = execution.RunSequential(execOpts)
+	}
+
+	// Clean up worktree if we created one.
+	if worktreeDir != "" {
+		leftInPlace, cleanErr := git.CleanupAgentWorktree(worktreeDir, worktreeBranch, workDir)
+		if cleanErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to clean up worktree: %v", cleanErr))
+		} else if leftInPlace {
+			ui.LogWarn(fmt.Sprintf("Worktree left in place (uncommitted changes): %s", worktreeDir))
+		} else {
+			ui.LogDebug("Worktree cleaned up")
+		}
 	}
 
 	if err != nil {

@@ -72,6 +72,7 @@ Arguments:
 	cmd.Flags().Bool("parallel", false, "Run tasks in parallel using worktrees")
 	cmd.Flags().Bool("all", false, "Remove all worktrees (for clean-worktrees command)")
 	cmd.Flags().String("max-parallel", "3", "Maximum parallel agents")
+	cmd.Flags().Bool("worktree", false, "Run sequential tasks in an isolated git worktree")
 	cmd.Flags().Bool("branch-per-task", false, "Create a branch for each task")
 	cmd.Flags().String("base-branch", "", "Base branch for PRs")
 	cmd.Flags().Bool("create-pr", false, "Create pull request after each task")
@@ -321,6 +322,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		MaxRetries:     maxRetries,
 		RetryDelay:     retryDelay,
 		Verbose:        getFlagBool(flags, "verbose"),
+		Worktree:       getFlagBool(flags, "worktree"),
 		BranchPerTask:  getFlagBool(flags, "branch-per-task"),
 		BaseBranch:     getFlagString(flags, "base-branch"),
 		CreatePR:       getFlagBool(flags, "create-pr"),

@@ -130,6 +130,43 @@ func TestApplyFileConfig_ExplicitDefaultValues(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "worktree from file config applied when CLI does not set it",
+			opts: config.RuntimeOptions{
+				AIEngine:    "claude",
+				MaxParallel: 3,
+				MaxRetries:  3,
+				RetryDelay:  5,
+			},
+			cfg: tasks.LoopConfig{
+				Worktree: func() *bool { b := true; return &b }(),
+			},
+			changed: []string{},
+			check: func(t *testing.T, opts config.RuntimeOptions) {
+				if !opts.Worktree {
+					t.Error("Worktree: got false, want true (file config should apply)")
+				}
+			},
+		},
+		{
+			name: "worktree from CLI not overwritten by file config",
+			opts: config.RuntimeOptions{
+				AIEngine:    "claude",
+				Worktree:    true,
+				MaxParallel: 3,
+				MaxRetries:  3,
+				RetryDelay:  5,
+			},
+			cfg: tasks.LoopConfig{
+				Worktree: func() *bool { b := false; return &b }(),
+			},
+			changed: []string{},
+			check: func(t *testing.T, opts config.RuntimeOptions) {
+				if !opts.Worktree {
+					t.Error("Worktree: got false, want true (CLI value must not be overwritten)")
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
