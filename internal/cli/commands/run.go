@@ -179,6 +179,15 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		options.CostLimits.OnLimitReached = profile.CostLimits.OnLimitReached
 	}
 
+	// Apply idle timeout from profile.
+	if profile != nil && profile.IdleTimeout != 0 {
+		if profile.IdleTimeout < 0 {
+			engine.IdleTimeout = 0 // disabled
+		} else {
+			engine.IdleTimeout = time.Duration(profile.IdleTimeout) * time.Second
+		}
+	}
+
 	ui.SetVerbose(options.Verbose)
 
 	// Determine task source type

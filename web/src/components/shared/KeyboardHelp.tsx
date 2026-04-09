@@ -27,7 +27,6 @@ const LOOP_SHORTCUTS: ShortcutGroup = {
     { key: '3', label: 'Conflicts tab' },
     { key: '4', label: 'Changes tab' },
     { key: 'p', label: 'Pause / Resume loop' },
-    { key: 's', label: 'Stop loop' },
   ],
 };
 

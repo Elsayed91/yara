@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LoopSummary, YaraEvent, LoopSession, LoopRegisteredPayload, LoopStateChangedPayload, TaskCompletedPayload, TokensUpdatePayload, CostLimitPayload } from '../types/events';
+import type { LoopSummary, YaraEvent, LoopSession, LoopRegisteredPayload, LoopStateChangedPayload, TaskCompletedPayload, TokensUpdatePayload, CostLimitPayload, DiscoveredLoop } from '../types/events';
 import { eventPayload } from '../types/events';
 
 interface LoopStore {
@@ -168,10 +168,22 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
 // ── Derived project selector ──
 
+export interface DiscoveredFile {
+  taskFile: string;
+  tasksTotal: number;
+  tasksDone: number;
+  tasksRemaining: number;
+  activeLoopID?: string;
+  lastLoopID?: string;
+  lastLoopState?: string;
+  hasNewTasks?: boolean;
+}
+
 export interface Project {
   name: string;
   dir: string;
   loops: LoopSummary[];
+  discoveredFiles: DiscoveredFile[];
   running: number;
   completed: number;
   totalProgress: number;
@@ -218,7 +230,7 @@ export function selectProjects(state: { loops: Record<string, LoopSummary> }): P
     const dir = loop.projectDir || loop.projectName;
     const name = deriveProjectName(loop);
     if (!byDir.has(dir)) {
-      byDir.set(dir, { name, dir, loops: [], running: 0, completed: 0, totalProgress: 0, status: 'idle' });
+      byDir.set(dir, { name, dir, loops: [], discoveredFiles: [], running: 0, completed: 0, totalProgress: 0, status: 'idle' });
     }
     const proj = byDir.get(dir)!;
     proj.loops.push(loop);
@@ -237,4 +249,76 @@ export function selectProjects(state: { loops: Record<string, LoopSummary> }): P
     return a.name.localeCompare(b.name);
   });
   return _cachedProjects;
+}
+
+/**
+ * Merges discovered task files into the project list. Projects that exist only
+ * in discovered data (no active loops) are added as new entries. Discovered
+ * files already represented by an active loop are skipped.
+ */
+export function mergeDiscovered(projects: Project[], discovered: DiscoveredLoop[]): Project[] {
+  if (discovered.length === 0) return projects;
+
+  // Index existing projects by dir for O(1) lookup.
+  const byDir = new Map<string, Project>();
+  // Deep-clone so we don't mutate the cached selector output.
+  for (const p of projects) {
+    byDir.set(p.dir, { ...p, discoveredFiles: [] });
+  }
+
+  // Collect all active loop IDs across all projects.
+  const activeLoopIDs = new Set<string>();
+  for (const p of projects) {
+    for (const l of p.loops) activeLoopIDs.add(l.id);
+  }
+
+  for (const d of discovered) {
+    // Skip if there's already a live loop running this file.
+    if (d.activeLoopID && activeLoopIDs.has(d.activeLoopID)) continue;
+
+    const file: DiscoveredFile = {
+      taskFile: d.taskFile,
+      tasksTotal: d.tasksTotal,
+      tasksDone: d.tasksDone,
+      tasksRemaining: d.tasksRemaining,
+      activeLoopID: d.activeLoopID,
+      lastLoopID: d.lastLoopID,
+      lastLoopState: d.lastLoopState,
+      hasNewTasks: d.hasNewTasks,
+    };
+
+    if (byDir.has(d.projectDir)) {
+      byDir.get(d.projectDir)!.discoveredFiles.push(file);
+    } else {
+      // Project exists only in discovered data — create a new entry.
+      const name = d.projectDir.split('/').pop() || d.projectName;
+      const proj: Project = {
+        name,
+        dir: d.projectDir,
+        loops: [],
+        discoveredFiles: [file],
+        running: 0,
+        completed: 0,
+        totalProgress: d.tasksTotal > 0 ? Math.round((d.tasksDone / d.tasksTotal) * 100) : 0,
+        status: d.tasksRemaining > 0 ? 'idle' : 'completed',
+      };
+      byDir.set(d.projectDir, proj);
+    }
+  }
+
+  // Recalculate progress for projects that gained discovered files.
+  for (const proj of byDir.values()) {
+    if (proj.discoveredFiles.length > 0 && proj.loops.length === 0) {
+      const total = proj.discoveredFiles.reduce((s, f) => s + f.tasksTotal, 0);
+      const done = proj.discoveredFiles.reduce((s, f) => s + f.tasksDone, 0);
+      proj.totalProgress = total > 0 ? Math.round((done / total) * 100) : 0;
+      proj.status = done >= total && total > 0 ? 'completed' : 'idle';
+    }
+  }
+
+  return Array.from(byDir.values()).sort((a, b) => {
+    if (a.running > 0 && b.running === 0) return -1;
+    if (b.running > 0 && a.running === 0) return 1;
+    return a.name.localeCompare(b.name);
+  });
 }

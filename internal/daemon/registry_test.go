@@ -75,6 +75,20 @@ func TestRegistry_Deregister(t *testing.T) {
 	}
 }
 
+func TestRegistry_DeregisterPhantomLoop(t *testing.T) {
+	reg := NewRegistry()
+	// Register a loop with 0 tasks (phantom loop scenario).
+	reg.Register(&LoopSession{ID: "loop-phantom", State: LoopStateRunning, TasksTotal: 0, TasksDone: 0})
+
+	reg.UpdateFromEvent(makeEvent(events.EventLoopDeregistered, "loop-phantom", nil))
+
+	// Phantom loop should be fully removed, not marked completed.
+	_, ok := reg.Get("loop-phantom")
+	if ok {
+		t.Fatal("expected phantom loop (0 tasks) to be removed on deregister")
+	}
+}
+
 func TestRegistry_SendCommand(t *testing.T) {
 	reg := NewRegistry()
 	reg.Register(&LoopSession{ID: "loop-1"})

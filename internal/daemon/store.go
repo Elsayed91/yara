@@ -175,7 +175,7 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 // LoadEvents loads events for a specific loop.
 func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	if limit <= 0 {
-		limit = 500
+		limit = 5000000
 	}
 
 	rows, err := s.db.Query(`SELECT id, loop_id, type, timestamp, payload FROM events WHERE loop_id = ? ORDER BY timestamp ASC LIMIT ?`, loopID, limit)

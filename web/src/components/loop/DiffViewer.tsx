@@ -1,4 +1,6 @@
 import { useState, useMemo } from 'react';
+import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { monolithTheme, langFromPath, renderSyntaxNode } from './RichContent';
 
 interface DiffViewerProps {
   diff: string;
@@ -136,54 +138,78 @@ function FileHeader({
   );
 }
 
-function DiffLines({ hunk }: { hunk: Hunk }) {
+import type { SyntaxNode } from './RichContent';
+
+function DiffLines({ hunk, language }: { hunk: Hunk; language?: string }) {
+  const hunkHeader = hunk.lines.find(l => l.type === 'hunk-header');
+  const codeLines = hunk.lines.filter(l => l.type !== 'hunk-header');
+
+  const renderLine = (line: DiffLine, content: React.ReactNode, key: number) => {
+    const bgClass =
+      line.type === 'addition'
+        ? 'bg-success/10'
+        : line.type === 'deletion'
+          ? 'bg-error/10'
+          : '';
+
+    const markerClass =
+      line.type === 'addition'
+        ? 'text-success'
+        : line.type === 'deletion'
+          ? 'text-error'
+          : 'text-transparent';
+
+    const marker =
+      line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' ';
+
+    return (
+      <div key={key} className={`flex font-mono text-xs leading-5 ${bgClass}`}>
+        <span className="w-10 shrink-0 text-right pr-1 text-on-surface-variant/50 select-none">
+          {line.type !== 'addition' ? line.oldLine : ''}
+        </span>
+        <span className="w-10 shrink-0 text-right pr-2 text-on-surface-variant/50 select-none">
+          {line.type !== 'deletion' ? line.newLine : ''}
+        </span>
+        <span className={`w-4 shrink-0 text-center select-none ${markerClass}`}>
+          {marker}
+        </span>
+        <span className="flex-1 whitespace-pre pr-3 text-on-surface/80">{content}</span>
+      </div>
+    );
+  };
+
   return (
     <>
-      {hunk.lines.map((line, i) => {
-        if (line.type === 'hunk-header') {
-          return (
-            <div key={i} className="px-3 py-1 text-on-surface-variant/50 italic text-xs font-mono select-none bg-surface-container-lowest/50">
-              {line.content}
-            </div>
-          );
-        }
-
-        const bgClass =
-          line.type === 'addition'
-            ? 'bg-success/10'
-            : line.type === 'deletion'
-              ? 'bg-error/10'
-              : '';
-
-        const markerClass =
-          line.type === 'addition'
-            ? 'text-success'
-            : line.type === 'deletion'
-              ? 'text-error'
-              : 'text-transparent';
-
-        const marker =
-          line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' ';
-
-        return (
-          <div key={i} className={`flex font-mono text-xs leading-5 ${bgClass}`}>
-            {/* Old line number */}
-            <span className="w-10 shrink-0 text-right pr-1 text-on-surface-variant/50 select-none">
-              {line.type !== 'addition' ? line.oldLine : ''}
-            </span>
-            {/* New line number */}
-            <span className="w-10 shrink-0 text-right pr-2 text-on-surface-variant/50 select-none">
-              {line.type !== 'deletion' ? line.newLine : ''}
-            </span>
-            {/* Marker */}
-            <span className={`w-4 shrink-0 text-center select-none ${markerClass}`}>
-              {marker}
-            </span>
-            {/* Content */}
-            <span className="flex-1 whitespace-pre pr-3 text-on-surface/80">{line.content}</span>
-          </div>
-        );
-      })}
+      {hunkHeader && (
+        <div className="px-3 py-1 text-on-surface-variant/50 italic text-xs font-mono select-none bg-surface-container-lowest/50">
+          {hunkHeader.content}
+        </div>
+      )}
+      {language && codeLines.length > 0 ? (
+        <SyntaxHighlighter
+          language={language}
+          style={monolithTheme}
+          wrapLines={true}
+          customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
+          renderer={({ rows, stylesheet }) => (
+            <>
+              {rows.map((row: SyntaxNode, i: number) => {
+                const line = codeLines[i];
+                if (!line) return null;
+                return renderLine(
+                  line,
+                  row.children?.map((child, j) => renderSyntaxNode(child, j, stylesheet)),
+                  i
+                );
+              })}
+            </>
+          )}
+        >
+          {codeLines.map(l => l.content).join('\n')}
+        </SyntaxHighlighter>
+      ) : (
+        codeLines.map((line, i) => renderLine(line, line.content, i))
+      )}
     </>
   );
 }
@@ -241,7 +267,7 @@ export function DiffViewer({ diff }: DiffViewerProps) {
               {isExpanded && (
                 <div className="bg-surface-container-lowest">
                   {file.hunks.map((hunk, hi) => (
-                    <DiffLines key={hi} hunk={hunk} />
+                    <DiffLines key={hi} hunk={hunk} language={langFromPath(file.path)} />
                   ))}
                 </div>
               )}

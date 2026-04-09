@@ -10,8 +10,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 
+	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/signals"
 )
 
@@ -174,6 +177,11 @@ func ExecCommand(
 // line of combined stdout/stderr as they arrive. Returns the process exit code.
 // Spawn errors are reported via onLine (matches TS reference).
 // monitorAgentID, when non-empty, appends each line to the monitor JSONL file.
+// IdleTimeout is the duration after which a streaming engine process is killed
+// if it produces no output. Set via profile.idle_timeout (seconds).
+// Zero means use the default (15 minutes). Negative means no timeout.
+var IdleTimeout = 15 * time.Minute
+
 func ExecCommandStreaming(
 	command string,
 	args []string,
@@ -242,7 +250,15 @@ func ExecCommandStreaming(
 	// Serialize onLine calls — Go has real concurrency unlike JS's single-threaded
 	// event loop, so we must protect the callback from concurrent goroutine access.
 	var mu sync.Mutex
+	var lastActivity sync.Mutex
+	lastActivityTime := time.Now()
+	updateActivity := func() {
+		lastActivity.Lock()
+		lastActivityTime = time.Now()
+		lastActivity.Unlock()
+	}
 	safeOnLine := func(line string) {
+		updateActivity()
 		mu.Lock()
 		defer mu.Unlock()
 		wrappedOnLine(line)
@@ -265,6 +281,35 @@ func ExecCommandStreaming(
 	go readLines(stdoutPipe)
 	go readLines(stderrPipe)
 
+	// Idle watchdog: kill the process if no output for IdleTimeout.
+	var idleKilled atomic.Bool
+	if IdleTimeout > 0 {
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					lastActivity.Lock()
+					idle := time.Since(lastActivityTime)
+					lastActivity.Unlock()
+					if idle > IdleTimeout {
+						diaglog.Err("engine idle watchdog triggered", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
+						safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
+						idleKilled.Store(true)
+						// Kill the process group.
+						if cmd.Process != nil {
+							syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+						}
+						return
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
 	<-done
 	<-done
 
@@ -272,6 +317,9 @@ func ExecCommandStreaming(
 		// Check if context was cancelled (signal received)
 		if ctx.Err() != nil {
 			return 130 // Standard exit code for SIGINT
+		}
+		if idleKilled.Load() {
+			return 124 // Timeout exit code (same as GNU timeout)
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
@@ -572,6 +620,8 @@ var retryablePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`ETIMEDOUT`),
 	regexp.MustCompile(`ENOTFOUND`),
 	regexp.MustCompile(`(?i)overloaded`),
+	regexp.MustCompile(`(?i)idle.*killing stuck process`),
+	regexp.MustCompile(`exit code 124`),
 }
 
 var fatalPatterns = []*regexp.Regexp{

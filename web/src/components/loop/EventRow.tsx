@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { YaraEvent } from '../../types/events';
+import { RichEditDiff, RichWriteContent } from './RichContent';
 
 function formatTimestamp(ts: string) {
   const d = new Date(ts);
@@ -7,7 +8,7 @@ function formatTimestamp(ts: string) {
 }
 
 /** Format tool input for display — extract the key field, not raw JSON */
-function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string } {
+function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; filePath: string; oldStr: string; newStr: string; content: string } {
   const tool = String(payload.tool ?? '');
   let input = payload.input;
 
@@ -17,7 +18,7 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
   }
 
   if (!input || typeof input !== 'object') {
-    return { tool, summary: String(input ?? ''), detail: '' };
+    return { tool, summary: String(input ?? ''), detail: '', filePath: '', oldStr: '', newStr: '', content: '' };
   }
 
   const obj = input as Record<string, unknown>;
@@ -50,6 +51,17 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
   } else if (tool === 'Grep' && pattern) {
     detail = `pattern: ${pattern}`;
     if (filePath) detail += `\npath: ${filePath}`;
+  } else if (tool === 'TodoWrite' && Array.isArray(obj.todos)) {
+    const todos = obj.todos as Array<Record<string, unknown>>;
+    summary = `${todos.length} item${todos.length === 1 ? '' : 's'}`;
+    const statusIcon = (s: unknown) => {
+      if (s === 'completed') return '✓';
+      if (s === 'in_progress') return '▸';
+      return '○';
+    };
+    detail = todos
+      .map((t) => `${statusIcon(t.status)} ${t.content ?? t.title ?? ''}`)
+      .join('\n');
   } else {
     // Fallback: format each key cleanly
     detail = Object.entries(obj)
@@ -58,7 +70,7 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
       .join('\n');
   }
 
-  return { tool, summary, detail: detail !== summary ? detail : '' };
+  return { tool, summary, detail: detail !== summary ? detail : '', filePath, oldStr: old_string, newStr: new_string, content };
 }
 
 const ExpandBtn = ({ expanded, onClick, className }: { expanded: boolean; onClick: () => void; className?: string }) => (
@@ -102,7 +114,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
 
   // --- Tool use (color-coded by tool type) ---
   if (event.type === 'stream.tool_use') {
-    const { tool, summary, detail } = formatToolDisplay(p);
+    const { tool, summary, detail, filePath, oldStr, newStr, content } = formatToolDisplay(p);
     const hasMore = detail.length > 0;
 
     // Color coding: read=blue, write/edit=green, search=purple, exec=amber
@@ -122,9 +134,15 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
         <div className="min-w-0 flex-1 pr-8">
           <span className={`${colors.text} font-bold`}>{tool}</span>{' '}
           {expanded && hasMore ? (
-            <pre className="text-on-surface whitespace-pre-wrap break-all mt-1 text-xs bg-surface-container-lowest/50 p-2 rounded border border-outline-variant/10">
-              {detail}
-            </pre>
+            tool === 'Edit' && filePath && (oldStr || newStr) ? (
+              <RichEditDiff filePath={filePath} oldStr={oldStr} newStr={newStr} className="mt-1" />
+            ) : tool === 'Write' && filePath && content ? (
+              <RichWriteContent filePath={filePath} content={content} className="mt-1" />
+            ) : (
+              <pre className="text-on-surface whitespace-pre-wrap break-all mt-1 text-xs bg-surface-container-lowest/50 p-2 rounded border border-outline-variant/10">
+                {detail}
+              </pre>
+            )
           ) : (
             <span className="text-on-surface">{summary}</span>
           )}

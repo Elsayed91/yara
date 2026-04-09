@@ -80,6 +80,17 @@ function toolDisplay(payload: Record<string, unknown>): { tool: string; summary:
   } else if (tool === 'Grep' && pattern) {
     detail = `pattern: ${pattern}`;
     if (filePath) detail += `\npath: ${filePath}`;
+  } else if (tool === 'TodoWrite' && Array.isArray(obj.todos)) {
+    const todos = obj.todos as Array<Record<string, unknown>>;
+    summary = ` ${todos.length} item${todos.length === 1 ? '' : 's'}`;
+    const statusIcon = (s: unknown) => {
+      if (s === 'completed') return '✓';
+      if (s === 'in_progress') return '▸';
+      return '○';
+    };
+    detail = todos
+      .map((t) => `${statusIcon(t.status)} ${t.content ?? t.title ?? ''}`)
+      .join('\n');
   } else {
     detail = Object.entries(obj)
       .filter(([, v]) => v !== undefined && v !== null && v !== '')
@@ -361,16 +372,24 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
     return sortAsc ? events : [...events].reverse();
   }, [events, sortAsc]);
 
+  // Estimate expanded rows as taller so the virtualizer allocates enough space
+  // before measureElement fires. This prevents overlap on expand toggle.
+  const estimatedHeight = globalExpanded ? 120 : 24;
+
   const virtualizer = useVirtualizer({
     count: sorted.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 24,
+    estimateSize: () => estimatedHeight,
     overscan: 20,
   });
 
-  // Re-measure all items when expand state changes (rows resize)
+  // Re-measure all items when expand state changes (rows resize).
+  // Use a microtask to ensure DOM has updated before measuring.
   useEffect(() => {
     virtualizer.measure();
+    // Double-measure after a frame to catch elements that rendered with new content.
+    const raf = requestAnimationFrame(() => virtualizer.measure());
+    return () => cancelAnimationFrame(raf);
   }, [globalExpanded, localExpanded, virtualizer]);
 
   const statusLabel = task.status === 'running' ? 'running' : task.status === 'completed' ? 'completed' : 'failed';
@@ -487,7 +506,7 @@ export interface ConversationViewProps {
 }
 
 export function ConversationView({
-  taskGroups, isLive,
+  taskGroups, isLive: _isLive,
   globalExpanded, onGlobalExpandedChange,
   taskFilter, onTaskFilterChange,
   localExpanded, onLocalExpandedChange,
@@ -554,12 +573,6 @@ export function ConversationView({
             {globalExpanded ? 'collapse' : 'expand'}
           </button>
 
-          {isLive && (
-            <span className="flex items-center gap-1.5 text-[10px] font-mono text-primary">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
-              LIVE
-            </span>
-          )}
         </div>
       </div>
 

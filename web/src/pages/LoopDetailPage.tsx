@@ -35,8 +35,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
   const loop = useLoopStore((s) => (id ? s.loops[id] : undefined));
   const pushEvent = useEventStore((s) => s.pushEvent);
   const eventList = events ?? EMPTY_EVENTS;
-  const [confirmStop, setConfirmStop] = useState(false);
-  const [stopping, setStopping] = useState(false);
   const [confirmTerminate, setConfirmTerminate] = useState(false);
   const [terminateLoading, setTerminateLoading] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -54,17 +52,17 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
   const fetchedRef = useRef(false);
   const [fetchDone, setFetchDone] = useState(false);
 
-  // Fetch historical events from REST API on mount (for completed/persisted loops).
+  // Fetch events from REST API on mount to backfill any events missed by WebSocket
+  // (e.g. lifecycle events lost to buffer overflow or reconnection gaps).
   useEffect(() => {
     if (!id || fetchedRef.current) return;
-    if (eventList.length > 0) { setFetchDone(true); return; } // Already have live events.
     fetchedRef.current = true;
     api.getLoopEvents(id).then((historical) => {
       for (const evt of historical) {
-        pushEvent(evt);
+        pushEvent(evt); // deduplicates by event ID
       }
-    }).catch(() => toast.error('Failed to load historical events')).finally(() => setFetchDone(true));
-  }, [id, eventList.length, pushEvent]);
+    }).catch(() => { /* ignore — live events may still work */ }).finally(() => setFetchDone(true));
+  }, [id, pushEvent]);
 
   // Fetch conflicts when conflicts tab is selected
   useEffect(() => {
@@ -163,19 +161,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     return { tasksWithDiffs, filesChanged, insertions, deletions };
   }, [taskGroups.tasks]);
 
-  const handleStop = useCallback(async () => {
-    setStopping(true);
-    try {
-      await api.stopLoop(id);
-      toast.success('Loop stopping after current task');
-    } catch {
-      toast.error('Failed to stop loop');
-    } finally {
-      setStopping(false);
-      setConfirmStop(false);
-    }
-  }, [id]);
-
   const handleTerminate = useCallback(async () => {
     setTerminateLoading(true);
     try {
@@ -211,11 +196,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     'p': () => {
       if (loopState === 'running') api.pauseLoop(id).then(() => toast.success('Loop paused')).catch(() => toast.error('Failed to pause loop'));
       else if (loopState === 'paused') api.resumeLoop(id).then(() => toast.success('Loop resumed')).catch(() => toast.error('Failed to resume loop'));
-    },
-    's': () => {
-      if (loopState === 'running' || loopState === 'paused' || loopState === 'waiting_human') {
-        setConfirmStop(true);
-      }
     },
   }), [id, loopState]));
 
@@ -253,14 +233,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
             </button>
           )}
           {(loop?.state === 'running' || loop?.state === 'paused' || loop?.state === 'waiting_human') && (
-            <>
-              <button onClick={() => setConfirmStop(true)} aria-label="Stop" title="Graceful stop after current task (s)" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-outline-variant/20 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors rounded-md flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-xs" aria-hidden="true">stop</span>Stop
-              </button>
-              <button onClick={() => setConfirmTerminate(true)} aria-label="Terminate" title="Immediately terminate the loop" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-error-dim/20 text-error-dim hover:bg-error-container/20 transition-colors rounded-md flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-xs" aria-hidden="true">cancel</span>Kill
-              </button>
-            </>
+            <button onClick={() => setConfirmTerminate(true)} aria-label="Kill" title="Immediately terminate the loop" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-error-dim/20 text-error-dim hover:bg-error-container/20 transition-colors rounded-md flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-xs" aria-hidden="true">cancel</span>Kill
+            </button>
           )}
           {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && loop?.taskFile && loop?.fileState === 'exists' && (
             <button onClick={handleContinue} disabled={continuing} aria-label="Continue" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-primary/20 text-primary hover:bg-primary/10 transition-colors rounded-md flex items-center gap-1.5 disabled:opacity-50">
@@ -618,16 +593,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
         </div>
       )}
 
-      <ConfirmDialog
-        open={confirmStop}
-        title="Stop Loop"
-        description="This will gracefully stop the loop after the current task completes. Any in-flight work will finish before shutdown."
-        confirmLabel="Stop"
-        confirmVariant="danger"
-        loading={stopping}
-        onConfirm={handleStop}
-        onCancel={() => setConfirmStop(false)}
-      />
       <ConfirmDialog
         open={confirmTerminate}
         title="Terminate Loop"

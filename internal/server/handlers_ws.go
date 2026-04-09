@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
+	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/gorilla/websocket"
 )
@@ -117,22 +118,37 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Assign loop ID and pre-register in the registry so the command channel
-	// exists before the async event bus processes the registration event.
-	loopID := fmt.Sprintf("loop-%d", time.Now().UnixNano())
+	// Assign loop ID. If this is a continuation of a stopped loop, reuse
+	// the original ID so the dashboard shows a single unified loop.
+	loopID := regPayload.ContinueLoopID
+	if loopID == "" {
+		loopID = fmt.Sprintf("loop-%d", time.Now().UnixNano())
+	}
 
-	s.registry.Register(&daemon.LoopSession{
-		ID:           loopID,
-		ProjectDir:   regPayload.ProjectDir,
-		ProjectName:  regPayload.ProjectName,
-		Engine:       regPayload.Engine,
-		Mode:         regPayload.Mode,
-		MaxParallel:  regPayload.MaxParallel,
-		TasksTotal:   regPayload.TaskCount,
-		TaskFile:     regPayload.TaskFile,
-		State:        daemon.LoopStateRunning,
-		RegisteredAt: time.Now(),
-	})
+	// For continued loops, update the existing session back to running.
+	// For new loops, register a fresh session.
+	if existing, ok := s.registry.Get(loopID); ok && regPayload.ContinueLoopID != "" {
+		existing.State = daemon.LoopStateRunning
+		existing.Engine = regPayload.Engine
+		existing.Mode = regPayload.Mode
+		existing.MaxParallel = regPayload.MaxParallel
+		existing.TasksTotal = regPayload.TaskCount
+		existing.TaskFile = regPayload.TaskFile
+		s.registry.Register(existing)
+	} else {
+		s.registry.Register(&daemon.LoopSession{
+			ID:           loopID,
+			ProjectDir:   regPayload.ProjectDir,
+			ProjectName:  regPayload.ProjectName,
+			Engine:       regPayload.Engine,
+			Mode:         regPayload.Mode,
+			MaxParallel:  regPayload.MaxParallel,
+			TasksTotal:   regPayload.TaskCount,
+			TaskFile:     regPayload.TaskFile,
+			State:        daemon.LoopStateRunning,
+			RegisteredAt: time.Now(),
+		})
+	}
 
 	// Get command channel (guaranteed to exist after Register).
 	cmdCh := s.registry.CommandChan(loopID)
@@ -159,6 +175,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	diaglog.Lifecycle("loop registered", "loopId", loopID, "project", regPayload.ProjectName, "tasks", regPayload.TaskCount)
 	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName)
 
 	// Forward commands to the loop in a goroutine.
@@ -202,10 +219,14 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 			// Parse the event — payload comes as raw JSON.
 			var evt events.Event
 			if err := json.Unmarshal(msg.Event, &evt); err != nil {
+				diaglog.Err("server: unmarshal event failed", err, "loopId", loopID)
 				slog.Debug("internal ws: bad event", "error", err)
 				continue
 			}
 			evt.LoopID = loopID
+			if evt.Type.IsSummaryEvent() {
+				diaglog.Event("server received", string(evt.Type), loopID, "id", evt.ID)
+			}
 			s.bus.Publish(evt)
 		}
 	}
@@ -228,6 +249,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		Timestamp: time.Now(),
 	})
 
+	diaglog.Lifecycle("loop deregistered", "loopId", loopID)
 	slog.Info("loop deregistered", "loopId", loopID)
 }
 

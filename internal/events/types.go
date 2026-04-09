@@ -94,13 +94,14 @@ type Event struct {
 // --- Payload types ---
 
 type LoopRegisteredPayload struct {
-	ProjectDir  string `json:"projectDir"`
-	ProjectName string `json:"projectName"`
-	Engine      string `json:"engine"`
-	Mode        string `json:"mode"` // "sequential" or "parallel"
-	MaxParallel int    `json:"maxParallel,omitempty"`
-	TaskCount   int    `json:"taskCount"`
-	TaskFile    string `json:"taskFile"`
+	ProjectDir     string `json:"projectDir"`
+	ProjectName    string `json:"projectName"`
+	Engine         string `json:"engine"`
+	Mode           string `json:"mode"` // "sequential" or "parallel"
+	MaxParallel    int    `json:"maxParallel,omitempty"`
+	TaskCount      int    `json:"taskCount"`
+	TaskFile       string `json:"taskFile"`
+	ContinueLoopID string `json:"continueLoopId,omitempty"` // set when resuming a stopped loop
 }
 
 type LoopStateChangedPayload struct {

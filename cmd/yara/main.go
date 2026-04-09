@@ -9,6 +9,7 @@ import (
 	"github.com/Elsayed91/yara/internal/bridge"
 	"github.com/Elsayed91/yara/internal/cli"
 	"github.com/Elsayed91/yara/internal/cli/commands"
+	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/Elsayed91/yara/internal/execution"
@@ -19,6 +20,9 @@ import (
 )
 
 func main() {
+	diaglog.Init()
+	defer diaglog.Close()
+
 	signals.Global().Setup()
 
 	signals.Register(func() error {
@@ -113,13 +117,14 @@ func run(result *cli.ParseResult) error {
 		}
 
 		sink := bridge.AutoConnect(serverAddr, events.LoopRegisteredPayload{
-			ProjectDir:  workDir,
-			ProjectName: projectName,
-			Engine:      result.Options.AIEngine,
-			Mode:        mode,
-			MaxParallel: result.Options.MaxParallel,
-			TaskCount:   taskCount,
-			TaskFile:    result.Options.TaskFile,
+			ProjectDir:     workDir,
+			ProjectName:    projectName,
+			Engine:         result.Options.AIEngine,
+			Mode:           mode,
+			MaxParallel:    result.Options.MaxParallel,
+			TaskCount:      taskCount,
+			TaskFile:       result.Options.TaskFile,
+			ContinueLoopID: os.Getenv("YARA_CONTINUE_LOOP_ID"),
 		})
 
 		if client, ok := sink.(*bridge.Client); ok {
@@ -168,6 +173,12 @@ func run(result *cli.ParseResult) error {
 			})
 
 			defer client.Close()
+			// Also register with signal handler so Ctrl+C closes the bridge
+			// (defer won't run when os.Exit is called by the signal handler).
+			signals.Register(func() error {
+				client.Close()
+				return nil
+			})
 			if serverAddr == "" {
 				serverAddr = bridge.DefaultServerAddr
 			}

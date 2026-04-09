@@ -8,7 +8,7 @@ function extractFiles(events: YaraEvent[]): string[] {
     if (evt.type === 'stream.tool_use') {
       const p = eventPayload<ToolUsePayload>(evt);
       // Extract file paths from tool calls (Read, Edit, Write).
-      if (['Read', 'Edit', 'Write', 'read', 'edit', 'write'].includes(p.tool)) {
+      if (p.tool && ['Read', 'Edit', 'Write', 'read', 'edit', 'write'].includes(p.tool)) {
         const input = p.input as Record<string, unknown>;
         const path = (input?.file_path ?? input?.path ?? '') as string;
         if (path) {

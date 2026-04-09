@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/events"
 )
 
@@ -43,7 +45,7 @@ type Registry struct {
 	store *Store
 }
 
-const maxRecentEvents = 500
+const maxRecentEvents = 2000
 
 // Store returns the underlying persistence store (may be nil).
 func (r *Registry) Store() *Store { return r.store }
@@ -254,8 +256,8 @@ func (r *Registry) SendCommand(loopID string, cmd LoopCommand) error {
 	select {
 	case ch <- cmd:
 		return nil
-	default:
-		return nil // command channel full, command is pending
+	case <-time.After(2 * time.Second):
+		return fmt.Errorf("command channel full for loop %s", loopID)
 	}
 }
 
@@ -496,6 +498,11 @@ func payloadStrings(payload any, key string) []string {
 // UpdateFromEvent applies an event to the materialized session state.
 // Payloads may be typed structs (from in-process) or map[string]any (from JSON/WebSocket).
 func (r *Registry) UpdateFromEvent(evt events.Event) {
+	// Log all lifecycle events for diagnostics.
+	if evt.Type.IsSummaryEvent() {
+		diaglog.Event("registry processing", string(evt.Type), evt.LoopID, "id", evt.ID)
+	}
+
 	// Store in recent events ring buffer.
 	r.recentEventsMu.RLock()
 	if rb, ok := r.recentEvents[evt.LoopID]; ok {
@@ -554,13 +561,32 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 
 	switch evt.Type {
 	case events.EventLoopStateChanged:
+		oldState := string(session.State)
 		if tp, ok := p.(events.LoopStateChangedPayload); ok {
 			session.State = LoopState(tp.NewState)
 		} else {
 			session.State = LoopState(payloadStr(p, "newState"))
 		}
+		diaglog.Lifecycle("loop state changed", "loopId", evt.LoopID, "from", oldState, "to", string(session.State))
 
 	case events.EventLoopDeregistered:
+		diaglog.Lifecycle("loop deregistered", "loopId", evt.LoopID, "prevState", string(session.State), "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
+		// If the loop never did any work (0 tasks), remove it entirely
+		// instead of persisting a phantom "completed" entry.
+		if session.TasksTotal == 0 && session.TasksDone == 0 {
+			delete(r.sessions, evt.LoopID)
+			if ch, ok := r.commands[evt.LoopID]; ok {
+				close(ch)
+				delete(r.commands, evt.LoopID)
+			}
+			r.recentEventsMu.Lock()
+			delete(r.recentEvents, evt.LoopID)
+			r.recentEventsMu.Unlock()
+			if r.store != nil {
+				r.store.DeleteLoop(evt.LoopID)
+			}
+			return
+		}
 		if session.State == LoopStateRunning || session.State == LoopStatePaused {
 			session.State = LoopStateCompleted
 		}
@@ -568,6 +594,7 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 
 	case events.EventTaskCompleted:
 		session.TasksDone++
+		diaglog.Lifecycle("task completed", "loopId", evt.LoopID, "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
 		if tp, ok := p.(events.TaskCompletedPayload); ok {
 			session.InputTokens += tp.InputTokens
 			session.OutputTokens += tp.OutputTokens

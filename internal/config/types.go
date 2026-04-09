@@ -102,6 +102,7 @@ type Profile struct {
 	HITL          HITL          `yaml:"hitl,omitempty" json:"hitl,omitempty"`
 	Hooks         HooksConfig   `yaml:"hooks,omitempty" json:"hooks,omitempty"`
 	CostLimits    CostLimits    `yaml:"cost_limits,omitempty" json:"costLimits,omitempty"`
+	IdleTimeout   int           `yaml:"idle_timeout,omitempty" json:"idleTimeout,omitempty"` // seconds; kill engine if no output for this long (default 900 = 15min)
 }
 
 // RuntimeOptions holds CLI flags parsed at runtime.

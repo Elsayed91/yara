@@ -58,6 +58,17 @@ func (s *Server) handleGetLoop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetLoopEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	// Prefer SQLite (has ALL events) over the in-memory ring buffer (capped).
+	if store := s.registry.Store(); store != nil {
+		evts, err := store.LoadEvents(id, 0)
+		if err == nil && len(evts) > 0 {
+			writeJSON(w, http.StatusOK, evts)
+			return
+		}
+	}
+
+	// Fallback to ring buffer when no store is available.
 	evts := s.registry.RecentEvents(id)
 	if evts == nil {
 		writeJSON(w, http.StatusOK, []struct{}{})
@@ -101,8 +112,8 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only stopped/completed loops can be continued.
-	if loop.State != daemon.LoopStateStopped && loop.State != daemon.LoopStateCompleted {
+	// Only stopped/completed/paused loops can be continued.
+	if loop.State != daemon.LoopStateStopped && loop.State != daemon.LoopStateCompleted && loop.State != daemon.LoopStatePaused {
 		writeError(w, http.StatusBadRequest, "loop is still "+string(loop.State))
 		return
 	}
@@ -145,7 +156,8 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Spawn the process.
+	// Spawn the process, passing the original loop ID so the new process
+	// continues under the same loop rather than creating a new one.
 	cmd := exec.Command(yaraBin, args...)
 	cmd.Dir = loop.ProjectDir
 	// Normalize addr for the env var (":9876" → "localhost:9876").
@@ -153,7 +165,10 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	if len(serverAddr) > 0 && serverAddr[0] == ':' {
 		serverAddr = "localhost" + serverAddr
 	}
-	cmd.Env = append(os.Environ(), "YARA_SERVER_ADDR="+serverAddr)
+	cmd.Env = append(os.Environ(),
+		"YARA_SERVER_ADDR="+serverAddr,
+		"YARA_CONTINUE_LOOP_ID="+id,
+	)
 
 	if err := cmd.Start(); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start loop: "+err.Error())

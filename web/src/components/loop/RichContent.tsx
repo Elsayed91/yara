@@ -48,7 +48,7 @@ SyntaxHighlighter.registerLanguage('toml', toml);
 // Minimal dark theme that matches the Monolith palette
 // ---------------------------------------------------------------------------
 
-const monolithTheme: Record<string, React.CSSProperties> = {
+export const monolithTheme: Record<string, React.CSSProperties> = {
   'pre[class*="language-"]': { background: 'transparent', margin: 0, padding: 0 },
   'code[class*="language-"]': { background: 'transparent', fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem', lineHeight: '1.5' },
   comment: { color: 'rgba(171,171,171,0.35)' },
@@ -270,10 +270,76 @@ export function RichMarkdown({ text, className }: { text: string; className?: st
   );
 }
 
+// ---------------------------------------------------------------------------
+// Shared HAST node renderer for syntax-highlighted diff lines
+// ---------------------------------------------------------------------------
+
+export interface SyntaxNode {
+  type: string;
+  value?: string | number;
+  properties?: Record<string, unknown>;
+  children?: SyntaxNode[];
+}
+
+type Stylesheet = Record<string, React.CSSProperties>;
+
+export function renderSyntaxNode(node: SyntaxNode, key: number, stylesheet: Stylesheet): React.ReactNode {
+  if (node.type === 'text') return node.value;
+  const classNames = (node.properties?.className ?? []) as string[];
+  const style = Object.assign({}, ...classNames.map(c => stylesheet[c] ?? {})) as React.CSSProperties;
+  return (
+    <span key={key} style={style}>
+      {node.children?.map((child, i) => renderSyntaxNode(child, i, stylesheet))}
+    </span>
+  );
+}
+
+function HighlightedDiffBlock({ code, language, type }: { code: string; language?: string; type: 'addition' | 'deletion' }) {
+  const marker = type === 'addition' ? '+' : '−';
+  const markerClass = type === 'addition' ? 'text-success/50' : 'text-error/50';
+  const lineClass = type === 'addition' ? 'bg-success/8' : 'bg-error/8';
+  const textClass = type === 'addition' ? 'text-success/70' : 'text-error/70';
+
+  if (!language) {
+    return (
+      <>
+        {code.split('\n').map((line, i) => (
+          <div key={i} className={`flex ${lineClass}`}>
+            <span className={`w-6 shrink-0 text-center ${markerClass} select-none`}>{marker}</span>
+            <span className={`flex-1 ${textClass} pr-2 whitespace-pre`}>{line}</span>
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <SyntaxHighlighter
+      language={language}
+      style={monolithTheme}
+      wrapLines={true}
+      customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
+      renderer={({ rows, stylesheet }) => (
+        <>
+          {rows.map((row: SyntaxNode, i: number) => (
+            <div key={i} className={`flex ${lineClass}`}>
+              <span className={`w-6 shrink-0 text-center ${markerClass} select-none`}>{marker}</span>
+              <span className="flex-1 pr-2 whitespace-pre">
+                {row.children?.map((child, j) => renderSyntaxNode(child, j, stylesheet))}
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+    >
+      {code}
+    </SyntaxHighlighter>
+  );
+}
+
 /** Render Edit tool old/new strings as a side-by-side-ish colored diff. */
 export function RichEditDiff({ filePath, oldStr, newStr, className }: { filePath: string; oldStr: string; newStr: string; className?: string }) {
-  const oldLines = oldStr ? oldStr.split('\n') : [];
-  const newLines = newStr ? newStr.split('\n') : [];
+  const lang = langFromPath(filePath);
 
   return (
     <div className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}>
@@ -282,18 +348,8 @@ export function RichEditDiff({ filePath, oldStr, newStr, className }: { filePath
         {filePath}
       </div>
       <div className="px-0 py-1 leading-5">
-        {oldLines.length > 0 && oldLines.map((line, i) => (
-          <div key={`old-${i}`} className="flex bg-error/8">
-            <span className="w-6 shrink-0 text-center text-error/50 select-none">−</span>
-            <span className="flex-1 text-error/70 pr-2">{line}</span>
-          </div>
-        ))}
-        {newLines.length > 0 && newLines.map((line, i) => (
-          <div key={`new-${i}`} className="flex bg-success/8">
-            <span className="w-6 shrink-0 text-center text-success/50 select-none">+</span>
-            <span className="flex-1 text-success/70 pr-2">{line}</span>
-          </div>
-        ))}
+        {oldStr && <HighlightedDiffBlock code={oldStr} language={lang} type="deletion" />}
+        {newStr && <HighlightedDiffBlock code={newStr} language={lang} type="addition" />}
       </div>
     </div>
   );
@@ -308,7 +364,7 @@ const EXT_TO_LANG: Record<string, string> = {
   diff: 'diff',
 };
 
-function langFromPath(filePath: string): string | undefined {
+export function langFromPath(filePath: string): string | undefined {
   const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
   return EXT_TO_LANG[ext];
 }

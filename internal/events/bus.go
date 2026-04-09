@@ -1,6 +1,9 @@
 package events
 
-import "sync"
+import (
+	"log/slog"
+	"sync"
+)
 
 const defaultBufferSize = 256
 
@@ -72,7 +75,10 @@ func (b *Bus) Publish(evt Event) {
 		select {
 		case sub.Ch <- evt:
 		default:
-			// Slow consumer — drop event.
+			// Slow consumer — drop event. Log lifecycle drops (they break state).
+			if evt.Type.IsSummaryEvent() {
+				slog.Warn("bus: DROPPED lifecycle event for slow consumer", "subscriber", sub.ID, "type", string(evt.Type), "loopId", evt.LoopID)
+			}
 		}
 	}
 }

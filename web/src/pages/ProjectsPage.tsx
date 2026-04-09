@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLoopStore, selectProjects } from '../stores/loopStore';
+import { useLoopStore, selectProjects, mergeDiscovered } from '../stores/loopStore';
+import { useDiscoveredStore } from '../stores/discoveredStore';
 import { useHotkeys } from '../hooks/useHotkeys';
 import { StatusBadge } from '../components/shared/StatusBadge';
+import { api } from '../api/rest';
 
 const statusConfig = {
   active: { label: 'Active', dotClass: 'bg-primary', badgeClass: 'bg-primary/10 border-primary/20 text-primary', barClass: 'bg-primary' },
@@ -13,7 +15,9 @@ const statusConfig = {
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
 export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (loopId: string, projectName?: string) => void; expandProject?: string }) {
-  const projects = useLoopStore(selectProjects);
+  const baseProjects = useLoopStore(selectProjects);
+  const discovered = useDiscoveredStore((s) => s.discovered);
+  const projects = useMemo(() => mergeDiscovered(baseProjects, discovered), [baseProjects, discovered]);
   const loopCount = useLoopStore((s) => Object.keys(s.loops).length);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState('');
@@ -115,7 +119,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
             {projects.length === 0 ? 'No projects' : 'No matches'}
           </p>
           <p className="text-xs mt-2 opacity-25">
-            {projects.length === 0 ? 'Projects appear when loops register' : 'Try a different search or filter'}
+            {projects.length === 0 ? 'Track a project with `yara track` to get started' : 'Try a different search or filter'}
           </p>
         </div>
       ) : (
@@ -223,7 +227,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                     </div>
                   </div>
 
-                  {/* Expanded loops */}
+                  {/* Expanded loops + discovered files */}
                   {isExpanded && (
                     <div className="bg-surface-container/30 border-t border-outline-variant/5">
                       {project.loops.map((loop) => {
@@ -264,6 +268,58 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                               </div>
                             </div>
                           </button>
+                        );
+                      })}
+
+                      {/* Discovered task files (not yet running) */}
+                      {project.discoveredFiles.map((file) => {
+                        const progress = file.tasksTotal > 0
+                          ? Math.round((file.tasksDone / file.tasksTotal) * 100)
+                          : 0;
+                        const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
+                        const canStart = file.tasksRemaining > 0;
+
+                        return (
+                          <div
+                            key={file.taskFile}
+                            className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
+                          >
+                            <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
+                              <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">description</span>
+                              <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
+                                {fileName}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
+                              <span className="sm:col-span-2 text-on-surface-variant/50">
+                                {file.tasksRemaining > 0 ? `${file.tasksRemaining} remaining` : 'All done'}
+                              </span>
+                              <span className="sm:col-span-2 text-xs">
+                                {file.tasksDone}/{file.tasksTotal}
+                              </span>
+                            </div>
+                            <div className="sm:col-span-3 sm:pr-8">
+                              <div className="flex items-center gap-3">
+                                <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-on-surface-variant/20 transition-transform duration-500 origin-left"
+                                    style={{ transform: `scaleX(${progress / 100})` }}
+                                  />
+                                </div>
+                                {canStart && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      api.startLoop(project.dir, file.taskFile);
+                                    }}
+                                    className="text-[10px] font-bold uppercase tracking-wider text-primary hover:text-primary/80 transition-colors whitespace-nowrap"
+                                  >
+                                    {file.lastLoopID ? 'Continue' : 'Start'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
