@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 )
 
@@ -46,12 +45,8 @@ func (c *CodexEngine) buildArgs(prompt string, lastMessageFile string, options *
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing issues.
-	if runtime.GOOS == "windows" {
-		stdinContent = prompt
-	} else {
-		args = append(args, prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	stdinContent = prompt
 
 	return args, stdinContent
 }

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"encoding/json"
-	"runtime"
 	"strings"
 )
 
@@ -33,13 +32,8 @@ func (o *OpenCodeEngine) buildArgs(prompt string, options *EngineOptions) (args 
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing
-	// issues with multi-line content. On other platforms, pass as argument.
-	if runtime.GOOS == "windows" {
-		stdinContent = prompt
-	} else {
-		args = append(args, prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	stdinContent = prompt
 
 	return args, stdinContent
 }

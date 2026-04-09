@@ -553,7 +553,12 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 		}, engineOpts)
 
 		if err == nil {
-			// Streaming succeeded — return result directly (matches TS early return)
+			// Streaming returned a result — check if it's a retryable failure.
+			// Engine adapters return (result, nil) even on failure (Success=false),
+			// so we must convert retryable errors to Go errors for WithRetry to fire.
+			if res != nil && !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+				return nil, fmt.Errorf("%s", res.Error)
+			}
 			return res, nil
 		}
 

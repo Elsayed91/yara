@@ -28,12 +28,15 @@ func main() {
 
 	signals.Global().Setup()
 
+	// NOTE: signal cleanup runs in LIFO order (last registered = first to run).
+	// Register monitor finalize first (runs second) so KillAllProcesses (registered
+	// second, runs first) stops engine subprocesses before we flush any state.
 	signals.Register(func() error {
-		engine.KillAllProcesses()
+		monitor.FinalizeMonitor("interrupted")
 		return nil
 	})
 	signals.Register(func() error {
-		monitor.FinalizeMonitor("interrupted")
+		engine.KillAllProcesses()
 		return nil
 	})
 

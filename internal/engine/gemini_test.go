@@ -36,24 +36,12 @@ func TestGeminiEngineBuildArgs(t *testing.T) {
 			}
 		}
 
-		if runtime.GOOS == "windows" {
-			if !slices.Contains(args, "-p") {
-				t.Error("expected -p flag on Windows")
-			}
-			if stdin != "do something" {
-				t.Errorf("stdin = %q, want %q", stdin, "do something")
-			}
-		} else {
-			pIdx := slices.Index(args, "-p")
-			if pIdx == -1 {
-				t.Fatal("expected -p in args")
-			}
-			if pIdx+1 >= len(args) || args[pIdx+1] != "do something" {
-				t.Errorf("expected prompt after -p, got %v", args[pIdx:])
-			}
-			if stdin != "" {
-				t.Errorf("stdin = %q, want empty on non-Windows", stdin)
-			}
+		// Prompt always passed via stdin to avoid ARG_MAX limits.
+		if !slices.Contains(args, "-p") {
+			t.Error("expected -p flag")
+		}
+		if stdin != "do something" {
+			t.Errorf("stdin = %q, want %q", stdin, "do something")
 		}
 	})
 
