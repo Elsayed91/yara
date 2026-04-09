@@ -50,8 +50,6 @@ type ExecutionOptions struct {
 	ModelOverride string
 	// Skip automatic branch merging after parallel execution.
 	SkipMerge bool
-	// Use lightweight sandboxes instead of git worktrees for parallel execution.
-	UseSandbox bool
 	// Additional arguments to pass to the engine CLI.
 	EngineArgs []string
 	// GitHub issue number to sync task file with on each iteration.
@@ -62,7 +60,7 @@ type ExecutionOptions struct {
 	TaskSourceType string
 	// Whether the task path is a folder (for markdown-folder source).
 	TaskIsFolder bool
-	// Skip cleanup of sandboxes and worktrees (for tests using t.TempDir()).
+	// Skip cleanup of worktrees (for tests using t.TempDir()).
 	SkipCleanup bool
 	// AIResolve controls whether AI conflict resolution is attempted during merge.
 	// When false, conflicts are immediately escalated. Defaults to true.

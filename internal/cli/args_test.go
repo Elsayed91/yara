@@ -25,7 +25,7 @@ func TestCreateCommand(t *testing.T) {
 		"init", "config", "add-rule", 		"claude", "ccs", "opencode",
 		"cursor", "codex", "qwen", "droid", "copilot", "gemini",
 		"dry-run", "max-iterations", "max-retries", "retry-delay",
-		"parallel", "sandbox", "max-parallel", "branch-per-task",
+		"parallel", "max-parallel", "branch-per-task",
 		"base-branch", "create-pr", "draft-pr",
 		"github", "github-label", "sync-issue", "no-commit",
 		"browser", "no-browser", "model", "sonnet", "no-merge", "verbose", "tasks",
@@ -353,19 +353,6 @@ func TestParseArgs_NoMerge(t *testing.T) {
 	}
 }
 
-func TestParseArgs_Sandbox(t *testing.T) {
-	result, err := ParseArgs([]string{"--sandbox"})
-	if err != nil {
-		t.Fatalf("ParseArgs failed: %v", err)
-	}
-
-	if result.Options.UseSandbox == nil {
-		t.Fatalf("Expected UseSandbox to be set")
-	}
-	if !*result.Options.UseSandbox {
-		t.Errorf("Expected UseSandbox to be true")
-	}
-}
 
 func TestParseArgs_EngineArgsSeparator(t *testing.T) {
 	result, err := ParseArgs([]string{

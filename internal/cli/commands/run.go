@@ -370,7 +370,6 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		ActiveSettings: activeSettings,
 		ModelOverride:  modelOverride,
 		SkipMerge:      options.SkipMerge != nil && *options.SkipMerge,
-		UseSandbox:     options.UseSandbox != nil && *options.UseSandbox,
 		EngineArgs:     options.EngineArgs,
 		SyncIssue:      0,
 		Hooks:          resolvedHooks,

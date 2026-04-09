@@ -74,21 +74,13 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 		return result, nil
 	}
 
-	// Determine isolation mode (worktree vs sandbox).
-	effectiveUseSandbox := opts.UseSandbox
-	if !effectiveUseSandbox && !git.CanUseWorktrees(opts.WorkDir) {
-		ui.LogWarn("Worktrees unavailable in this repo; falling back to sandbox mode.")
-		effectiveUseSandbox = true
+	if !git.CanUseWorktrees(opts.WorkDir) {
+		return result, fmt.Errorf("DAG mode requires git worktrees, but they are unavailable in this repo")
 	}
 
-	var isolationBase string
-	if effectiveUseSandbox {
-		isolationBase, err = GetSandboxBase(opts.WorkDir)
-	} else {
-		isolationBase, err = git.GetWorktreeBase(opts.WorkDir)
-	}
+	isolationBase, err := git.GetWorktreeBase(opts.WorkDir)
 	if err != nil {
-		return result, fmt.Errorf("get isolation base: %w", err)
+		return result, fmt.Errorf("get worktree base: %w", err)
 	}
 
 	// Save starting branch for merge phase.
@@ -211,38 +203,7 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 		resultCh := make(chan ParallelAgentResult, len(assignments))
 		for _, a := range assignments {
 			go func(assign agentAssignment) {
-				runInSandbox := func() ParallelAgentResult {
-					sandboxBase, sbErr := GetSandboxBase(opts.WorkDir)
-					if sbErr != nil {
-						return ParallelAgentResult{
-							Task:     assign.task,
-							AgentNum: assign.agentNum,
-							Error:    sbErr.Error(),
-						}
-					}
-					return runAgentInSandbox(agentSandboxOptions{
-						Engine:         assign.engine,
-						Task:           assign.task,
-						AgentNum:       assign.agentNum,
-						SandboxBase:    sandboxBase,
-						OriginalDir:    opts.WorkDir,
-						TaskSourceType: opts.TaskSourceType,
-						TaskFile:       opts.TaskFile,
-						TaskIsFolder:   opts.TaskIsFolder,
-						MaxRetries:     opts.MaxRetries,
-						RetryDelay:     opts.RetryDelay,
-						BrowserEnabled: opts.BrowserEnabled,
-						ModelOverride:  assign.model,
-						EngineArgs:     opts.EngineArgs,
-					})
-				}
-
-				if effectiveUseSandbox {
-					resultCh <- runInSandbox()
-					return
-				}
-
-				res := runAgentInWorktree(agentWorktreeOptions{
+				resultCh <- runAgentInWorktree(agentWorktreeOptions{
 					Engine:         assign.engine,
 					Task:           assign.task,
 					AgentNum:       assign.agentNum,
@@ -258,17 +219,6 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 					ModelOverride:  assign.model,
 					EngineArgs:     opts.EngineArgs,
 				})
-
-				if shouldFallbackToSandbox(res.Error) {
-					ui.LogWarn(fmt.Sprintf("Agent %d: Worktree unavailable, retrying in sandbox mode.", assign.agentNum))
-					if res.WorktreeDir != "" {
-						git.CleanupAgentWorktree(res.WorktreeDir, res.BranchName, opts.WorkDir)
-					}
-					resultCh <- runInSandbox()
-					return
-				}
-
-				resultCh <- res
 			}(a)
 		}
 
@@ -277,37 +227,10 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 			agentResult := <-resultCh
 
 			task := agentResult.Task
-			agentNum := agentResult.AgentNum
 			worktreeDir := agentResult.WorktreeDir
 			aiResult := agentResult.Result
 			branchName := agentResult.BranchName
 			failureReason := agentResult.Error
-			agentUsedSandbox := agentResult.UsedSandbox
-
-			// Sandbox commit phase.
-			if failureReason == "" && aiResult != nil && aiResult.Success && agentUsedSandbox && worktreeDir != "" {
-				modifiedFiles, modErr := GetModifiedFiles(worktreeDir, opts.WorkDir, nil)
-				if modErr != nil {
-					failureReason = modErr.Error()
-				} else if len(modifiedFiles) > 0 {
-					commitResult := CommitSandboxChanges(
-						opts.WorkDir,
-						modifiedFiles,
-						worktreeDir,
-						task.Title,
-						agentNum,
-						originalBaseBranch,
-					)
-					if commitResult.Success {
-						branchName = commitResult.BranchName
-					} else {
-						failureReason = commitResult.Error
-						if failureReason == "" {
-							failureReason = "Failed to commit sandbox changes"
-						}
-					}
-				}
-			}
 
 			// Remove from in-flight.
 			delete(inFlight, task.ID)
@@ -352,15 +275,12 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TotalInputTokens += aiResult.InputTokens
 				result.TotalOutputTokens += aiResult.OutputTokens
 
-				// Compute diff.
-				// For worktrees the branch lives in the worktree directory, so we
-				// must run git there; for sandboxes the branch was committed into the
-				// main repo so opts.WorkDir is correct.
+				// Compute diff. The branch lives in the worktree directory.
 				var diffContent string
 				var diffStatsMap map[string]any
 				if branchName != "" && originalBaseBranch != "" {
 					diffDir := opts.WorkDir
-					if !agentUsedSandbox && worktreeDir != "" {
+					if worktreeDir != "" {
 						diffDir = worktreeDir
 					}
 					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
@@ -440,19 +360,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TasksFailed += newlyBlocked
 			}
 
-			// Cleanup worktree/sandbox.
+			// Cleanup worktree.
 			if worktreeDir != "" && !opts.SkipCleanup {
-				if agentUsedSandbox {
-					if failureReason != "" {
-						ui.LogWarn(fmt.Sprintf("Sandbox preserved for manual review: %s", worktreeDir))
-					} else {
-						if cleanErr := CleanupSandbox(worktreeDir); cleanErr != nil {
-							ui.LogDebug(fmt.Sprintf("Failed to cleanup sandbox: %s", cleanErr))
-						}
-					}
-				} else {
-					git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
-				}
+				git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
 			}
 		}
 

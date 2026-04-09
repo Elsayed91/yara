@@ -1,9 +1,8 @@
 package execution
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,8 +23,6 @@ type ParallelAgentResult struct {
 	BranchName  string
 	Result      *engine.AIResult
 	Error       string
-	// UsedSandbox indicates whether this agent used sandbox mode instead of a worktree.
-	UsedSandbox bool
 }
 
 // agentWorktreeOptions holds parameters for runAgentInWorktree.
@@ -206,157 +203,81 @@ func copyTaskFileToWorktree(prdSource, prdFile string, prdIsFolder bool, origina
 	return nil
 }
 
-// agentSandboxOptions holds parameters for runAgentInSandbox.
-type agentSandboxOptions struct {
-	Engine         engine.AIEngine
-	Task           tasks.Task
-	AgentNum       int
-	SandboxBase    string
-	OriginalDir    string
-	TaskSourceType      string
-	TaskFile        string
-	TaskIsFolder    bool
-	MaxRetries     int
-	RetryDelay     float64
-	BrowserEnabled config.BrowserMode
-	ModelOverride  string
-	EngineArgs     []string
-}
-
-// runAgentInSandbox creates a sandbox for a parallel agent, executes the
-// AI engine on the task, and returns the result. Matches TS runAgentInSandbox().
-func runAgentInSandbox(opts agentSandboxOptions) ParallelAgentResult {
-	sandboxDir, result, err := doRunAgentInSandbox(opts)
+// copyFilePreserve copies a file and preserves its modification time.
+func copyFilePreserve(src, dst string, srcInfo os.FileInfo) error {
+	srcFile, err := os.Open(src)
 	if err != nil {
-		updateAgentStatusFn(strconv.Itoa(opts.AgentNum), "failed")
-		return ParallelAgentResult{
-			Task:        opts.Task,
-			AgentNum:    opts.AgentNum,
-			WorktreeDir: sandboxDir,
-			BranchName:  "",
-			Result:      nil,
-			Error:       err.Error(),
-			UsedSandbox: true,
-		}
+		return err
 	}
+	defer srcFile.Close()
 
-	updateAgentStatusFn(strconv.Itoa(opts.AgentNum), "done")
-	return ParallelAgentResult{
-		Task:        opts.Task,
-		AgentNum:    opts.AgentNum,
-		WorktreeDir: sandboxDir,
-		BranchName:  "",
-		Result:      result,
-		UsedSandbox: true,
-	}
-}
-
-// doRunAgentInSandbox is the inner implementation of runAgentInSandbox.
-// Any error returned here triggers the "failed" agent status in the wrapper.
-func doRunAgentInSandbox(opts agentSandboxOptions) (sandboxDir string, result *engine.AIResult, err error) {
-	// Generate unique sandbox directory
-	uniqueSuffix := randomSuffix(6)
-	sandboxDir = filepath.Join(opts.SandboxBase, fmt.Sprintf("agent-%d-%s", opts.AgentNum, uniqueSuffix))
-
-	// Create sandbox
-	sandboxResult, err := CreateSandbox(SandboxOptions{
-		OriginalDir: opts.OriginalDir,
-		SandboxDir:  sandboxDir,
-		AgentNum:    opts.AgentNum,
-	})
+	dstFile, err := os.Create(dst)
 	if err != nil {
-		return
+		return err
+	}
+	defer dstFile.Close()
+
+	if _, err := io.Copy(dstFile, srcFile); err != nil {
+		return err
 	}
 
-	ui.LogDebug(fmt.Sprintf("Agent %d: Created sandbox (%d symlinks, %d copies)",
-		opts.AgentNum, sandboxResult.SymlinksCreated, sandboxResult.FilesCopied))
-
-	// Copy PRD file or folder to sandbox (same as worktree mode)
-	if err = copyTaskFileToWorktree(opts.TaskSourceType, opts.TaskFile, opts.TaskIsFolder, opts.OriginalDir, sandboxDir); err != nil {
-		return
+	if err := dstFile.Close(); err != nil {
+		return err
 	}
 
-	// Ensure .yara/ exists in sandbox
-	yarDir := filepath.Join(sandboxDir, config.YarDir)
-	if _, statErr := os.Stat(yarDir); os.IsNotExist(statErr) {
-		if err = os.MkdirAll(yarDir, 0o755); err != nil {
-			return
-		}
+	if srcInfo != nil {
+		_ = os.Chtimes(dst, srcInfo.ModTime(), srcInfo.ModTime())
 	}
 
-	// Build prompt (allowCommit: false for sandbox mode)
-	prompt := BuildParallelPrompt(ParallelPromptOptions{
-		Task:           opts.Task.Title,
-		TaskFile:        opts.TaskFile,
-		WorkDir:        sandboxDir,
-		BrowserEnabled: opts.BrowserEnabled,
-		AllowCommit:    BoolPtr(false),
-	})
-
-	// Execute with retry
-	monitorID := strconv.Itoa(opts.AgentNum)
-	writeAgentMetaFn(monitorID, opts.Task.Title, "running", opts.AgentNum, opts.Engine.Name())
-
-	emitEvent("agent.spawned", map[string]any{
-		"agentId":   monitorID,
-		"agentNum":  opts.AgentNum,
-		"taskTitle": opts.Task.Title,
-	})
-	emitEvent("task.started", map[string]any{
-		"taskId":    opts.Task.ID,
-		"taskTitle": opts.Task.Title,
-		"agentId":   monitorID,
-		"agentNum":  opts.AgentNum,
-		"iteration": opts.AgentNum,
-	})
-
-	engineOpts := &engine.EngineOptions{
-		MonitorAgentID: monitorID,
-	}
-	if opts.ModelOverride != "" {
-		engineOpts.ModelOverride = opts.ModelOverride
-	}
-	if len(opts.EngineArgs) > 0 {
-		engineOpts.EngineArgs = opts.EngineArgs
-	}
-
-	result, err = WithRetry(func() (*engine.AIResult, error) {
-		// Use streaming when available for real-time monitor data
-		res, streamErr := opts.Engine.ExecuteStreaming(prompt, sandboxDir, func(step string) {
-			emitEvent("agent.progress", map[string]any{
-				"agentId": monitorID,
-				"step":    step,
-			})
-		}, engineOpts)
-		if streamErr == nil {
-			return res, nil
-		}
-		if !isStreamingNotSupported(streamErr) {
-			return nil, streamErr
-		}
-
-		// Fall back to non-streaming
-		res, execErr := opts.Engine.Execute(prompt, sandboxDir, engineOpts)
-		if execErr != nil {
-			return nil, execErr
-		}
-		if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
-			return nil, fmt.Errorf("%s", res.Error)
-		}
-		return res, nil
-	}, RetryOptions{
-		MaxRetries: opts.MaxRetries,
-		RetryDelay: opts.RetryDelay,
-	})
-
-	return
+	return nil
 }
 
-// randomSuffix generates a random hex string of the given byte length.
-// For n=6, produces a 6-character string matching the TS
-// Math.random().toString(36).substring(2, 8) pattern.
-func randomSuffix(n int) string {
-	b := make([]byte, (n+1)/2)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)[:n]
+// copyDirRecursive recursively copies a directory, preserving timestamps.
+func copyDirRecursive(src, dst string) error {
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(dst, srcInfo.Mode().Perm()); err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		srcPath := filepath.Join(src, entry.Name())
+		dstPath := filepath.Join(dst, entry.Name())
+
+		info, err := os.Lstat(srcPath)
+		if err != nil {
+			return err
+		}
+
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(srcPath)
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(target, dstPath); err != nil {
+				return err
+			}
+		case info.IsDir():
+			if err := copyDirRecursive(srcPath, dstPath); err != nil {
+				return err
+			}
+		default:
+			if err := copyFilePreserve(srcPath, dstPath, info); err != nil {
+				return err
+			}
+		}
+	}
+
+	_ = os.Chtimes(dst, srcInfo.ModTime(), srcInfo.ModTime())
+
+	return nil
 }

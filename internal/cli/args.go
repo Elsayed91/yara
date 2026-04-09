@@ -70,7 +70,6 @@ Arguments:
 	cmd.Flags().String("max-retries", "3", "Maximum retries per task")
 	cmd.Flags().String("retry-delay", "5", "Delay between retries in seconds")
 	cmd.Flags().Bool("parallel", false, "Run tasks in parallel using worktrees")
-	cmd.Flags().Bool("sandbox", false, "Use lightweight sandboxes instead of git worktrees (faster for large repos)")
 	cmd.Flags().Bool("all", false, "Remove all worktrees (for clean-worktrees command)")
 	cmd.Flags().String("max-parallel", "3", "Maximum parallel agents")
 	cmd.Flags().Bool("branch-per-task", false, "Create a branch for each task")
@@ -280,14 +279,6 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		skipMerge = &b
 	}
 
-	// Handle --sandbox
-	sandbox, _ := flags.GetBool("sandbox")
-	var useSandbox *bool
-	if sandbox {
-		b := true
-		useSandbox = &b
-	}
-
 	// Parse cost limit flags
 	var costLimits config.CostLimits
 	if s, _ := flags.GetString("max-cost"); s != "" {
@@ -345,7 +336,6 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		BrowserEnabled: browserEnabled,
 		ModelOverride:  modelOverride,
 		SkipMerge:      skipMerge,
-		UseSandbox:     useSandbox,
 		EngineArgs:     engineArgs,
 		CostLimits:     costLimits,
 		ChangedFlags:   changedFlags,

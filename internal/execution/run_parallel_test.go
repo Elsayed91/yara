@@ -2,9 +2,7 @@ package execution
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -169,36 +167,11 @@ func suppressParallelTestSideEffects(t *testing.T) {
 	})
 }
 
-// --- Tests for shouldFallbackToSandbox ---
-
-func TestShouldFallbackToSandbox(t *testing.T) {
-	tests := []struct {
-		name   string
-		errMsg string
-		want   bool
-	}{
-		{"empty error", "", false},
-		{"normal error", "something went wrong", false},
-		{"worktree path error", "failed to lock .git/worktrees/agent-1", true},
-		{"invalid path error", "Invalid Path encountered", true},
-		{"invalid path lowercase", "invalid path: /foo/bar", true},
-		{"unrelated git error", "git merge failed", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := shouldFallbackToSandbox(tt.errMsg)
-			if got != tt.want {
-				t.Errorf("shouldFallbackToSandbox(%q) = %v, want %v", tt.errMsg, got, tt.want)
-			}
-		})
-	}
-}
-
 // --- Tests for RunParallel ---
 
 func TestRunParallel_AllTasksComplete(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -215,7 +188,7 @@ func TestRunParallel_AllTasksComplete(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    10,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -251,7 +224,6 @@ func TestRunParallel_NoTasks(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(nil),
 		WorkDir:        dir,
-		UseSandbox:     true,
 		MaxParallel:    3,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -286,7 +258,6 @@ func TestRunParallel_DryRun(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
 		DryRun:         true,
 		MaxParallel:    10,
 		TaskSourceType:      "yaml",
@@ -314,6 +285,7 @@ func TestRunParallel_DryRun(t *testing.T) {
 
 func TestRunParallel_MaxIterations(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -330,7 +302,7 @@ func TestRunParallel_MaxIterations(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    1, // Process one at a time
 		MaxIterations:  2, // Stop after 2 batches
 		TaskSourceType:      "yaml",
@@ -367,7 +339,6 @@ func TestRunParallel_MaxConcurrency(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
 		MaxParallel:    2,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -387,6 +358,7 @@ func TestRunParallel_MaxConcurrency(t *testing.T) {
 
 func TestRunParallel_TaskFailure_NonRetryable(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -409,7 +381,7 @@ func TestRunParallel_TaskFailure_NonRetryable(t *testing.T) {
 		Engine:         failEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    10,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -431,6 +403,7 @@ func TestRunParallel_TaskFailure_NonRetryable(t *testing.T) {
 
 func TestRunParallel_GroupBasedBatching(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	// Group 1: tasks 1-3, Group 2: tasks 4-5
@@ -452,7 +425,7 @@ func TestRunParallel_GroupBasedBatching(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     src,
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    10,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -474,6 +447,7 @@ func TestRunParallel_GroupBasedBatching(t *testing.T) {
 
 func TestRunParallel_GroupBatchingRespectsMaxParallel(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	// All in same group, but maxParallel=2 so they should be batched
@@ -491,7 +465,7 @@ func TestRunParallel_GroupBatchingRespectsMaxParallel(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     src,
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    2,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -510,6 +484,7 @@ func TestRunParallel_GroupBatchingRespectsMaxParallel(t *testing.T) {
 
 func TestRunParallel_SingleTaskNoGroup(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	// ParallelGroup=0 means sequential-like behavior
@@ -526,7 +501,7 @@ func TestRunParallel_SingleTaskNoGroup(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     src,
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    5,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -543,48 +518,6 @@ func TestRunParallel_SingleTaskNoGroup(t *testing.T) {
 	}
 	if result.TotalInputTokens != 100 {
 		t.Errorf("TotalInputTokens = %d, want 100", result.TotalInputTokens)
-	}
-}
-
-func TestRunParallel_SandboxFallback(t *testing.T) {
-	realRepo := initParallelTestRepo(t)
-	suppressParallelTestSideEffects(t)
-
-	// Create a directory where .git is a file (simulating a linked worktree).
-	// This makes CanUseWorktrees return false, triggering sandbox fallback.
-	tmpDir := t.TempDir()
-	gitDirPath := filepath.Join(realRepo, ".git")
-	if err := os.WriteFile(filepath.Join(tmpDir, ".git"),
-		[]byte("gitdir: "+gitDirPath+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	taskList := []tasks.Task{
-		{ID: "1", Title: "fallback-task"},
-	}
-
-	mockEng := newParMockEngine(&engine.AIResult{Success: true})
-
-	// Even though UseSandbox=false, the function should fall back to sandbox
-	// because .git is a file (not a directory) so CanUseWorktrees returns false
-	result, err := RunParallel(ExecutionOptions{
-		Engine:         mockEng,
-		TaskSource:     newParMockTaskSource(taskList),
-		WorkDir:        tmpDir,
-		UseSandbox:     false,
-		MaxParallel:    3,
-		TaskSourceType:      "yaml",
-		TaskFile:        "tasks.yaml",
-		SkipMerge:      true,
-		MaxRetries:     1,
-		BrowserEnabled: config.BrowserModeFalse,
-	})
-
-	if err != nil {
-		t.Fatalf("RunParallel error: %v", err)
-	}
-	if result.TasksCompleted != 1 {
-		t.Errorf("TasksCompleted = %d, want 1", result.TasksCompleted)
 	}
 }
 
@@ -606,7 +539,6 @@ func TestRunParallel_WorktreeMode(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     false,
 		BaseBranch:     baseBranch,
 		MaxParallel:    5,
 		TaskSourceType:      "yaml",
@@ -644,7 +576,6 @@ func TestRunParallel_MergePhase(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     false,
 		BaseBranch:     baseBranch,
 		MaxParallel:    3,
 		TaskSourceType:      "yaml",
@@ -676,6 +607,7 @@ func TestRunParallel_MergePhase(t *testing.T) {
 
 func TestRunParallel_PerTaskModelOverride(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -694,7 +626,7 @@ func TestRunParallel_PerTaskModelOverride(t *testing.T) {
 		Engine:         capEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    3,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -715,6 +647,7 @@ func TestRunParallel_PerTaskModelOverride(t *testing.T) {
 
 func TestRunParallel_GlobalModelOverrideFallback(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -733,7 +666,7 @@ func TestRunParallel_GlobalModelOverrideFallback(t *testing.T) {
 		Engine:         capEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    3,
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",
@@ -753,6 +686,7 @@ func TestRunParallel_GlobalModelOverrideFallback(t *testing.T) {
 
 func TestRunParallel_DefaultMaxParallel(t *testing.T) {
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	// 5 tasks with MaxParallel=0 (should default to 3)
@@ -770,7 +704,7 @@ func TestRunParallel_DefaultMaxParallel(t *testing.T) {
 		Engine:         mockEng,
 		TaskSource:     newParMockTaskSource(taskList),
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    0, // Should default to 3
 		TaskSourceType:      "yaml",
 		TaskFile:        "tasks.yaml",

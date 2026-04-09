@@ -128,7 +128,6 @@ type RuntimeOptions struct {
 	BrowserEnabled BrowserMode `json:"browserEnabled"`
 	ModelOverride  *string     `json:"modelOverride,omitempty"`
 	SkipMerge      *bool       `json:"skipMerge,omitempty"`
-	UseSandbox     *bool       `json:"useSandbox,omitempty"`
 	EngineArgs     []string        `json:"engineArgs,omitempty"`
 	CostLimits     CostLimits      `json:"costLimits,omitempty"`
 	ChangedFlags   map[string]bool `json:"-"`
