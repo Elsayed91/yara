@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/Elsayed91/yara/internal/dag"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/git"
+	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
@@ -199,9 +201,72 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 			inFlight[id] = true
 		}
 
-		// Run agents in parallel via result channel.
-		resultCh := make(chan ParallelAgentResult, len(assignments))
+		// Run pre_task hooks for each assignment; skip tasks whose hooks fail.
+		ctx := context.Background()
+		var launchable []agentAssignment
 		for _, a := range assignments {
+			hookCfg := hooks.ResolveConfig(opts.Hooks, opts.LoopHooks, a.task.Hooks, a.task.SkipHooks)
+			if !hookCfg.SkipHooks && len(hookCfg.PreTask) > 0 {
+				hookEnv := hooks.HookEnv{
+					TaskID:    a.task.ID,
+					TaskTitle: a.task.Title,
+					WorkDir:   opts.WorkDir,
+					Engine:    a.engine.Name(),
+					LoopID:    eventLoopID,
+				}
+				if a.model != "" {
+					hookEnv.Model = a.model
+				}
+				emitEvent("hook.started", map[string]any{
+					"hookType": string(hooks.HookPreTask),
+					"taskId":   a.task.ID,
+				})
+				preResult := hooks.Run(ctx, hooks.HookPreTask, hookCfg.PreTask, opts.WorkDir, hookEnv, hookCfg.Timeout)
+				if !preResult.Passed {
+					failedCmd := preResult.FailedCommand()
+					failOutput := ""
+					if failedCmd != nil {
+						failOutput = failedCmd.Output
+					}
+					emitEvent("hook.failed", map[string]any{
+						"hookType": string(hooks.HookPreTask),
+						"taskId":   a.task.ID,
+						"output":   truncateOutput(failOutput, 1000),
+					})
+					ui.LogWarn(fmt.Sprintf("Pre-task hook failed for %q, marking as failed", a.task.Title))
+					delete(inFlight, a.task.ID)
+					failed[a.task.ID] = true
+					result.TasksFailed++
+					if markErr := opts.TaskSource.MarkComplete(a.task.ID); markErr != nil {
+						ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
+					}
+					// Block descendants.
+					for _, descID := range graph.Descendants(a.task.ID) {
+						if !completed[descID] && !blocked[descID] {
+							blocked[descID] = true
+							result.TasksFailed++
+							ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q hook failed", taskByID[descID].Title, a.task.Title))
+							emitEvent("task.blocked", map[string]any{
+								"taskId":         descID,
+								"taskTitle":      taskByID[descID].Title,
+								"blockedBy":      a.task.ID,
+								"blockedByTitle": a.task.Title,
+							})
+						}
+					}
+					continue
+				}
+				emitEvent("hook.passed", map[string]any{
+					"hookType": string(hooks.HookPreTask),
+					"taskId":   a.task.ID,
+				})
+			}
+			launchable = append(launchable, a)
+		}
+
+		// Run agents in parallel via result channel.
+		resultCh := make(chan ParallelAgentResult, len(launchable))
+		for _, a := range launchable {
 			go func(assign agentAssignment) {
 				resultCh <- runAgentInWorktree(agentWorktreeOptions{
 					Engine:         assign.engine,
@@ -223,7 +288,7 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 		}
 
 		// Collect results for this wave.
-		for range assignments {
+		for range launchable {
 			agentResult := <-resultCh
 
 			task := agentResult.Task

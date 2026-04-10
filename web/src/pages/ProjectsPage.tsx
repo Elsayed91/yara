@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback, memo } from 'react';
 import { useLoopStore, selectProjects, mergeDiscovered } from '../stores/loopStore';
+import type { Project, DiscoveredFile } from '../stores/loopStore';
+import type { LoopSummary } from '../types/events';
 import { useDiscoveredStore } from '../stores/discoveredStore';
 import { useHotkeys } from '../hooks/useHotkeys';
 import { StatusBadge } from '../components/shared/StatusBadge';
@@ -14,19 +16,254 @@ const statusConfig = {
 
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
+const selectLoopCount = (s: { loops: Record<string, unknown> }) => Object.keys(s.loops).length;
+
+// ── Memoized row components ────────────────────────────────────────────────
+
+const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
+  loop: LoopSummary;
+  projectName: string;
+  onSelectLoop?: (loopId: string, projectName?: string) => void;
+}) {
+  const progress = loop.tasksTotal > 0
+    ? Math.round((loop.tasksDone / loop.tasksTotal) * 100)
+    : 0;
+
+  return (
+    <button
+      onClick={() => onSelectLoop?.(loop.id, projectName)}
+      className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+    >
+      <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
+        <StatusBadge state={loop.state} />
+        <span className="text-xs font-mono text-on-surface-variant truncate">
+          {loop.id.slice(0, 16)}
+        </span>
+        <span className="material-symbols-outlined text-sm text-on-surface-variant/50 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
+      </div>
+      <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
+        <span className="sm:col-span-2">
+          {loop.mode === 'parallel' ? 'Parallel' : 'Sequential'}
+        </span>
+        <span className="sm:col-span-2 text-xs">
+          {loop.engine} · {loop.tasksDone}/{loop.tasksTotal}
+        </span>
+      </div>
+      <div className="sm:col-span-3 sm:pr-8">
+        <div className="flex items-center gap-3">
+          <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-transform duration-500 origin-left ${loop.state === 'running' ? 'gradient-progress' : 'bg-on-surface-variant/20'}`}
+              style={{ transform: `scaleX(${progress / 100})` }}
+            />
+          </div>
+          <span className="material-symbols-outlined text-sm text-on-surface-variant/50 hidden sm:inline" aria-hidden="true">chevron_right</span>
+        </div>
+      </div>
+    </button>
+  );
+});
+
+const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectDir }: {
+  file: DiscoveredFile;
+  projectDir: string;
+}) {
+  const progress = file.tasksTotal > 0
+    ? Math.round((file.tasksDone / file.tasksTotal) * 100)
+    : 0;
+  const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
+  const canStart = file.tasksRemaining > 0;
+
+  return (
+    <div
+      className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
+    >
+      <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
+        <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">description</span>
+        <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
+          {fileName}
+        </span>
+      </div>
+      <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
+        <span className="sm:col-span-2 text-on-surface-variant/50">
+          {file.tasksRemaining > 0 ? `${file.tasksRemaining} remaining` : 'All done'}
+        </span>
+        <span className="sm:col-span-2 text-xs">
+          {file.tasksDone}/{file.tasksTotal}
+        </span>
+      </div>
+      <div className="sm:col-span-3 sm:pr-8">
+        <div className="flex items-center gap-3">
+          <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
+            <div
+              className="h-full rounded-full bg-on-surface-variant/20 transition-transform duration-500 origin-left"
+              style={{ transform: `scaleX(${progress / 100})` }}
+            />
+          </div>
+          {canStart && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                api.startLoop(projectDir, file.taskFile);
+              }}
+              className="text-[10px] font-bold uppercase tracking-wider text-primary hover:text-primary/80 transition-colors whitespace-nowrap"
+            >
+              {file.lastLoopID ? 'Continue' : 'Start'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onSelectLoop }: {
+  project: Project;
+  isExpanded: boolean;
+  onToggle: (dir: string) => void;
+  onSelectLoop?: (loopId: string, projectName?: string) => void;
+}) {
+  const cfg = statusConfig[project.status];
+
+  return (
+    <div>
+      {/* Project row — stacked on mobile, grid on sm+ */}
+      <div
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(project.dir); } }}
+        aria-expanded={isExpanded}
+        aria-label={`${project.name} — ${cfg.label}, ${project.totalProgress}% complete`}
+        className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-all cursor-pointer group"
+        onClick={() => onToggle(project.dir)}
+      >
+        {/* Name + chevron — always visible */}
+        <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
+          <span
+            className={`material-symbols-outlined text-sm text-on-surface-variant/50 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+            aria-hidden="true"
+          >
+            chevron_right
+          </span>
+          <div className="min-w-0 flex-1">
+            <span className="text-sm font-semibold text-on-surface block truncate">{project.name}</span>
+            <span className="text-[10px] font-mono text-on-surface-variant/50 block truncate" title={project.dir}>
+              {project.dir}
+            </span>
+          </div>
+          {/* Status badge inline on mobile */}
+          <div className="sm:hidden">
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
+              {cfg.label}
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile: compact meta row */}
+        <div className="flex items-center gap-4 pl-7 sm:hidden">
+          <span className="text-xs text-on-surface-variant font-mono">
+            {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
+            {project.running > 0 && (
+              <span className="text-primary ml-1">({project.running} running)</span>
+            )}
+          </span>
+          <span className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}`}>
+            {project.totalProgress}%
+          </span>
+          <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-transform duration-500 origin-left ${cfg.barClass}`}
+              style={{ transform: `scaleX(${project.totalProgress / 100})` }}
+            />
+          </div>
+        </div>
+
+        {/* Desktop columns — hidden on mobile */}
+        <div className="hidden sm:block sm:col-span-2">
+          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
+            {cfg.label}
+          </span>
+        </div>
+
+        <div className="hidden sm:block sm:col-span-2 text-xs text-on-surface-variant font-mono">
+          {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
+          {project.running > 0 && (
+            <span className="text-primary ml-1">({project.running} running)</span>
+          )}
+        </div>
+
+        <div className="hidden sm:block sm:col-span-3 pr-8">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-[10px] font-mono">
+              <span className="text-on-surface-variant/50">
+                {project.totalProgress === 100 ? 'Complete' : project.status === 'active' ? 'Processing...' : ''}
+              </span>
+              <span className={project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}>
+                {project.totalProgress}%
+              </span>
+            </div>
+            <div className="w-full h-1 bg-surface-container-high rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-transform duration-500 origin-left ${cfg.barClass}`}
+                style={{ transform: `scaleX(${project.totalProgress / 100})` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Expanded loops + discovered files */}
+      {isExpanded && (
+        <div className="bg-surface-container/30 border-t border-outline-variant/5">
+          {project.loops.map((loop) => (
+            <LoopRow key={loop.id} loop={loop} projectName={project.name} onSelectLoop={onSelectLoop} />
+          ))}
+
+          {/* Discovered task files (not yet running) */}
+          {project.discoveredFiles.map((file) => (
+            <DiscoveredFileRow key={file.taskFile} file={file} projectDir={project.dir} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+// ── Main page component ────────────────────────────────────────────────────
+
 export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (loopId: string, projectName?: string) => void; expandProject?: string }) {
   const baseProjects = useLoopStore(selectProjects);
   const discovered = useDiscoveredStore((s) => s.discovered);
   const projects = useMemo(() => mergeDiscovered(baseProjects, discovered), [baseProjects, discovered]);
-  const loopCount = useLoopStore((s) => Object.keys(s.loops).length);
+  const loopCount = useLoopStore(selectLoopCount);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const searchRef = useRef<HTMLInputElement>(null);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useHotkeys(useMemo(() => ({
     '/': () => searchRef.current?.focus(),
   }), []));
+
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchInput(value);
+    clearTimeout(debounceTimer.current);
+    if (value === '') {
+      setDebouncedSearch('');
+    } else {
+      debounceTimer.current = setTimeout(() => setDebouncedSearch(value), 150);
+    }
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    clearTimeout(debounceTimer.current);
+  }, []);
 
   // Auto-expand a project when navigated to from breadcrumb
   const expandedOnce = useRef<string | undefined>(undefined);
@@ -43,22 +280,22 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   const filtered = useMemo(() => {
     return projects.filter((p) => {
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
-      if (search) {
-        const q = search.toLowerCase();
+      if (debouncedSearch) {
+        const q = debouncedSearch.toLowerCase();
         return p.name.toLowerCase().includes(q) || p.dir.toLowerCase().includes(q);
       }
       return true;
     });
-  }, [projects, search, statusFilter]);
+  }, [projects, debouncedSearch, statusFilter]);
 
-  const toggleExpand = (dir: string) => {
+  const toggleExpand = useCallback((dir: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(dir)) next.delete(dir);
       else next.add(dir);
       return next;
     });
-  };
+  }, []);
 
   const filterButtons: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: 'All' },
@@ -76,15 +313,15 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           <input
             ref={searchRef}
             type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search projects..."
             aria-label="Search projects (press / to focus)"
             className="bg-transparent border-none focus:outline-none text-sm w-full text-on-surface placeholder:text-on-surface-variant/50"
           />
-          {search && (
+          {searchInput && (
             <button
-              onClick={() => setSearch('')}
+              onClick={clearSearch}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant/50 hover:text-on-surface-variant"
             >
               <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
@@ -134,199 +371,15 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
 
           {/* Scrollable rows */}
           <div className="overflow-y-auto flex-1 divide-y divide-outline-variant/5">
-            {filtered.map((project) => {
-              const isExpanded = expanded.has(project.dir);
-              const cfg = statusConfig[project.status];
-
-              return (
-                <div key={project.dir}>
-                  {/* Project row — stacked on mobile, grid on sm+ */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(project.dir); } }}
-                    aria-expanded={isExpanded}
-                    aria-label={`${project.name} — ${cfg.label}, ${project.totalProgress}% complete`}
-                    className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-all cursor-pointer group"
-                    onClick={() => toggleExpand(project.dir)}
-                  >
-                    {/* Name + chevron — always visible */}
-                    <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
-                      <span
-                        className={`material-symbols-outlined text-sm text-on-surface-variant/50 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
-                        aria-hidden="true"
-                      >
-                        chevron_right
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <span className="text-sm font-semibold text-on-surface block truncate">{project.name}</span>
-                        <span className="text-[10px] font-mono text-on-surface-variant/50 block truncate" title={project.dir}>
-                          {project.dir}
-                        </span>
-                      </div>
-                      {/* Status badge inline on mobile */}
-                      <div className="sm:hidden">
-                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
-                          {cfg.label}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Mobile: compact meta row */}
-                    <div className="flex items-center gap-4 pl-7 sm:hidden">
-                      <span className="text-xs text-on-surface-variant font-mono">
-                        {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
-                        {project.running > 0 && (
-                          <span className="text-primary ml-1">({project.running} running)</span>
-                        )}
-                      </span>
-                      <span className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}`}>
-                        {project.totalProgress}%
-                      </span>
-                      <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-transform duration-500 origin-left ${cfg.barClass}`}
-                          style={{ transform: `scaleX(${project.totalProgress / 100})` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Desktop columns — hidden on mobile */}
-                    <div className="hidden sm:block sm:col-span-2">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
-                        {cfg.label}
-                      </span>
-                    </div>
-
-                    <div className="hidden sm:block sm:col-span-2 text-xs text-on-surface-variant font-mono">
-                      {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
-                      {project.running > 0 && (
-                        <span className="text-primary ml-1">({project.running} running)</span>
-                      )}
-                    </div>
-
-                    <div className="hidden sm:block sm:col-span-3 pr-8">
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex justify-between text-[10px] font-mono">
-                          <span className="text-on-surface-variant/50">
-                            {project.totalProgress === 100 ? 'Complete' : project.status === 'active' ? 'Processing...' : ''}
-                          </span>
-                          <span className={project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}>
-                            {project.totalProgress}%
-                          </span>
-                        </div>
-                        <div className="w-full h-1 bg-surface-container-high rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-transform duration-500 origin-left ${cfg.barClass}`}
-                            style={{ transform: `scaleX(${project.totalProgress / 100})` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Expanded loops + discovered files */}
-                  {isExpanded && (
-                    <div className="bg-surface-container/30 border-t border-outline-variant/5">
-                      {project.loops.map((loop) => {
-                        const progress = loop.tasksTotal > 0
-                          ? Math.round((loop.tasksDone / loop.tasksTotal) * 100)
-                          : 0;
-
-                        return (
-                          <button
-                            key={loop.id}
-                            onClick={() => onSelectLoop?.(loop.id, project.name)}
-                            className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-                          >
-                            <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-                              <StatusBadge state={loop.state} />
-                              <span className="text-xs font-mono text-on-surface-variant truncate">
-                                {loop.id.slice(0, 16)}
-                              </span>
-                              <span className="material-symbols-outlined text-sm text-on-surface-variant/50 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
-                            </div>
-                            <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
-                              <span className="sm:col-span-2">
-                                {loop.mode === 'parallel' ? 'Parallel' : 'Sequential'}
-                              </span>
-                              <span className="sm:col-span-2 text-xs">
-                                {loop.engine} · {loop.tasksDone}/{loop.tasksTotal}
-                              </span>
-                            </div>
-                            <div className="sm:col-span-3 sm:pr-8">
-                              <div className="flex items-center gap-3">
-                                <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full transition-transform duration-500 origin-left ${loop.state === 'running' ? 'gradient-progress' : 'bg-on-surface-variant/20'}`}
-                                    style={{ transform: `scaleX(${progress / 100})` }}
-                                  />
-                                </div>
-                                <span className="material-symbols-outlined text-sm text-on-surface-variant/50 hidden sm:inline" aria-hidden="true">chevron_right</span>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-
-                      {/* Discovered task files (not yet running) */}
-                      {project.discoveredFiles.map((file) => {
-                        const progress = file.tasksTotal > 0
-                          ? Math.round((file.tasksDone / file.tasksTotal) * 100)
-                          : 0;
-                        const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
-                        const canStart = file.tasksRemaining > 0;
-
-                        return (
-                          <div
-                            key={file.taskFile}
-                            className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
-                          >
-                            <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-                              <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">description</span>
-                              <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
-                                {fileName}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
-                              <span className="sm:col-span-2 text-on-surface-variant/50">
-                                {file.tasksRemaining > 0 ? `${file.tasksRemaining} remaining` : 'All done'}
-                              </span>
-                              <span className="sm:col-span-2 text-xs">
-                                {file.tasksDone}/{file.tasksTotal}
-                              </span>
-                            </div>
-                            <div className="sm:col-span-3 sm:pr-8">
-                              <div className="flex items-center gap-3">
-                                <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full bg-on-surface-variant/20 transition-transform duration-500 origin-left"
-                                    style={{ transform: `scaleX(${progress / 100})` }}
-                                  />
-                                </div>
-                                {canStart && (
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      api.startLoop(project.dir, file.taskFile);
-                                    }}
-                                    className="text-[10px] font-bold uppercase tracking-wider text-primary hover:text-primary/80 transition-colors whitespace-nowrap"
-                                  >
-                                    {file.lastLoopID ? 'Continue' : 'Start'}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {filtered.map((project) => (
+              <ProjectRow
+                key={project.dir}
+                project={project}
+                isExpanded={expanded.has(project.dir)}
+                onToggle={toggleExpand}
+                onSelectLoop={onSelectLoop}
+              />
+            ))}
           </div>
 
           {/* Footer */}

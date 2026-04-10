@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useThemeStore } from '../../stores/themeStore';
 
 interface BreadcrumbProps {
@@ -8,7 +8,7 @@ interface BreadcrumbProps {
   onProjectClick: () => void;
 }
 
-export function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbProps; onBrandClick?: () => void }) {
+export const Header = memo(function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbProps; onBrandClick?: () => void }) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
 
@@ -83,4 +83,4 @@ export function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbPr
       </div>
     </header>
   );
-}
+});

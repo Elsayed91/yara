@@ -335,6 +335,8 @@ func (y *YamlTaskSource) GetAllTasksIncludingCompleted() ([]Task, error) {
 			Completed:     t.Completed,
 			Model:         t.Model,
 			Engine:        t.Engine,
+			Hooks:         t.Hooks,
+			SkipHooks:     t.SkipHooks,
 		})
 	}
 	return allTasks, nil

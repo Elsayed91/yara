@@ -67,10 +67,10 @@ function StatusFooter() {
     setLocalOffset(0);
   }
   useEffect(() => {
-    if (serverUptime === 0) return;
+    if (serverUptime === 0 || !wsConnected) return;
     const interval = setInterval(() => setLocalOffset((o) => o + 1), 1000);
     return () => clearInterval(interval);
-  }, [serverUptime]);
+  }, [serverUptime, wsConnected]);
   const displayUptime = serverUptime > 0 ? serverUptime + localOffset : 0;
 
   return (
@@ -143,6 +143,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, [view.page, goToProjects]);
 
+  const breadcrumb = useMemo(() => {
+    if (view.page !== 'loop') return undefined;
+    return {
+      projectName: view.projectName,
+      loopId: view.loopId,
+      onHome: () => goToProjects(),
+      onProjectClick: view.projectName ? () => goToProjects(view.projectName) : () => goToProjects(),
+    };
+  }, [view, goToProjects]);
+
   return (
     <>
       <a
@@ -152,13 +162,8 @@ export default function App() {
         Skip to content
       </a>
       <Header
-        breadcrumb={view.page === 'loop' ? {
-          projectName: view.projectName,
-          loopId: view.loopId,
-          onHome: () => goToProjects(),
-          onProjectClick: view.projectName ? () => goToProjects(view.projectName) : () => goToProjects(),
-        } : undefined}
-        onBrandClick={() => goToProjects()}
+        breadcrumb={breadcrumb}
+        onBrandClick={goToProjects}
       />
       <main id="main" className="mt-14 pb-10 p-4 sm:p-6 lg:p-8 min-h-screen">
         <PageErrorBoundary>
