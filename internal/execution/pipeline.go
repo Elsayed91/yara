@@ -320,10 +320,10 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 	monitorID := fmt.Sprintf("pipeline-%d", opts.PipelineNum)
 	ui.LogInfo(fmt.Sprintf("[%s] Starting pipeline (%d tasks)", opts.PipelineName, len(opts.Tasks)))
 
-	// Create a persistent worktree for this pipeline.
-	worktreeDir, branchName, err := git.CreateAgentWorktree(
+	// Find or create a persistent worktree for this pipeline (deterministic: reuses on resume).
+	worktreeDir, branchName, reused, err := git.FindOrCreateWorktree(
 		opts.PipelineName,
-		opts.PipelineNum,
+		opts.PipelineName,
 		opts.BaseBranch,
 		opts.WorktreeBase,
 		opts.OriginalDir,
@@ -332,11 +332,20 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 		pr.Error = fmt.Sprintf("create worktree: %s", err)
 		return pr
 	}
+	if lockErr := git.LockWorktree(worktreeDir); lockErr != nil {
+		pr.Error = fmt.Sprintf("lock worktree: %s", lockErr)
+		return pr
+	}
+	defer git.UnlockWorktree(worktreeDir)
 
 	pr.WorktreeDir = worktreeDir
 	pr.BranchName = branchName
 
-	ui.LogDebug(fmt.Sprintf("[%s] Worktree: %s, branch: %s", opts.PipelineName, worktreeDir, branchName))
+	verb := "Created"
+	if reused {
+		verb = "Reusing"
+	}
+	ui.LogDebug(fmt.Sprintf("[%s] %s worktree: %s, branch: %s", opts.PipelineName, verb, worktreeDir, branchName))
 
 	// Copy task file into worktree.
 	if err := copyTaskFileToWorktree(opts.TaskSourceType, opts.TaskFile, opts.TaskIsFolder, opts.OriginalDir, worktreeDir); err != nil {

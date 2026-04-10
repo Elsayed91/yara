@@ -9,7 +9,7 @@ import { eventPayload } from '../types/events';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { FilesModified } from '../components/loop/FilesModified';
-import { groupEventsByTask } from '../components/loop/TaskCard';
+import { groupEventsByTask, type TaskGroup } from '../components/loop/TaskCard';
 import { DiffViewer } from '../components/loop/DiffViewer';
 import { ConversationView } from '../components/loop/ConversationView';
 import { HumanInteractionPanel } from '../components/loop/HumanInteractionPanel';
@@ -63,6 +63,13 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       }
     }).catch(() => { /* ignore — live events may still work */ }).finally(() => setFetchDone(true));
   }, [id, pushEvent]);
+
+  // Fetch file tasks (source of truth) for merging with event-derived tasks.
+  const [fileTasks, setFileTasks] = useState<{ id: string; title: string; completed: boolean }[]>([]);
+  useEffect(() => {
+    if (!id) return;
+    api.getFileTasksForLoop(id).then(setFileTasks).catch(() => {});
+  }, [id]);
 
   // Fetch conflicts when conflicts tab is selected
   useEffect(() => {
@@ -129,7 +136,39 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
   }, [eventList]);
 
   // Group events into per-task sections.
-  const taskGroups = useMemo(() => groupEventsByTask(eventList), [eventList]);
+  const eventTaskGroups = useMemo(() => groupEventsByTask(eventList), [eventList]);
+
+  // Merge file tasks (source of truth) with event-derived task groups.
+  // File order determines iteration numbers; pre-completed tasks get synthetic entries.
+  const taskGroups = useMemo(() => {
+    if (fileTasks.length === 0) return eventTaskGroups;
+
+    const eventById = new Map<string, TaskGroup>();
+    const eventByTitle = new Map<string, TaskGroup>();
+    for (const t of eventTaskGroups.tasks) {
+      eventById.set(t.id, t);
+      eventByTitle.set(t.title, t);
+    }
+
+    const merged: TaskGroup[] = fileTasks.map((ft, idx) => {
+      const match = eventById.get(ft.id) ?? eventByTitle.get(ft.title);
+      if (match) {
+        return { ...match, iteration: idx + 1 };
+      }
+      return {
+        id: ft.id,
+        title: ft.title,
+        status: ft.completed ? 'completed' as const : 'pending' as const,
+        events: [],
+        inputTokens: 0,
+        outputTokens: 0,
+        costUSD: 0,
+        iteration: idx + 1,
+      };
+    });
+
+    return { tasks: merged, preamble: eventTaskGroups.preamble };
+  }, [fileTasks, eventTaskGroups]);
 
   // Derive pipeline count from events (for pipeline mode sidebar).
   const pipelineCount = useMemo(() => {

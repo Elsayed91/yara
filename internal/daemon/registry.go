@@ -74,6 +74,14 @@ func NewRegistryWithStore(store *Store) (*Registry, error) {
 		return nil, err
 	}
 	for _, s := range sessions {
+		// On startup no CLI process is connected, so any loop that was
+		// "running" or "paused" is effectively stopped.  Transition it so
+		// the dashboard shows the correct controls (Continue instead of
+		// the unusable Resume/Pause).
+		if s.State == LoopStateRunning || s.State == LoopStatePaused {
+			s.State = LoopStateStopped
+			store.SaveLoop(s)
+		}
 		r.sessions[s.ID] = s
 		rb := newRingBuffer(maxRecentEvents)
 		// Load persisted events into ring buffer.
@@ -291,6 +299,18 @@ func (r *Registry) RecentEvents(loopID string) []events.Event {
 	return rb.All()
 }
 
+// AllEvents returns all persisted events for a loop from the store, falling
+// back to the in-memory ring buffer when no store is configured.
+func (r *Registry) AllEvents(loopID string) []events.Event {
+	if r.store != nil {
+		evts, err := r.store.LoadEvents(loopID, 0)
+		if err == nil {
+			return evts
+		}
+	}
+	return r.RecentEvents(loopID)
+}
+
 // RegisterConflict creates a channel for a merge goroutine to block on.
 func (r *Registry) RegisterConflict(conflictID string) <-chan ConflictResolution {
 	r.conflictChMu.Lock()
@@ -412,6 +432,38 @@ func (r *Registry) PendingQuestionsForLoop(loopID string) []PendingQuestion {
 		}
 	}
 	return result
+}
+
+// SyncFileTaskCounts updates a loop's task counts from the authoritative file.
+// For active loops, TasksDone uses max(current, fileDone) to avoid regressing
+// during the window between an event and the next file flush.
+// Returns true if any field changed.
+func (r *Registry) SyncFileTaskCounts(loopID string, fileTotal, fileDone int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.sessions[loopID]
+	if !ok {
+		return false
+	}
+	changed := false
+	if s.TasksTotal != fileTotal {
+		s.TasksTotal = fileTotal
+		changed = true
+	}
+	newDone := fileDone
+	if s.State == LoopStateRunning || s.State == LoopStatePaused || s.State == LoopStateWaitingHuman {
+		if s.TasksDone > fileDone {
+			newDone = s.TasksDone
+		}
+	}
+	if s.TasksDone != newDone {
+		s.TasksDone = newDone
+		changed = true
+	}
+	if changed {
+		r.persistLoop(loopID)
+	}
+	return changed
 }
 
 // SetFileState updates the file existence state for a loop session.

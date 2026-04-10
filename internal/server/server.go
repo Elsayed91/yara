@@ -95,6 +95,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/loops", s.handleGetLoops)
 	s.mux.HandleFunc("GET /api/v1/loops/{id}", s.handleGetLoop)
 	s.mux.HandleFunc("GET /api/v1/loops/{id}/events", s.handleGetLoopEvents)
+	s.mux.HandleFunc("GET /api/v1/loops/{id}/file-tasks", s.handleGetFileTasksForLoop)
 	s.mux.HandleFunc("POST /api/v1/loops/{id}/pause", s.handlePauseLoop)
 	s.mux.HandleFunc("POST /api/v1/loops/{id}/resume", s.handleResumeLoop)
 	s.mux.HandleFunc("POST /api/v1/loops/{id}/stop", s.handleStopLoop)

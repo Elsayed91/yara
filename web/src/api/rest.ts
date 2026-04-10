@@ -18,6 +18,7 @@ export const api = {
   getLoops: () => request<LoopSession[]>('/loops'),
   getLoop: (id: string) => request<LoopSession>(`/loops/${id}`),
   getLoopEvents: (id: string) => request<YaraEvent[]>(`/loops/${id}/events`),
+  getFileTasksForLoop: (id: string) => request<{ id: string; title: string; completed: boolean }[]>(`/loops/${id}/file-tasks`),
   pauseLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/pause`, { method: 'POST' }),
   resumeLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/resume`, { method: 'POST' }),
   stopLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/stop`, { method: 'POST' }),

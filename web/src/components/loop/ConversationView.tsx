@@ -397,7 +397,28 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
     return () => cancelAnimationFrame(raf);
   }, [globalExpanded, localExpanded, virtualizer]);
 
-  const statusLabel = task.status === 'running' ? 'running' : task.status === 'completed' ? 'completed' : 'failed';
+  const statusLabel = task.status === 'pending' ? 'pending' : task.status === 'running' ? 'running' : task.status === 'completed' ? 'completed' : 'failed';
+
+  // File-only tasks (no events): show compact header-only card
+  if (task.events.length === 0 && (task.status === 'completed' || task.status === 'pending')) {
+    return (
+      <div className="bg-surface-dim/50 border border-outline-variant/10 rounded-lg overflow-hidden opacity-60">
+        <div className="flex items-center justify-between px-4 py-2">
+          <div className="flex items-center gap-3">
+            <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">
+              #{task.iteration}
+            </span>
+            <span className="text-[10px] font-mono text-on-surface-variant/50 truncate max-w-xs">
+              {task.title}
+            </span>
+            <span className="text-[10px] font-mono text-on-surface-variant/40">
+              {statusLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-surface-dim border border-outline-variant/15 rounded-lg overflow-hidden">

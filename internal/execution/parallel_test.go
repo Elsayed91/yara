@@ -281,8 +281,8 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 	if result.BranchName == "" {
 		t.Error("expected non-empty BranchName")
 	}
-	if !strings.HasPrefix(result.BranchName, "yara/agent-1-") {
-		t.Errorf("BranchName %q doesn't have expected prefix", result.BranchName)
+	if !strings.HasPrefix(result.BranchName, "yara/wt-") {
+		t.Errorf("BranchName %q doesn't have expected prefix yara/wt-", result.BranchName)
 	}
 
 	// Verify .yar dir was created in worktree

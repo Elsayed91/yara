@@ -55,7 +55,8 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 	dryRunProcessedIds := make(map[string]bool)
 
 	// Process tasks in batches
-	iteration := 0
+	// Account for already-completed tasks so continued loops show correct numbering.
+	iteration, _ := opts.TaskSource.CountCompleted()
 
 	for {
 		// Check iteration limit

@@ -82,10 +82,11 @@ func runAgentInWorktree(opts agentWorktreeOptions) ParallelAgentResult {
 // doRunAgentInWorktree is the inner implementation of runAgentInWorktree.
 // Any error returned here triggers the "failed" agent status in the wrapper.
 func doRunAgentInWorktree(opts agentWorktreeOptions) (worktreeDir, branchName string, result *engine.AIResult, err error) {
-	// Create worktree
-	worktreeDir, branchName, err = git.CreateAgentWorktree(
+	// Find or create worktree (deterministic: reuses existing on resume).
+	var reused bool
+	worktreeDir, branchName, reused, err = git.FindOrCreateWorktree(
 		opts.Task.Title,
-		opts.AgentNum,
+		opts.Task.Title,
 		opts.BaseBranch,
 		opts.WorktreeBase,
 		opts.OriginalDir,
@@ -93,8 +94,16 @@ func doRunAgentInWorktree(opts agentWorktreeOptions) (worktreeDir, branchName st
 	if err != nil {
 		return
 	}
+	if err = git.LockWorktree(worktreeDir); err != nil {
+		return
+	}
+	defer git.UnlockWorktree(worktreeDir)
 
-	ui.LogDebug(fmt.Sprintf("Agent %d: Created worktree at %s", opts.AgentNum, worktreeDir))
+	verb := "Created"
+	if reused {
+		verb = "Reusing"
+	}
+	ui.LogDebug(fmt.Sprintf("Agent %d: %s worktree at %s", opts.AgentNum, verb, worktreeDir))
 
 	// Copy PRD file or folder to worktree
 	if err = copyTaskFileToWorktree(opts.TaskSourceType, opts.TaskFile, opts.TaskIsFolder, opts.OriginalDir, worktreeDir); err != nil {

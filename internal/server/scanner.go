@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -149,6 +150,18 @@ func (s *Scanner) scan() {
 			hasNewTasks := false
 			if (lastLoopState == "completed" || lastLoopState == "stopped" || lastLoopState == "failed") && remaining > 0 {
 				hasNewTasks = true
+			}
+
+			// Sync file-derived task counts to matching loop sessions.
+			if activeLoopID != "" {
+				if s.registry.SyncFileTaskCounts(activeLoopID, total, done) {
+					changed = true
+				}
+			}
+			if lastLoopID != "" {
+				if s.registry.SyncFileTaskCounts(lastLoopID, total, done) {
+					changed = true
+				}
 			}
 
 			dl := &daemon.DiscoveredLoop{
@@ -323,4 +336,20 @@ func parseTaskFileCounts(absPath, ext string) (total, done, remaining int) {
 		return
 	}
 	return 0, 0, 0
+}
+
+// parseAllTasksFromFile reads a task file and returns ALL tasks including completed ones.
+func parseAllTasksFromFile(absPath, ext string) ([]tasks.Task, error) {
+	switch ext {
+	case ".yaml", ".yml":
+		src := tasks.NewYamlTaskSource(absPath)
+		return src.GetAllTasksIncludingCompleted()
+	case ".json":
+		src := tasks.NewJsonTaskSource(absPath)
+		return src.GetAllTasksIncludingCompleted()
+	case ".md":
+		src := tasks.NewMarkdownTaskSource(absPath)
+		return src.GetAllTasksIncludingCompleted()
+	}
+	return nil, fmt.Errorf("unsupported extension: %s", ext)
 }

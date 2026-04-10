@@ -52,7 +52,23 @@ func TestGetWorktreeBase(t *testing.T) {
 	}
 }
 
-func TestCreateAgentWorktree(t *testing.T) {
+func TestWorktreeKey(t *testing.T) {
+	k1 := WorktreeKey("task-alpha")
+	k2 := WorktreeKey("task-beta")
+	k3 := WorktreeKey("task-alpha") // same input
+
+	if k1 == k2 {
+		t.Error("different inputs should produce different keys")
+	}
+	if k1 != k3 {
+		t.Error("same input should produce same key")
+	}
+	if len(k1) != 12 {
+		t.Errorf("expected 12-char hex key, got %d chars: %q", len(k1), k1)
+	}
+}
+
+func TestFindOrCreateWorktree(t *testing.T) {
 	dir := initTestRepo(t)
 	defaultBranch := getDefaultBranch(t, dir)
 
@@ -61,17 +77,19 @@ func TestCreateAgentWorktree(t *testing.T) {
 		t.Fatalf("GetWorktreeBase: %v", err)
 	}
 
-	wtDir, branchName, err := CreateAgentWorktree("test-task", 1, defaultBranch, worktreeBase, dir)
+	wtDir, branchName, reused, err := FindOrCreateWorktree("test-task", "test-task", defaultBranch, worktreeBase, dir)
 	if err != nil {
-		t.Fatalf("CreateAgentWorktree: %v", err)
+		t.Fatalf("FindOrCreateWorktree: %v", err)
+	}
+	if reused {
+		t.Error("expected reused=false on first creation")
 	}
 
-	// Branch name format: yara/agent-{num}-{uniqueId}-{slug}
-	if !strings.HasPrefix(branchName, "yara/agent-1-") {
-		t.Errorf("branch %q doesn't match expected prefix", branchName)
-	}
-	if !strings.HasSuffix(branchName, "-test-task") {
-		t.Errorf("branch %q doesn't end with slug", branchName)
+	// Branch name format: yara/wt-{hash}-{slug}
+	hash := WorktreeKey("test-task")
+	expectedPrefix := "yara/wt-" + hash
+	if !strings.HasPrefix(branchName, expectedPrefix) {
+		t.Errorf("branch %q doesn't have expected prefix %q", branchName, expectedPrefix)
 	}
 
 	// Worktree directory should exist
@@ -79,13 +97,80 @@ func TestCreateAgentWorktree(t *testing.T) {
 		t.Errorf("worktree dir does not exist: %v", err)
 	}
 
-	// Worktree dir format: {worktreeBase}/agent-{num}-{uniqueId}
-	if !strings.HasPrefix(filepath.Base(wtDir), "agent-1-") {
-		t.Errorf("worktree dir %q doesn't match expected format", wtDir)
+	// Dir format: {worktreeBase}/wt-{hash}
+	expectedDirName := "wt-" + hash
+	if filepath.Base(wtDir) != expectedDirName {
+		t.Errorf("worktree dir base %q != expected %q", filepath.Base(wtDir), expectedDirName)
 	}
 
 	// Cleanup
 	_, _ = CleanupAgentWorktree(wtDir, branchName, dir)
+}
+
+func TestFindOrCreateWorktree_Reuse(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+
+	worktreeBase, err := GetWorktreeBase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// First creation.
+	wtDir1, branch1, reused1, err := FindOrCreateWorktree("reuse-task", "reuse-task", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused1 {
+		t.Error("expected reused=false on first call")
+	}
+
+	// Second call with same key — should reuse.
+	wtDir2, branch2, reused2, err := FindOrCreateWorktree("reuse-task", "reuse-task", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reused2 {
+		t.Error("expected reused=true on second call")
+	}
+	if wtDir1 != wtDir2 {
+		t.Errorf("worktree dirs differ: %q vs %q", wtDir1, wtDir2)
+	}
+	if branch1 != branch2 {
+		t.Errorf("branch names differ: %q vs %q", branch1, branch2)
+	}
+
+	// Cleanup
+	_, _ = CleanupAgentWorktree(wtDir1, branch1, dir)
+}
+
+func TestFindOrCreateWorktree_DifferentKeysGetDifferentWorktrees(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+
+	worktreeBase, err := GetWorktreeBase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wtDir1, branch1, _, err := FindOrCreateWorktree("task-a", "task-a", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtDir2, branch2, _, err := FindOrCreateWorktree("task-b", "task-b", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if wtDir1 == wtDir2 {
+		t.Error("different keys should produce different worktree dirs")
+	}
+	if branch1 == branch2 {
+		t.Error("different keys should produce different branches")
+	}
+
+	_, _ = CleanupAgentWorktree(wtDir1, branch1, dir)
+	_, _ = CleanupAgentWorktree(wtDir2, branch2, dir)
 }
 
 func TestCleanupAgentWorktreeClean(t *testing.T) {
@@ -97,7 +182,7 @@ func TestCleanupAgentWorktreeClean(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wtDir, branchName, err := CreateAgentWorktree("cleanup-test", 1, defaultBranch, worktreeBase, dir)
+	wtDir, branchName, _, err := FindOrCreateWorktree("cleanup-test", "cleanup-test", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +205,7 @@ func TestCleanupAgentWorktreeDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wtDir, branchName, err := CreateAgentWorktree("dirty-test", 1, defaultBranch, worktreeBase, dir)
+	wtDir, branchName, _, err := FindOrCreateWorktree("dirty-test", "dirty-test", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +236,7 @@ func TestCleanupAgentWorktreeYaraOnlyDirt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wtDir, branchName, err := CreateAgentWorktree("yara-dirt-test", 1, defaultBranch, worktreeBase, dir)
+	wtDir, branchName, _, err := FindOrCreateWorktree("yara-dirt-test", "yara-dirt-test", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +280,7 @@ func TestListWorktrees(t *testing.T) {
 	}
 
 	// Create one
-	wtDir, branchName, err := CreateAgentWorktree("list-test", 1, defaultBranch, worktreeBase, dir)
+	wtDir, branchName, _, err := FindOrCreateWorktree("list-test", "list-test", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,11 +307,11 @@ func TestCleanupAllWorktrees(t *testing.T) {
 	}
 
 	// Create two worktrees
-	_, _, err = CreateAgentWorktree("all-1", 1, defaultBranch, worktreeBase, dir)
+	_, _, _, err = FindOrCreateWorktree("all-1", "all-1", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = CreateAgentWorktree("all-2", 2, defaultBranch, worktreeBase, dir)
+	_, _, _, err = FindOrCreateWorktree("all-2", "all-2", defaultBranch, worktreeBase, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,21 +330,44 @@ func TestCleanupAllWorktrees(t *testing.T) {
 	}
 }
 
-func TestGenerateUniqueId(t *testing.T) {
-	id1 := GenerateUniqueID()
-	id2 := GenerateUniqueID()
+func TestLockUnlock(t *testing.T) {
+	dir := t.TempDir()
 
-	if id1 == id2 {
-		t.Error("expected different IDs")
+	// Not locked initially.
+	if IsWorktreeLocked(dir) {
+		t.Error("expected unlocked initially")
 	}
 
-	// Format: {timestamp}-{6 random chars}
-	parts := strings.SplitN(id1, "-", 2)
-	if len(parts) != 2 {
-		t.Errorf("expected format timestamp-random, got %q", id1)
+	// Lock.
+	if err := LockWorktree(dir); err != nil {
+		t.Fatalf("LockWorktree: %v", err)
 	}
-	if len(parts[1]) != 6 {
-		t.Errorf("expected 6 char random suffix, got %d chars", len(parts[1]))
+
+	// Now locked (our own PID).
+	if !IsWorktreeLocked(dir) {
+		t.Error("expected locked after LockWorktree")
+	}
+
+	// Unlock.
+	UnlockWorktree(dir)
+	if IsWorktreeLocked(dir) {
+		t.Error("expected unlocked after UnlockWorktree")
+	}
+}
+
+func TestIsWorktreeLocked_StalePID(t *testing.T) {
+	dir := t.TempDir()
+	lockDir := filepath.Join(dir, ".yara")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Write a PID that almost certainly doesn't exist (max PID).
+	if err := os.WriteFile(filepath.Join(lockDir, "lock"), []byte("999999999"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if IsWorktreeLocked(dir) {
+		t.Error("expected stale PID to be treated as unlocked")
 	}
 }
 

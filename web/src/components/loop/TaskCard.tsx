@@ -8,7 +8,7 @@ import { formatTokens } from '../../utils/format';
 export interface TaskGroup {
   id: string;
   title: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'failed' | 'pending';
   events: YaraEvent[];
   inputTokens: number;
   outputTokens: number;
@@ -42,6 +42,32 @@ export function groupEventsByTask(events: YaraEvent[]): { tasks: TaskGroup[]; pr
     if (evt.type === 'task.started') {
       const taskId = String(p.taskId ?? `task-${tasks.length}`);
       const agentId = p.agentId != null ? String(p.agentId) : undefined;
+
+      // If the same task was previously started (e.g. loop continued after
+      // termination), reuse the existing group instead of creating a duplicate.
+      const existing = taskById.get(taskId);
+      if (existing) {
+        existing.status = 'running';
+        existing.iteration = Number(p.iteration ?? existing.iteration);
+        existing.events.push(evt);
+        if (agentId) {
+          agentToTask.set(agentId, taskId);
+        }
+        continue;
+      }
+
+      // If a NEW task starts and the previous task was "failed" due to loop
+      // termination, infer that the previous task actually completed — the loop
+      // moved past it, meaning the engine finished it but the completion event
+      // was lost during the disconnect.
+      if (tasks.length > 0) {
+        const prev = tasks[tasks.length - 1];
+        if (prev.status === 'failed' && prev.failedError === 'Loop terminated') {
+          prev.status = 'completed';
+          prev.failedError = undefined;
+        }
+      }
+
       const group: TaskGroup = {
         id: taskId,
         title: String(p.taskTitle ?? 'Unknown task'),
@@ -74,6 +100,19 @@ export function groupEventsByTask(events: YaraEvent[]): { tasks: TaskGroup[]; pr
         target.events.push(evt);
         continue;
       }
+    }
+
+    // When the loop deregisters, any still-running task was interrupted.
+    if (evt.type === 'loop.deregistered') {
+      for (const t of tasks) {
+        if (t.status === 'running') {
+          t.status = 'failed';
+          t.failedError = 'Loop terminated';
+          t.events.push(evt);
+        }
+      }
+      preamble.push(evt);
+      continue;
     }
 
     if (evt.type === 'task.failed') {

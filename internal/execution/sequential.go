@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,13 @@ type ExecutionOptions struct {
 	HITLService hitl.InteractionService
 	// HITLConfig holds the HITL configuration from the profile.
 	HITLConfig config.HITL
+	// ContinueLoop indicates this is a continuation of a previously stopped loop.
+	// The first task may have been interrupted and should be resumed.
+	ContinueLoop bool
+	// ContinueTasksDone is the server's known completed count at the time of
+	// continuation.  Compared with the task file's completed count to decide
+	// whether the first task was interrupted (resume conversation) or is new.
+	ContinueTasksDone int
 }
 
 // ExecutionResult holds aggregate results from a sequential run.
@@ -259,8 +267,16 @@ const (
 // RunSequential runs tasks sequentially. Matches the TS runSequential() exactly.
 func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
-	iteration := 0
+	// When continuing a stopped loop, tasks already completed are skipped by
+	// GetNextTask, but the iteration counter must account for them so the
+	// dashboard shows the correct task number.
+	iteration, _ := opts.TaskSource.CountCompleted()
 	abortDueToRetryableFailure := false
+	// Resume the engine's last conversation for the first task only when the
+	// task file's completed count matches the server's — meaning the task was
+	// genuinely interrupted (not completed).  If the file has more completions
+	// than the server knows about, the event was lost and the next task is new.
+	resumeFirstTask := opts.ContinueLoop && iteration > 0 && iteration == opts.ContinueTasksDone
 	ctx := context.Background()
 
 	// Start emit watcher if agent questions are enabled.
@@ -334,6 +350,15 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		taskBody := task.Body
 		if taskBody == "" {
 			taskBody = task.Title
+		}
+		// Inject continuation context from the previous interrupted session.
+		if resumeFirstTask {
+			if ctxFile := os.Getenv("YARA_CONTINUE_CONTEXT_FILE"); ctxFile != "" {
+				if data, err := os.ReadFile(ctxFile); err == nil && len(data) > 0 {
+					taskBody = string(data) + taskBody
+				}
+				os.Remove(ctxFile) // clean up temp file
+			}
 		}
 		if guidanceText != "" {
 			taskBody = taskBody + guidanceText
@@ -425,6 +450,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			beforeSHA = strings.TrimSpace(beforeSHA)
 
 			aiResult, err = executeTask(opts, task, prompt, spinner, monitorID)
+		resumeFirstTask = false // only inject context for the first (interrupted) task
 
 			var action taskAction
 			if err != nil {

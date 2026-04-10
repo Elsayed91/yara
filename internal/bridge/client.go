@@ -188,7 +188,8 @@ func (c *Client) Emit(evt events.Event) {
 		diaglog.Err("bridge write failed", err, "eventType", string(evt.Type), "loopId", evt.LoopID)
 
 		// Only one goroutine should trigger reconnection.
-		if c.reconnecting.CompareAndSwap(false, true) {
+		// Skip if dead (e.g. stop command received — no point reconnecting).
+		if !c.dead.Load() && c.reconnecting.CompareAndSwap(false, true) {
 			c.warnOnce.Do(func() {
 				slog.Warn("bridge: lost connection to dashboard, attempting reconnect...", "error", err)
 			})
@@ -244,6 +245,10 @@ func (c *Client) readPump() {
 		switch msg.Type {
 		case "command":
 			cmd := daemon.LoopCommand(msg.Command)
+			// On stop/terminate, mark dead to prevent auto-reconnect.
+			if cmd == daemon.CmdStop {
+				c.dead.Store(true)
+			}
 			select {
 			case c.cmdCh <- cmd:
 			default:

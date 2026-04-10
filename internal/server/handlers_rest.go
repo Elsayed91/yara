@@ -7,11 +7,98 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
 	"github.com/Elsayed91/yara/internal/events"
 )
+
+// extractLastTaskContext builds a text summary of the last interrupted task's
+// conversation from stored events.  Returns empty string if no useful context.
+func extractLastTaskContext(evts []events.Event) string {
+	// Find the last task.started that has no matching task.completed.
+	var lastTaskID, lastTaskTitle string
+	completed := map[string]bool{}
+	for _, evt := range evts {
+		p, _ := evt.Payload.(map[string]any)
+		if p == nil {
+			continue
+		}
+		switch evt.Type {
+		case events.EventTaskStarted:
+			tid, _ := p["taskId"].(string)
+			title, _ := p["taskTitle"].(string)
+			if tid != "" {
+				lastTaskID = tid
+				lastTaskTitle = title
+			}
+		case events.EventTaskCompleted:
+			tid, _ := p["taskId"].(string)
+			if tid != "" {
+				completed[tid] = true
+			}
+		}
+	}
+	if lastTaskID == "" || completed[lastTaskID] {
+		return "" // last task completed — no context needed
+	}
+
+	// Collect conversation fragments for that task (after its last task.started).
+	var parts []string
+	collecting := false
+	for _, evt := range evts {
+		p, _ := evt.Payload.(map[string]any)
+		if p == nil {
+			continue
+		}
+		if evt.Type == events.EventTaskStarted {
+			tid, _ := p["taskId"].(string)
+			if tid == lastTaskID {
+				collecting = true
+				parts = parts[:0] // reset — use the latest run
+			} else {
+				collecting = false
+			}
+			continue
+		}
+		if !collecting {
+			continue
+		}
+		switch evt.Type {
+		case events.EventStreamThinking:
+			if text, ok := p["text"].(string); ok && text != "" {
+				parts = append(parts, "thinking: "+text)
+			}
+		case events.EventStreamToolUse:
+			name, _ := p["name"].(string)
+			if name != "" {
+				parts = append(parts, "tool: "+name)
+			}
+		case events.EventStreamText:
+			if text, ok := p["text"].(string); ok && text != "" {
+				parts = append(parts, "output: "+text)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+
+	// Cap at ~4000 chars to avoid bloating the prompt.
+	context := strings.Join(parts, "\n")
+	if len(context) > 4000 {
+		context = context[:4000] + "\n... (truncated)"
+	}
+
+	return fmt.Sprintf(
+		"[CONTINUATION CONTEXT] This task was previously started but interrupted before completion.\n"+
+			"Task: %s\n"+
+			"Here is what the previous session accomplished:\n"+
+			"---\n%s\n---\n"+
+			"Continue from where the previous session left off. Do not repeat work that was already done.\n\n",
+		lastTaskTitle, context)
+}
 
 var serverStartTime = time.Now()
 
@@ -54,6 +141,38 @@ func (s *Server) handleGetLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, loop)
+}
+
+// handleGetFileTasksForLoop reads the loop's task file and returns ALL tasks
+// (including completed) so the frontend can show the full file-derived list.
+func (s *Server) handleGetFileTasksForLoop(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	loop, ok := s.registry.Get(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "loop not found")
+		return
+	}
+	if loop.TaskFile == "" {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	absPath := loop.TaskFile
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join(loop.ProjectDir, absPath)
+	}
+	if _, err := os.Stat(absPath); os.IsNotExist(err) {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(absPath))
+	allTasks, err := parseAllTasksFromFile(absPath, ext)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+	writeJSON(w, http.StatusOK, allTasks)
 }
 
 func (s *Server) handleGetLoopEvents(w http.ResponseWriter, r *http.Request) {
@@ -165,10 +284,24 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	if len(serverAddr) > 0 && serverAddr[0] == ':' {
 		serverAddr = "localhost" + serverAddr
 	}
-	cmd.Env = append(os.Environ(),
-		"YARA_SERVER_ADDR="+serverAddr,
-		"YARA_CONTINUE_LOOP_ID="+id,
-	)
+	env := []string{
+		"YARA_SERVER_ADDR=" + serverAddr,
+		"YARA_CONTINUE_LOOP_ID=" + id,
+		fmt.Sprintf("YARA_CONTINUE_TASKS_DONE=%d", loop.TasksDone),
+	}
+
+	// Extract conversation context from the last interrupted task and pass
+	// it via a temp file so the CLI can prepend it to the prompt.
+	if ctx := extractLastTaskContext(s.registry.AllEvents(id)); ctx != "" {
+		f, err := os.CreateTemp("", "yara-continue-ctx-*.txt")
+		if err == nil {
+			f.WriteString(ctx)
+			f.Close()
+			env = append(env, "YARA_CONTINUE_CONTEXT_FILE="+f.Name())
+		}
+	}
+
+	cmd.Env = append(os.Environ(), env...)
 
 	if err := cmd.Start(); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start loop: "+err.Error())
@@ -260,21 +393,27 @@ func (s *Server) handleTerminateLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Force-close the internal WebSocket connection, which causes the CLI process to exit.
+	// Send stop command first so the bridge receives it and marks itself
+	// dead (preventing auto-reconnect) before we tear down the connection.
+	cmdSent := s.registry.SendCommand(id, daemon.CmdStop) == nil
+
 	s.connMu.RLock()
 	conn, hasConn := s.connMap[id]
 	s.connMu.RUnlock()
 
-	terminated := false
-	if hasConn && conn != nil {
-		conn.Close()
-		terminated = true
-	}
-
-	// Also send stop command as fallback.
-	if err := s.registry.SendCommand(id, daemon.CmdStop); err != nil && !terminated {
+	if !cmdSent && !(hasConn && conn != nil) {
 		writeError(w, http.StatusConflict, "loop has no active connection to terminate")
 		return
+	}
+
+	// Brief delay so the stop command is delivered over the WS before we
+	// force-close the connection.
+	if cmdSent {
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	if hasConn && conn != nil {
+		conn.Close()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -379,6 +380,8 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		SyncIssue:      0,
 		Hooks:          resolvedHooks,
 		LoopHooks:      loopConfig.Hooks,
+		ContinueLoop:      os.Getenv("YARA_CONTINUE_LOOP_ID") != "",
+		ContinueTasksDone: func() int { n, _ := strconv.Atoi(os.Getenv("YARA_CONTINUE_TASKS_DONE")); return n }(),
 	}
 
 	// Pass HITL config from profile.
@@ -469,14 +472,23 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		if wtErr != nil {
 			return fmt.Errorf("get worktree base: %w", wtErr)
 		}
-		wDir, wBranch, wtErr := git.CreateAgentWorktree("sequential", 0, baseBranch, worktreeBase, workDir)
+		// Use task file path as deterministic key so continue/resume reuses the same worktree.
+		wDir, wBranch, reused, wtErr := git.FindOrCreateWorktree(taskFile, "loop", baseBranch, worktreeBase, workDir)
 		if wtErr != nil {
 			return fmt.Errorf("create worktree: %w", wtErr)
 		}
+		if lockErr := git.LockWorktree(wDir); lockErr != nil {
+			return fmt.Errorf("lock worktree: %w", lockErr)
+		}
+		defer git.UnlockWorktree(wDir)
 		worktreeDir = wDir
 		worktreeBranch = wBranch
 		execOpts.WorkDir = worktreeDir
-		ui.LogInfo(fmt.Sprintf("Running in worktree: %s (branch: %s)", worktreeDir, worktreeBranch))
+		verb := "Running in"
+		if reused {
+			verb = "Resuming in existing"
+		}
+		ui.LogInfo(fmt.Sprintf("%s worktree: %s (branch: %s)", verb, worktreeDir, worktreeBranch))
 	}
 
 	var result execution.ExecutionResult
