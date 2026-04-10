@@ -55,13 +55,13 @@ func TestRegistry_Deregister(t *testing.T) {
 	reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning})
 	reg.Deregister("loop-1")
 
-	// Session should still exist but be marked completed with a disconnect time.
+	// Session should still exist but be marked stopped (interrupted) with a disconnect time.
 	session, ok := reg.Get("loop-1")
 	if !ok {
 		t.Fatal("expected session to be kept after deregister")
 	}
-	if session.State != LoopStateCompleted {
-		t.Fatalf("expected state completed, got %s", session.State)
+	if session.State != LoopStateStopped {
+		t.Fatalf("expected state stopped, got %s", session.State)
 	}
 	if session.DisconnectedAt.IsZero() {
 		t.Fatal("expected DisconnectedAt to be set")

@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"fmt"
 	"os"
 
 	"gopkg.in/yaml.v3"
@@ -75,12 +76,14 @@ func (y *YamlTaskSource) writeFile(data yamlTaskFile) error {
 	return os.WriteFile(y.filePath, out, 0644)
 }
 
-// yamlTaskID returns the effective ID for a YAML task: explicit ID if set, otherwise Title.
-func yamlTaskID(t yamlTask) string {
+// yamlTaskID returns the effective ID for a YAML task: explicit ID if set,
+// otherwise a stable index-based ID to avoid collisions between tasks with
+// the same title.
+func yamlTaskID(t yamlTask, index int) string {
 	if t.ID != "" {
 		return t.ID
 	}
-	return t.Title
+	return fmt.Sprintf("task-%d", index)
 }
 
 // GetAllTasks returns all incomplete tasks.
@@ -90,12 +93,12 @@ func (y *YamlTaskSource) GetAllTasks() ([]Task, error) {
 		return nil, err
 	}
 	var tasks []Task
-	for _, t := range data.Tasks {
+	for i, t := range data.Tasks {
 		if t.Completed {
 			continue
 		}
 		tasks = append(tasks, Task{
-			ID:            yamlTaskID(t),
+			ID:            yamlTaskID(t, i),
 			Title:         t.Title,
 			Body:          t.Description,
 			ParallelGroup: t.ParallelGroup,
@@ -130,7 +133,7 @@ func (y *YamlTaskSource) MarkComplete(id string) error {
 		return err
 	}
 	for i := range data.Tasks {
-		if yamlTaskID(data.Tasks[i]) == id {
+		if yamlTaskID(data.Tasks[i], i) == id {
 			data.Tasks[i].Completed = true
 			return y.writeFile(data)
 		}
@@ -175,7 +178,7 @@ func (y *YamlTaskSource) GetTasksInGroup(group int) ([]Task, error) {
 		return nil, err
 	}
 	var tasks []Task
-	for _, t := range data.Tasks {
+	for i, t := range data.Tasks {
 		if t.Completed {
 			continue
 		}
@@ -183,7 +186,7 @@ func (y *YamlTaskSource) GetTasksInGroup(group int) ([]Task, error) {
 			continue
 		}
 		tasks = append(tasks, Task{
-			ID:            yamlTaskID(t),
+			ID:            yamlTaskID(t, i),
 			Title:         t.Title,
 			Body:          t.Description,
 			ParallelGroup: t.ParallelGroup,
@@ -253,12 +256,12 @@ func (y *YamlTaskSource) GetTasksInPipeline(pipeline string) ([]Task, error) {
 		return nil, err
 	}
 	var tasks []Task
-	for _, t := range data.Tasks {
+	for i, t := range data.Tasks {
 		if t.Completed || t.Pipeline != pipeline {
 			continue
 		}
 		tasks = append(tasks, Task{
-			ID:        yamlTaskID(t),
+			ID:        yamlTaskID(t, i),
 			Title:     t.Title,
 			Body:      t.Description,
 			Pipeline:  t.Pipeline,
@@ -321,9 +324,9 @@ func (y *YamlTaskSource) GetAllTasksIncludingCompleted() ([]Task, error) {
 		return nil, err
 	}
 	var allTasks []Task
-	for _, t := range data.Tasks {
+	for i, t := range data.Tasks {
 		allTasks = append(allTasks, Task{
-			ID:            yamlTaskID(t),
+			ID:            yamlTaskID(t, i),
 			Title:         t.Title,
 			Body:          t.Description,
 			ParallelGroup: t.ParallelGroup,

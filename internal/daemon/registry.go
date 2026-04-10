@@ -136,7 +136,10 @@ func (r *Registry) Deregister(loopID string) {
 
 	if session, ok := r.sessions[loopID]; ok {
 		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			session.State = LoopStateCompleted
+			// The CLI disconnected while the loop was still running/paused —
+			// this means it was interrupted (killed, crashed), not naturally
+			// completed.  Mark as stopped so the dashboard shows "Continue".
+			session.State = LoopStateStopped
 		}
 		session.DisconnectedAt = timeNow()
 	}
@@ -640,7 +643,7 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 			return
 		}
 		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			session.State = LoopStateCompleted
+			session.State = LoopStateStopped
 		}
 		session.DisconnectedAt = evt.Timestamp
 

@@ -113,7 +113,7 @@ func TestLiveYAML(t *testing.T) {
 	}
 
 	// Mark first task complete.
-	if err := src.MarkComplete("Echo hello"); err != nil {
+	if err := src.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 
@@ -330,7 +330,7 @@ func TestLiveCachedTaskSource(t *testing.T) {
 	}
 
 	// Mark complete (buffered).
-	if err := cached.MarkComplete("Cached task 1"); err != nil {
+	if err := cached.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 

@@ -256,8 +256,8 @@ func TestRunSequential_DryRun(t *testing.T) {
 	if eng.callCount != 0 {
 		t.Errorf("engine called %d times, want 0", eng.callCount)
 	}
-	if result.TasksCompleted != 0 {
-		t.Errorf("TasksCompleted = %d, want 0 (dry run)", result.TasksCompleted)
+	if result.TasksCompleted != 1 {
+		t.Errorf("TasksCompleted = %d, want 1 (dry run still counts completions)", result.TasksCompleted)
 	}
 }
 

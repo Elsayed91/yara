@@ -285,7 +285,27 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		defer emitWatcher.Stop()
 	}
 
+	// If the task source supports flush error notification, grab the channel.
+	var flushErrCh <-chan error
+	if cached, ok := opts.TaskSource.(*tasks.CachedTaskSource); ok {
+		flushErrCh = cached.FlushErrCh()
+	}
+
 	for {
+		// Check for flush errors — if task persistence is broken, stop the loop.
+		if flushErrCh != nil {
+			select {
+			case flushErr := <-flushErrCh:
+				ui.LogError(fmt.Sprintf("Task file write failed: %s", flushErr))
+				ui.LogError("Stopping loop — task completions cannot be persisted.")
+				emitEvent("loop.flush_failed", map[string]any{
+					"error": flushErr.Error(),
+				})
+				return result, fmt.Errorf("flush failed: %w", flushErr)
+			default:
+			}
+		}
+
 		// Check for pause/stop from dashboard (between tasks, so current task finishes first).
 		if checkPauseOrStop() {
 			ui.LogInfo("Loop terminated by dashboard.")
@@ -394,6 +414,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			spinner.Success("(dry run) Skipped", false)
 			// Mark task complete so the source advances to the next task.
 			opts.TaskSource.MarkComplete(task.ID)
+			result.TasksCompleted++
 		} else {
 			// Resolve hook configuration for this task
 			hookCfg := hooks.ResolveConfig(opts.Hooks, opts.LoopHooks, task.Hooks, task.SkipHooks)

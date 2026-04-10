@@ -39,9 +39,9 @@ func TestYamlGetAllTasks(t *testing.T) {
 		t.Fatalf("got %d tasks, want 2", len(tasks))
 	}
 
-	// First incomplete task.
-	if tasks[0].ID != "First task" {
-		t.Errorf("tasks[0].ID = %q, want %q", tasks[0].ID, "First task")
+	// First incomplete task (index 0 in YAML).
+	if tasks[0].ID != "task-0" {
+		t.Errorf("tasks[0].ID = %q, want %q", tasks[0].ID, "task-0")
 	}
 	if tasks[0].Title != "First task" {
 		t.Errorf("tasks[0].Title = %q, want %q", tasks[0].Title, "First task")
@@ -56,9 +56,9 @@ func TestYamlGetAllTasks(t *testing.T) {
 		t.Error("tasks[0].Completed should be false")
 	}
 
-	// Second incomplete task.
-	if tasks[1].ID != "Second task" {
-		t.Errorf("tasks[1].ID = %q, want %q", tasks[1].ID, "Second task")
+	// Second incomplete task (index 2 in YAML, "Done task" is index 1).
+	if tasks[1].ID != "task-2" {
+		t.Errorf("tasks[1].ID = %q, want %q", tasks[1].ID, "task-2")
 	}
 	if tasks[1].ParallelGroup != 1 {
 		t.Errorf("tasks[1].ParallelGroup = %d, want 1", tasks[1].ParallelGroup)
@@ -113,8 +113,8 @@ func TestYamlGetNextTask(t *testing.T) {
 	if task.Title != "First" {
 		t.Errorf("Title = %q, want %q", task.Title, "First")
 	}
-	if task.ID != "First" {
-		t.Errorf("ID = %q, want %q", task.ID, "First")
+	if task.ID != "task-0" {
+		t.Errorf("ID = %q, want %q", task.ID, "task-0")
 	}
 }
 
@@ -143,7 +143,7 @@ func TestYamlMarkComplete(t *testing.T) {
 	path := writeTempYAML(t, content)
 	src := NewYamlTaskSource(path)
 
-	if err := src.MarkComplete("First"); err != nil {
+	if err := src.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 
@@ -734,7 +734,7 @@ func TestYamlMarkCompleteWritesBack(t *testing.T) {
 	path := writeTempYAML(t, content)
 	src := NewYamlTaskSource(path)
 
-	if err := src.MarkComplete("First"); err != nil {
+	if err := src.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 
@@ -763,7 +763,7 @@ func TestYamlCompletedFalsePreserved(t *testing.T) {
 	path := writeTempYAML(t, content)
 	src := NewYamlTaskSource(path)
 
-	if err := src.MarkComplete("First"); err != nil {
+	if err := src.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 

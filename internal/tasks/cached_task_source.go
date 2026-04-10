@@ -33,6 +33,9 @@ type CachedTaskSource struct {
 	flushRetryCount    int
 	isFlushing         bool
 	flushQueued        bool
+	// flushErrCh receives fatal flush errors (after all retries exhausted).
+	// The execution loop should select on this to abort when persistence fails.
+	flushErrCh chan error
 }
 
 // NewCachedTaskSource creates a new CachedTaskSource wrapping the given source.
@@ -45,6 +48,7 @@ func NewCachedTaskSource(inner TaskSource, opts *CachedTaskSourceOptions) *Cache
 		inner:              inner,
 		pendingCompletions: make(map[string]struct{}),
 		flushIntervalMs:    intervalMs,
+		flushErrCh:         make(chan error, 1),
 	}
 }
 
@@ -287,6 +291,13 @@ func (c *CachedTaskSource) HasPendingWrites() bool {
 	return len(c.pendingCompletions) > 0
 }
 
+// FlushErrCh returns a channel that receives a fatal flush error after all
+// retries are exhausted.  The execution loop should select on this between
+// tasks and abort if an error arrives.
+func (c *CachedTaskSource) FlushErrCh() <-chan error {
+	return c.flushErrCh
+}
+
 // Dispose cancels any pending flush timer. Call when done with the source.
 func (c *CachedTaskSource) Dispose() {
 	c.mu.Lock()
@@ -326,6 +337,11 @@ func (c *CachedTaskSource) timerFlush() {
 			fmt.Fprintf(os.Stderr, "CachedTaskSource: Failed to flush after %d retries: %v\n",
 				maxFlushRetries, err)
 			c.flushRetryCount = 0
+			// Signal the execution loop that persistence is broken.
+			select {
+			case c.flushErrCh <- fmt.Errorf("flush failed after %d retries: %w", maxFlushRetries, err):
+			default: // don't block if already signaled
+			}
 		}
 	} else {
 		c.flushRetryCount = 0
