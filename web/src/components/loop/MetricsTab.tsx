@@ -136,7 +136,7 @@ export function MetricsTab({ events, loopCostUSD }: {
   if (totalTasks === 0 && tools.length === 0) {
     return (
       <div className="flex-1 animate-entrance flex items-center justify-center min-h-[200px]">
-        <span className="text-[0.6875rem] font-mono text-on-surface-variant/20 uppercase tracking-widest">
+        <span className="text-[0.6875rem] font-mono text-on-surface-variant/50 uppercase tracking-widest">
           Awaiting task data
         </span>
       </div>
@@ -165,17 +165,17 @@ export function MetricsTab({ events, loopCostUSD }: {
       <div className="mt-4 mb-6">
         <div className="flex h-2 rounded-sm overflow-hidden">
           <div
-            className="bg-primary/40 transition-all duration-500"
+            className="bg-primary/50 transition-all duration-500"
             style={{ width: `${inputPct}%` }}
             title={`Input: ${fmtTokens(totalInput)}`}
           />
           <div
-            className="bg-success/40 transition-all duration-500"
+            className="bg-success/50 transition-all duration-500"
             style={{ width: `${100 - inputPct}%` }}
             title={`Output: ${fmtTokens(totalOutput)}`}
           />
         </div>
-        <div className="flex justify-between mt-1 text-[0.5625rem] font-mono text-on-surface-variant/25">
+        <div className="flex justify-between mt-1 text-[0.625rem] font-mono text-on-surface-variant/60">
           <span>input {inputPct.toFixed(0)}%</span>
           <span>{fmtTokens(totalTokens)} total</span>
           <span>output {(100 - inputPct).toFixed(0)}%</span>
@@ -200,12 +200,11 @@ export function MetricsTab({ events, loopCostUSD }: {
                       className="group relative rounded-sm cursor-default"
                       style={{
                         height: h,
-                        background: `rgba(16, 116, 247, ${0.1 + intensity * 0.5})`,
+                        background: `rgba(16, 116, 247, ${0.15 + intensity * 0.55})`,
                       }}
                       title={`${task.title}\n${fmtCost(task.costUSD)} · ${fmtDur(task.durationMs)}`}
                     >
-                      {/* Tooltip on hover */}
-                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-surface-container-highest/95 border border-outline-variant/10 rounded text-[0.5625rem] font-mono text-on-surface whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-10">
+                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-surface-container-highest/95 border border-outline-variant/20 rounded text-[0.625rem] font-mono text-on-surface whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-10">
                         {fmtCost(task.costUSD)}
                       </div>
                     </div>
@@ -216,14 +215,14 @@ export function MetricsTab({ events, loopCostUSD }: {
               <div className="mt-3 space-y-1">
                 {tasksByCost.slice(0, 5).map((task, i) => (
                   <div key={task.id} className="flex items-center gap-2 text-[0.6875rem] font-mono group">
-                    <span className="text-on-surface-variant/20 w-3 text-right tabular-nums">{i + 1}</span>
+                    <span className="text-on-surface-variant/50 w-3 text-right tabular-nums">{i + 1}</span>
                     <div
-                      className="h-2.5 rounded-sm bg-primary/20 shrink-0"
+                      className="h-2.5 rounded-sm bg-primary/30 shrink-0"
                       style={{ width: `${Math.max((task.costUSD / maxTaskCost) * 100, 4)}%`, maxWidth: '40%' }}
                     />
-                    <span className="text-on-surface-variant/40 truncate flex-1 min-w-0">{task.title}</span>
-                    <span className="text-on-surface/70 tabular-nums shrink-0">{fmtCost(task.costUSD)}</span>
-                    <span className="text-on-surface-variant/20 tabular-nums shrink-0 w-12 text-right">{fmtDur(task.durationMs)}</span>
+                    <span className="text-on-surface-variant truncate flex-1 min-w-0">{task.title}</span>
+                    <span className="text-on-surface tabular-nums shrink-0">{fmtCost(task.costUSD)}</span>
+                    <span className="text-on-surface-variant/60 tabular-nums shrink-0 w-12 text-right">{fmtDur(task.durationMs)}</span>
                   </div>
                 ))}
               </div>
@@ -231,7 +230,7 @@ export function MetricsTab({ events, loopCostUSD }: {
           ) : (
             <>
               <SectionHead label="Task Cost" />
-              <div className="text-[0.6875rem] font-mono text-on-surface-variant/20 py-4">
+              <div className="text-[0.6875rem] font-mono text-on-surface-variant/50 py-4">
                 No per-task cost data available
               </div>
             </>
@@ -244,9 +243,9 @@ export function MetricsTab({ events, loopCostUSD }: {
               <div className="space-y-1.5">
                 {failed.map((f, i) => (
                   <div key={i} className="flex items-start gap-2 text-[0.6875rem] font-mono">
-                    <span className="text-error/50 mt-0.5">×</span>
-                    <span className="text-on-surface/60 truncate flex-1">{f.title}</span>
-                    <span className="text-on-surface-variant/25 shrink-0 max-w-[40%] truncate text-right">{f.error}</span>
+                    <span className="text-error mt-0.5">×</span>
+                    <span className="text-on-surface/80 truncate flex-1">{f.title}</span>
+                    <span className="text-on-surface-variant/60 shrink-0 max-w-[40%] truncate text-right">{f.error}</span>
                   </div>
                 ))}
               </div>
@@ -266,16 +265,16 @@ export function MetricsTab({ events, loopCostUSD }: {
                   const pct = maxToolCount > 0 ? (tool.count / maxToolCount) * 100 : 0;
                   return (
                     <div key={tool.name} className="flex items-center gap-2 h-5 group">
-                      <span className="text-[0.625rem] font-mono text-on-surface-variant/40 w-28 truncate shrink-0" title={tool.name}>
+                      <span className="text-[0.6875rem] font-mono text-on-surface-variant w-28 truncate shrink-0" title={tool.name}>
                         {tool.name}
                       </span>
-                      <div className="flex-1 h-3 bg-surface-container/40 rounded-sm overflow-hidden">
+                      <div className="flex-1 h-3 bg-surface-container-high rounded-sm overflow-hidden">
                         <div
-                          className="h-full bg-on-surface-variant/15 group-hover:bg-on-surface-variant/25 transition-colors rounded-sm"
+                          className="h-full bg-primary/40 group-hover:bg-primary/60 transition-colors rounded-sm"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <span className="text-[0.625rem] font-mono text-on-surface-variant/30 w-8 text-right tabular-nums shrink-0">
+                      <span className="text-[0.6875rem] font-mono text-on-surface/80 w-8 text-right tabular-nums shrink-0">
                         {tool.count}
                       </span>
                     </div>
@@ -285,7 +284,7 @@ export function MetricsTab({ events, loopCostUSD }: {
               {tools.length > 6 && (
                 <button
                   onClick={() => setToolsExpanded(!toolsExpanded)}
-                  className="text-[0.5625rem] font-mono text-primary/50 hover:text-primary/80 mt-1 transition-colors"
+                  className="text-[0.625rem] font-mono text-primary/70 hover:text-primary mt-1.5 transition-colors"
                 >
                   {toolsExpanded ? 'show less' : `+${tools.length - 6} more`}
                 </button>
@@ -302,18 +301,6 @@ export function MetricsTab({ events, loopCostUSD }: {
                 <MiniStat label="Average" value={fmtDur(avgDuration)} />
                 <MiniStat label="Slowest" value={fmtDur(slowest?.durationMs ?? 0)} />
               </div>
-              {fastest && slowest && fastest !== slowest && (
-                <div className="mt-2 h-1 bg-surface-container-high rounded-full overflow-hidden relative">
-                  <div
-                    className="absolute inset-y-0 bg-success/30 rounded-full"
-                    style={{ left: 0, width: `${(fastest.durationMs / slowest.durationMs) * 100}%` }}
-                  />
-                  <div
-                    className="absolute inset-y-0 right-0 bg-warning/20 rounded-full"
-                    style={{ width: `${Math.max(20, 100 - (fastest.durationMs / slowest.durationMs) * 100)}%` }}
-                  />
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -338,7 +325,7 @@ function Stat({ label, value, primary, color }: {
       <span className={`font-mono tabular-nums ${primary ? 'text-2xl font-light' : 'text-lg font-light'} ${colorClass}`}>
         {value}
       </span>
-      <span className="text-[0.5625rem] font-mono text-on-surface-variant/25 uppercase tracking-widest">
+      <span className="text-[0.625rem] font-mono text-on-surface-variant uppercase tracking-widest">
         {label}
       </span>
     </div>
@@ -347,8 +334,8 @@ function Stat({ label, value, primary, color }: {
 
 function MiniStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-surface-container/30 rounded-sm px-3 py-2">
-      <div className="text-[0.5rem] font-mono text-on-surface-variant/25 uppercase tracking-widest mb-0.5">{label}</div>
+    <div className="bg-surface-container-high/50 rounded-sm px-3 py-2">
+      <div className="text-[0.5625rem] font-mono text-on-surface-variant uppercase tracking-widest mb-0.5">{label}</div>
       <div className="text-sm font-mono text-on-surface tabular-nums">{value}</div>
     </div>
   );
@@ -357,13 +344,13 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 function SectionHead({ label, right, color }: { label: string; right?: string; color?: 'error' }) {
   return (
     <div className="flex items-baseline justify-between mb-2.5">
-      <span className={`text-[0.5625rem] font-mono uppercase tracking-[0.15em] ${
-        color === 'error' ? 'text-error/50' : 'text-on-surface-variant/30'
+      <span className={`text-[0.625rem] font-mono uppercase tracking-[0.12em] ${
+        color === 'error' ? 'text-error/70' : 'text-on-surface-variant'
       }`}>
         {label}
       </span>
       {right && (
-        <span className="text-[0.5625rem] font-mono text-on-surface-variant/15 tabular-nums">{right}</span>
+        <span className="text-[0.625rem] font-mono text-on-surface-variant/50 tabular-nums">{right}</span>
       )}
     </div>
   );
