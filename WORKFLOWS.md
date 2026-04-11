@@ -51,45 +51,6 @@ Yara supports four execution modes, plus a single-task mode:
 4. If --max-parallel 0 → fallback to sequential regardless
 ```
 
----
-
-## 2. Workflow 1: Single Task (Brownfield)
-
-### Command
-```bash
-yara "Add error handling to the login endpoint"
-yara --claude "Fix the broken test in auth_test.go"
-yara --sonnet "Refactor the database layer"
-```
-
-### Flow
-1. Load profile from `.yara/profile.yaml` (optional)
-2. Check engine availability (`which claude`)
-3. Build prompt with task text + profile rules + boundaries
-4. Execute engine with retry (up to 3 attempts, exponential backoff)
-5. Try streaming first; fall back to non-streaming if unsupported
-6. On success: emit `task.completed`, show token summary
-7. On failure: emit `task.failed`, show error
-
-### Edge Cases
-
-| # | Scenario | Expected Behavior |
-|---|----------|-------------------|
-| S1 | No `.yara/` directory exists | Works fine - profile is optional |
-| S2 | Engine binary not in PATH | Error: "engine X not available" before execution |
-| S3 | Rate limit hit on first attempt | Retry with backoff, up to 3 attempts |
-| S4 | Fatal auth error | Immediate abort, no retry |
-| S5 | Engine idle for >15 min | SIGKILL process, exit code 124, retry as retryable |
-| S6 | Prompt contains shell metacharacters | Claude: passed via stdin on Windows; direct arg on Unix |
-| S7 | Very long prompt (>ARG_MAX) | Risk: exec fails. Only Claude/Copilot handle via stdin/file |
-| S8 | User Ctrl+C during execution | Signal handler runs cleanup, exits 130 |
-| S9 | `--dry-run` flag | Shows what would run without executing |
-| S10 | `--model sonnet` override | Passed to engine via `--model` flag |
-| S11 | Profile has `boundaries` set | Boundaries injected into prompt as system instructions |
-| S12 | Profile has `rules` set | Rules injected into prompt as system instructions |
-| S13 | `-- --custom-flag` engine args | Passed through to engine CLI verbatim |
-| S14 | Dashboard server running | Events emitted via WebSocket (Noop sink if not) |
-| S15 | `--no-commit` flag | Auto-commit disabled |
 
 ---
 

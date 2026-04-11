@@ -304,22 +304,32 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   const running = taskGroups.tasks.filter((t) => t.status === 'running').length;
                   const failed = taskGroups.tasks.filter((t) => t.status === 'failed').length;
                   const remaining = total - done - failed - running;
-                  const fraction = total > 0 ? done / total : 0;
-                  const isComplete = done === total && total > 0;
+                  const effectiveTotal = Math.max(total, done + failed + running);
+                  const isComplete = done === effectiveTotal && effectiveTotal > 0 && failed === 0;
                   const isRunning = loop?.state === 'running';
+                  const completedPct = effectiveTotal > 0 ? (done / effectiveTotal) * 100 : 0;
+                  const failedPct = effectiveTotal > 0 ? (failed / effectiveTotal) * 100 : 0;
                   return (
                     <>
                       <div className="flex items-center justify-between mb-3">
                         <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Progress</span>
                         <span className="text-[10px] font-mono text-on-surface-variant/50">
-                          {done}/{total} tasks
+                          {done + failed}/{effectiveTotal} tasks
                         </span>
                       </div>
-                      <div className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-3">
-                        <div
-                          className={`h-full rounded-full transition-transform duration-500 origin-left ${isRunning ? 'gradient-progress' : isComplete ? 'bg-success' : 'bg-on-surface-variant/30'}`}
-                          style={{ transform: `scaleX(${fraction})` }}
-                        />
+                      <div className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-3 flex">
+                        {done > 0 && (
+                          <div
+                            className={`h-full transition-all duration-500 ${isRunning && failed === 0 ? 'gradient-progress' : 'bg-success'}`}
+                            style={{ width: `${completedPct}%` }}
+                          />
+                        )}
+                        {failed > 0 && (
+                          <div
+                            className="h-full bg-error transition-all duration-500"
+                            style={{ width: `${failedPct}%` }}
+                          />
+                        )}
                       </div>
                       {total > 0 && (
                         <div className="flex items-center gap-4 text-[10px] font-mono">
