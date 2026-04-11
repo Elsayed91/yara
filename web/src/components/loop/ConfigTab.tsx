@@ -2,73 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/rest';
 import type { ProjectProfile } from '../../api/rest';
 
-function Row({ label, value, mono = true }: { label: string; value?: string | number | null; mono?: boolean }) {
-  if (value == null || value === '') return null;
-  return (
-    <div className="flex justify-between items-start gap-3 text-xs">
-      <span className="text-on-surface-variant/40 font-mono shrink-0">{label}</span>
-      <span className={`text-on-surface text-right truncate max-w-[220px] ${mono ? 'font-mono tabular-nums' : ''}`} title={String(value)}>{value}</span>
-    </div>
-  );
-}
-
-function TagList({ items }: { items: string[] }) {
-  if (items.length === 0) return <span className="text-xs font-mono text-on-surface-variant/20">None configured</span>;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((item, i) => (
-        <span
-          key={i}
-          className="inline-block px-2 py-0.5 text-[0.6875rem] font-mono text-on-surface-variant/50 bg-surface-container-high/50 border border-outline-variant/10 rounded-sm"
-          title={item}
-        >
-          {item.length > 60 ? item.slice(0, 57) + '...' : item}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function maskWebhook(url?: string): string {
   if (!url) return '';
-  try {
-    const u = new URL(url);
-    const path = u.pathname;
-    return `${u.host}${path.length > 20 ? path.slice(0, 17) + '...' : path}`;
-  } catch {
-    return url.length > 30 ? url.slice(0, 27) + '...' : url;
-  }
-}
-
-function BudgetGauge({ label, current, limit }: { label: string; current: number; limit: number }) {
-  const fraction = limit > 0 ? Math.min(current / limit, 1) : 0;
-  const pct = Math.round(fraction * 100);
-  const isOver = fraction >= 0.9;
-  return (
-    <div className="mt-3">
-      <div className="flex justify-between text-[0.6875rem] font-mono mb-1">
-        <span className="text-on-surface-variant/40">{label}</span>
-        <span className={`tabular-nums ${isOver ? 'text-warning' : 'text-on-surface-variant/40'}`}>{pct}%</span>
-      </div>
-      <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${isOver ? 'bg-warning' : 'bg-primary/50'}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
-function StatusDot({ active }: { active: boolean }) {
-  return <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? 'bg-success' : 'bg-outline-variant/20'}`} />;
+  try { return new URL(url).host; } catch { return url.slice(0, 24); }
 }
 
 export function ConfigTab({
   projectDir,
   currentCost,
-  currentTokensIn,
-  currentTokensOut,
 }: {
   projectDir?: string;
   currentCost?: number;
@@ -80,13 +21,8 @@ export function ConfigTab({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!projectDir) {
-      setLoading(false);
-      setError('No project directory');
-      return;
-    }
+    if (!projectDir) { setLoading(false); setError('No project directory'); return; }
     setLoading(true);
-    setError(null);
     api.getProjectProfile(projectDir)
       .then(setProfile)
       .catch(() => setError('Could not load profile'))
@@ -95,227 +31,260 @@ export function ConfigTab({
 
   if (loading) {
     return (
-      <div className="flex-1 animate-entrance-fade">
-        <div className="flex flex-col items-center justify-center min-h-[200px]">
-          <div className="skeleton h-5 w-32 mb-4" />
-          <div className="skeleton h-3 w-48" />
-        </div>
+      <div className="flex-1 animate-entrance-fade flex items-center justify-center min-h-[200px]">
+        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
       </div>
     );
   }
 
   if (error || !profile) {
     return (
-      <div className="flex-1 animate-entrance">
-        <div className="flex flex-col items-center justify-center min-h-[200px]">
-          <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest">
-            {error ?? 'No profile available'}
-          </span>
-          <p className="text-[0.6875rem] font-mono text-on-surface-variant/20 mt-2">
-            Run <code className="bg-surface-container-high px-1.5 py-0.5 rounded-sm">yara --init</code> to create a project profile
+      <div className="flex-1 animate-entrance flex items-center justify-center min-h-[200px]">
+        <div className="text-center">
+          <p className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest mb-2">
+            {error ?? 'No profile'}
           </p>
+          <code className="text-[0.6875rem] font-mono text-on-surface-variant/40 bg-surface-container-high/50 px-2 py-1 rounded-sm">
+            yara --init
+          </code>
         </div>
       </div>
     );
   }
 
-  const hasCostLimits = profile.costLimits && (
-    profile.costLimits.maxCostPerTask != null ||
-    profile.costLimits.maxCostPerSession != null ||
-    profile.costLimits.maxTokensIn != null ||
-    profile.costLimits.maxTokensOut != null
-  );
-  const hasHooks = profile.hooks && Object.values(profile.hooks).some(Boolean);
+  // Gather all data
+  const engine = profile.engine || 'claude';
+  const model = profile.model;
+  const lang = profile.project?.language;
+  const framework = profile.project?.framework;
+  const projectName = profile.project?.name;
+  const timeout = profile.idleTimeout;
+
+  const limits = profile.costLimits;
+  const hasLimits = limits && (limits.maxCostPerTask != null || limits.maxCostPerSession != null || limits.maxTokensIn != null || limits.maxTokensOut != null);
+
+  const hooks = profile.hooks;
+  const hookEntries = [
+    { key: 'pre_loop', label: 'Pre-Loop', cmd: hooks?.pre_loop },
+    { key: 'pre_task', label: 'Pre-Task', cmd: hooks?.pre_task },
+    { key: 'post_task', label: 'Post-Task', cmd: hooks?.post_task },
+    { key: 'on_merge', label: 'On Merge', cmd: hooks?.on_merge },
+    { key: 'post_loop', label: 'Post-Loop', cmd: hooks?.post_loop },
+    { key: 'on_failure', label: 'On Failure', cmd: hooks?.on_failure },
+  ];
+  const activeHooks = hookEntries.filter(h => h.cmd);
+
+  const integrations = [
+    { name: 'Discord', url: profile.notifications?.discord_webhook },
+    { name: 'Slack', url: profile.notifications?.slack_webhook },
+    { name: 'Webhook', url: profile.notifications?.custom_webhook },
+  ];
+  const hitl = profile.hitl;
+  const rules = profile.rules ?? [];
+  const boundaries = profile.boundaries ?? [];
+
+  // Budget usage
+  const budgetPct = (hasLimits && limits!.maxCostPerSession != null && currentCost != null && currentCost > 0)
+    ? Math.min((currentCost / limits!.maxCostPerSession) * 100, 100)
+    : null;
 
   return (
-    <div className="flex-1 animate-entrance space-y-6">
-      {/* ── Engine identity ────────────────────────────────────────── */}
-      <div className="border-b border-outline-variant/10 pb-5">
-        <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-2">Engine</div>
-        <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="text-lg font-light text-on-surface">{profile.engine || 'default'}</span>
-          {profile.model && (
-            <span className="text-xs font-mono text-on-surface-variant/40">· {profile.model}</span>
-          )}
-          {profile.idleTimeout && (
-            <span className="text-[0.6875rem] font-mono text-on-surface-variant/25">· {profile.idleTimeout}s timeout</span>
-          )}
-        </div>
-        {(profile.project?.name || profile.project?.language || profile.project?.framework) && (
-          <div className="flex items-center gap-2 mt-1.5 text-xs font-mono text-on-surface-variant/30">
-            {profile.project?.name && <span>{profile.project.name}</span>}
-            {profile.project?.language && <span>· {profile.project.language}</span>}
-            {profile.project?.framework && <span>· {profile.project.framework}</span>}
-          </div>
-        )}
+    <div className="flex-1 animate-entrance">
+
+      {/* ── Identity strip: engine + metadata in one tight row ─── */}
+      <div className="flex items-baseline gap-3 flex-wrap pb-5 border-b border-outline-variant/10">
+        <span className="text-2xl font-light text-on-surface">{engine}</span>
+        {model && <span className="text-sm font-mono text-on-surface-variant/40">{model}</span>}
+        <span className="text-on-surface-variant/10">·</span>
+        {[projectName, lang, framework].filter(Boolean).map((v, i) => (
+          <span key={i} className="text-[0.6875rem] font-mono text-on-surface-variant/30">{v}</span>
+        ))}
+        {timeout && <span className="text-[0.6875rem] font-mono text-on-surface-variant/20">{timeout}s timeout</span>}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* ── Left column ──────────────────────────────────────────── */}
-        <div className="space-y-6">
-          {/* Cost Limits */}
-          <div>
-            <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Cost Limits</div>
-            {hasCostLimits ? (
-              <div>
-                <div className="space-y-2">
-                  {profile.costLimits!.maxCostPerSession != null && (
-                    <Row label="Max / Session" value={`$${profile.costLimits!.maxCostPerSession}`} />
-                  )}
-                  {profile.costLimits!.maxCostPerTask != null && (
-                    <Row label="Max / Task" value={`$${profile.costLimits!.maxCostPerTask}`} />
-                  )}
-                  {profile.costLimits!.maxTokensIn != null && (
-                    <Row label="Max Tokens In" value={profile.costLimits!.maxTokensIn.toLocaleString()} />
-                  )}
-                  {profile.costLimits!.maxTokensOut != null && (
-                    <Row label="Max Tokens Out" value={profile.costLimits!.maxTokensOut.toLocaleString()} />
-                  )}
-                  {profile.costLimits!.onLimit && (
-                    <Row label="On Limit" value={profile.costLimits!.onLimit} />
-                  )}
+      {/* ── Dense 4-column grid: Limits | Connections | Hooks | HITL ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 mt-5">
+
+        {/* Limits */}
+        <div>
+          <SectionHead label="Limits" />
+          {hasLimits ? (
+            <div className="space-y-1.5">
+              {limits!.maxCostPerSession != null && <KV k="Session" v={`$${limits!.maxCostPerSession}`} />}
+              {limits!.maxCostPerTask != null && <KV k="Per task" v={`$${limits!.maxCostPerTask}`} />}
+              {limits!.maxTokensIn != null && <KV k="Tokens in" v={fmtNum(limits!.maxTokensIn)} />}
+              {limits!.maxTokensOut != null && <KV k="Tokens out" v={fmtNum(limits!.maxTokensOut)} />}
+              {limits!.onLimit && <KV k="Action" v={limits!.onLimit} />}
+              {budgetPct != null && (
+                <div className="pt-1.5">
+                  <div className="h-1 bg-surface-container-high rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${budgetPct >= 90 ? 'bg-warning' : 'bg-primary/40'}`}
+                      style={{ width: `${budgetPct}%` }}
+                    />
+                  </div>
+                  <span className={`text-[0.5rem] font-mono tabular-nums ${budgetPct >= 90 ? 'text-warning/70' : 'text-on-surface-variant/20'}`}>
+                    {budgetPct.toFixed(0)}% used
+                  </span>
                 </div>
-                {profile.costLimits!.maxCostPerSession != null && currentCost != null && currentCost > 0 && (
-                  <BudgetGauge label="Session Budget" current={currentCost} limit={profile.costLimits!.maxCostPerSession} />
-                )}
-                {profile.costLimits!.maxTokensIn != null && currentTokensIn != null && currentTokensIn > 0 && (
-                  <BudgetGauge label="Input Token Budget" current={currentTokensIn} limit={profile.costLimits!.maxTokensIn} />
-                )}
-                {profile.costLimits!.maxTokensOut != null && currentTokensOut != null && currentTokensOut > 0 && (
-                  <BudgetGauge label="Output Token Budget" current={currentTokensOut} limit={profile.costLimits!.maxTokensOut} />
-                )}
-              </div>
-            ) : (
-              <span className="text-xs font-mono text-on-surface-variant/20">No limits configured</span>
-            )}
-          </div>
-
-          {/* Rules */}
-          {(profile.rules?.length ?? 0) > 0 && (
-            <div>
-              <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">
-                Rules
-                <span className="text-on-surface-variant/20 ml-1.5 normal-case tracking-normal">{profile.rules.length}</span>
-              </div>
-              <TagList items={profile.rules} />
+              )}
             </div>
-          )}
-
-          {/* Boundaries */}
-          {(profile.boundaries?.length ?? 0) > 0 && (
-            <div>
-              <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">
-                Boundaries
-                <span className="text-on-surface-variant/20 ml-1.5 normal-case tracking-normal">{profile.boundaries.length}</span>
-              </div>
-              <TagList items={profile.boundaries} />
-            </div>
-          )}
-
-          {/* Description */}
-          {profile.project?.description && (
-            <div>
-              <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Description</div>
-              <p className="text-xs text-on-surface-variant/50 leading-relaxed">{profile.project.description}</p>
-            </div>
+          ) : (
+            <Dim>No limits</Dim>
           )}
         </div>
 
-        {/* ── Right column ─────────────────────────────────────────── */}
-        <div className="space-y-6">
-          {/* Integrations */}
-          <div>
-            <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Integrations</div>
-            <div className="space-y-2">
-              {([
-                { label: 'Discord', url: profile.notifications?.discord_webhook },
-                { label: 'Slack', url: profile.notifications?.slack_webhook },
-                { label: 'Custom', url: profile.notifications?.custom_webhook },
-              ] as const).map(({ label, url }) => (
-                <div key={label} className="flex items-center gap-2 text-xs font-mono">
-                  <StatusDot active={!!url} />
-                  <span className="text-on-surface-variant/40 w-14 shrink-0">{label}</span>
-                  <span className="text-on-surface-variant/25 truncate">{url ? maskWebhook(url) : '—'}</span>
+        {/* Connections */}
+        <div>
+          <SectionHead label="Connections" />
+          <div className="space-y-1.5">
+            {integrations.map(({ name, url }) => (
+              <div key={name} className="flex items-center gap-2 text-[0.6875rem] font-mono">
+                <span className={`w-1.5 h-1.5 rounded-full ${url ? 'bg-success' : 'bg-outline-variant/15'}`} />
+                <span className={url ? 'text-on-surface-variant/50' : 'text-on-surface-variant/20'}>{name}</span>
+                {url && (
+                  <span className="text-on-surface-variant/20 truncate ml-auto text-[0.5625rem]">{maskWebhook(url)}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Hooks */}
+        <div>
+          <SectionHead label="Hooks" right={activeHooks.length > 0 ? `${activeHooks.length}/6` : undefined} />
+          {activeHooks.length > 0 ? (
+            <div className="space-y-1.5">
+              {hookEntries.map(({ key, label, cmd }) => (
+                <div key={key} className="flex items-center gap-2 text-[0.6875rem] font-mono">
+                  <span className={`w-1.5 h-1.5 rounded-full ${cmd ? 'bg-primary/50' : 'bg-outline-variant/15'}`} />
+                  <span className={cmd ? 'text-on-surface-variant/50' : 'text-on-surface-variant/20'}>{label}</span>
                 </div>
               ))}
-            </div>
-          </div>
-
-          {/* Human-in-the-Loop */}
-          <div>
-            <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Human-in-the-Loop</div>
-            {profile.hitl ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <StatusDot active={profile.hitl.enabled} />
-                  <span className="text-on-surface-variant/50">{profile.hitl.enabled ? 'Enabled' : 'Disabled'}</span>
-                </div>
-                {profile.hitl.enabled && (
-                  <div className="space-y-1.5 pl-3.5">
-                    {profile.hitl.default_timeout > 0 && <Row label="Timeout" value={`${profile.hitl.default_timeout}s`} />}
-                    {profile.hitl.checkin_interval > 0 && <Row label="Check-in" value={`${profile.hitl.checkin_interval}m`} />}
-                    <Row label="Agent Questions" value={profile.hitl.agent_questions ? 'Yes' : 'No'} />
-                    {(profile.hitl.approval_gates?.length ?? 0) > 0 && (
-                      <div className="mt-2">
-                        <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 block mb-1.5">Approval Gates</span>
-                        <div className="space-y-1">
-                          {profile.hitl.approval_gates!.map((gate, i) => (
-                            <div key={i} className="text-[0.6875rem] font-mono text-on-surface-variant/40">
-                              {gate.name} <span className="text-on-surface-variant/20">on</span> {gate.trigger}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {(profile.hitl.escalation_chain?.length ?? 0) > 0 && (
-                      <div className="mt-2">
-                        <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 block mb-1.5">Escalation</span>
-                        <div className="space-y-1">
-                          {profile.hitl.escalation_chain!.map((step, i) => (
-                            <div key={i} className="text-[0.6875rem] font-mono text-on-surface-variant/40">
-                              {step.channel} <span className="text-on-surface-variant/20">after</span> {step.delay_minutes}m
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+              {/* Show active hook commands */}
+              <div className="pt-1.5 border-t border-outline-variant/5 space-y-1 mt-1.5">
+                {activeHooks.map(({ key, label, cmd }) => (
+                  <div key={key} title={cmd!}>
+                    <span className="text-[0.5rem] font-mono text-on-surface-variant/20 uppercase tracking-wider">{label}</span>
+                    <div className="text-[0.5625rem] font-mono text-on-surface-variant/30 truncate">{cmd}</div>
                   </div>
-                )}
+                ))}
               </div>
-            ) : (
-              <span className="text-xs font-mono text-on-surface-variant/20">Not configured</span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <Dim>No hooks</Dim>
+          )}
+        </div>
 
-          {/* Hooks */}
-          <div>
-            <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Hooks</div>
-            {hasHooks ? (
-              <div className="space-y-1.5">
-                {([
-                  { label: 'Pre-Loop', value: profile.hooks!.pre_loop },
-                  { label: 'Pre-Task', value: profile.hooks!.pre_task },
-                  { label: 'Post-Task', value: profile.hooks!.post_task },
-                  { label: 'On Merge', value: profile.hooks!.on_merge },
-                  { label: 'Post-Loop', value: profile.hooks!.post_loop },
-                  { label: 'On Failure', value: profile.hooks!.on_failure },
-                ] as const).map(({ label, value }) => {
-                  if (!value) return null;
-                  return (
-                    <div key={label} className="flex items-center gap-2 text-xs font-mono">
-                      <StatusDot active />
-                      <span className="text-on-surface-variant/40 w-20 shrink-0">{label}</span>
-                      <span className="text-on-surface-variant/50 truncate">{value}</span>
-                    </div>
-                  );
-                })}
+        {/* HITL */}
+        <div>
+          <SectionHead label="HITL" />
+          {hitl ? (
+            <div className="space-y-1.5 text-[0.6875rem] font-mono">
+              <div className="flex items-center gap-2">
+                <span className={`w-1.5 h-1.5 rounded-full ${hitl.enabled ? 'bg-success' : 'bg-outline-variant/15'}`} />
+                <span className={hitl.enabled ? 'text-on-surface-variant/50' : 'text-on-surface-variant/20'}>
+                  {hitl.enabled ? 'Enabled' : 'Disabled'}
+                </span>
               </div>
-            ) : (
-              <span className="text-xs font-mono text-on-surface-variant/20">No hooks configured</span>
-            )}
-          </div>
+              {hitl.enabled && (
+                <>
+                  {hitl.default_timeout > 0 && <KV k="Timeout" v={`${hitl.default_timeout}s`} />}
+                  {hitl.checkin_interval > 0 && <KV k="Check-in" v={`${hitl.checkin_interval}m`} />}
+                  <KV k="Agent Q" v={hitl.agent_questions ? 'Yes' : 'No'} />
+                  {(hitl.approval_gates?.length ?? 0) > 0 && (
+                    <div className="pt-1.5 border-t border-outline-variant/5">
+                      {hitl.approval_gates!.map((g, i) => (
+                        <div key={i} className="text-[0.5625rem] text-on-surface-variant/30">
+                          {g.name} <span className="text-on-surface-variant/15">→</span> {g.trigger}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(hitl.escalation_chain?.length ?? 0) > 0 && (
+                    <div className="pt-1.5 border-t border-outline-variant/5">
+                      {hitl.escalation_chain!.map((s, i) => (
+                        <div key={i} className="text-[0.5625rem] text-on-surface-variant/30">
+                          {s.channel} <span className="text-on-surface-variant/15">@</span> {s.delay_minutes}m
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <Dim>Not configured</Dim>
+          )}
         </div>
       </div>
+
+      {/* ── Rules & Boundaries: dense, side-by-side ──────────────── */}
+      {(rules.length > 0 || boundaries.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pt-5 border-t border-outline-variant/10">
+          {rules.length > 0 && (
+            <div>
+              <SectionHead label="Rules" right={`${rules.length}`} />
+              <div className="space-y-1 pl-3 border-l border-primary/15">
+                {rules.map((rule, i) => (
+                  <div key={i} className="text-[0.6875rem] text-on-surface-variant/45 leading-relaxed" title={rule}>
+                    {rule.length > 100 ? rule.slice(0, 97) + '...' : rule}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {boundaries.length > 0 && (
+            <div>
+              <SectionHead label="Boundaries" right={`${boundaries.length}`} />
+              <div className="space-y-1 pl-3 border-l border-error/15">
+                {boundaries.map((b, i) => (
+                  <div key={i} className="text-[0.6875rem] text-on-surface-variant/45 leading-relaxed" title={b}>
+                    {b.length > 100 ? b.slice(0, 97) + '...' : b}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Description if present ───────────────────────────────── */}
+      {profile.project?.description && (
+        <div className="mt-5 pt-4 border-t border-outline-variant/5">
+          <p className="text-[0.75rem] text-on-surface-variant/35 leading-relaxed max-w-2xl">{profile.project.description}</p>
+        </div>
+      )}
     </div>
   );
+}
+
+/* ── Primitives ──────────────────────────────────────────────── */
+
+function SectionHead({ label, right }: { label: string; right?: string }) {
+  return (
+    <div className="flex items-baseline justify-between mb-3">
+      <span className="text-[0.5625rem] font-mono text-on-surface-variant/30 uppercase tracking-[0.15em]">{label}</span>
+      {right && <span className="text-[0.5625rem] font-mono text-on-surface-variant/15 tabular-nums">{right}</span>}
+    </div>
+  );
+}
+
+function KV({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex items-baseline justify-between text-[0.6875rem] font-mono">
+      <span className="text-on-surface-variant/25">{k}</span>
+      <span className="text-on-surface/70 tabular-nums">{v}</span>
+    </div>
+  );
+}
+
+function Dim({ children }: { children: string }) {
+  return <span className="text-[0.6875rem] font-mono text-on-surface-variant/15">{children}</span>;
+}
+
+function fmtNum(v: number): string {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1000) return `${(v / 1000).toFixed(0)}k`;
+  return String(v);
 }

@@ -306,7 +306,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   const done = Math.max(loop?.tasksDone ?? 0, eventDone);
                   const remaining = total - done - failed - running;
                   const effectiveTotal = Math.max(total, done + failed + running);
-                  const isComplete = done === effectiveTotal && effectiveTotal > 0 && failed === 0;
                   const isRunning = loop?.state === 'running';
                   const completedPct = effectiveTotal > 0 ? (done / effectiveTotal) * 100 : 0;
                   const failedPct = effectiveTotal > 0 ? (failed / effectiveTotal) * 100 : 0;
