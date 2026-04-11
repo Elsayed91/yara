@@ -52,7 +52,6 @@ export function MetricsTab({ events, loopCostUSD }: {
     let aggCost = 0;
     let sessionCost = 0;
     let aggDuration = 0;
-    // Compute token totals from stream.usage + task.completed — same as Overview
     let allInput = 0;
     let allOutput = 0;
 
@@ -61,7 +60,6 @@ export function MetricsTab({ events, loopCostUSD }: {
         iterationCounter++;
       }
 
-      // Accumulate tokens from all usage events (mirrors Overview logic exactly)
       if (evt.type === 'stream.usage' || evt.type === 'task.completed') {
         const p = eventPayload<StreamUsagePayload>(evt);
         allInput += p.inputTokens ?? 0;
@@ -107,7 +105,6 @@ export function MetricsTab({ events, loopCostUSD }: {
 
     const taskList = [...taskMap.values()];
 
-    // Cost: sessionCostUSD > per-task sum > loop snapshot > token estimate
     let bestCost = sessionCost > 0 ? sessionCost : aggCost;
     if (bestCost <= 0 && loopCostUSD && loopCostUSD > 0) bestCost = loopCostUSD;
     if (bestCost <= 0 && (allInput + allOutput) > 0) {
@@ -130,17 +127,14 @@ export function MetricsTab({ events, loopCostUSD }: {
   const totalTasks = successCount + failCount;
   const successRate = totalTasks > 0 ? (successCount / totalTasks) * 100 : 0;
   const avgCost = totalTasks > 0 ? totalCost / totalTasks : 0;
-  const avgDuration = totalTasks > 0 ? totalDurationMs / totalTasks : 0;
   const tokenRatio = totalInput > 0 ? totalOutput / totalInput : 0;
 
-  // Sort tasks by cost descending for the cost distribution
   const tasksByCost = useMemo(
     () => [...tasks].sort((a, b) => b.costUSD - a.costUSD).slice(0, 10),
     [tasks],
   );
   const maxTaskCost = tasksByCost[0]?.costUSD ?? 0;
 
-  // Sort tasks by duration for performance extremes
   const tasksByDuration = useMemo(
     () => [...tasks].filter((t) => t.durationMs > 0).sort((a, b) => a.durationMs - b.durationMs),
     [tasks],
@@ -154,241 +148,203 @@ export function MetricsTab({ events, loopCostUSD }: {
   if (totalTasks === 0 && tools.length === 0) {
     return (
       <div className="flex-1 animate-entrance">
-        <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-12 text-center">
-          <span className="material-symbols-outlined text-3xl text-on-surface-variant/15 mb-3 block" aria-hidden="true">analytics</span>
-          <div className="text-on-surface-variant/50 font-mono text-xs uppercase tracking-widest">
+        <div className="flex flex-col items-center justify-center min-h-[200px]">
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest">
             No metrics yet
-          </div>
-          <p className="text-on-surface-variant/50 text-xs mt-2">Metrics will appear as tasks complete</p>
+          </span>
+          <p className="text-[0.6875rem] font-mono text-on-surface-variant/20 mt-2">Metrics appear as tasks complete</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 animate-entrance space-y-4">
-      {/* ── Summary cards ────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-          <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Success Rate</div>
-          <div className="text-sm font-mono text-on-surface">
-            {totalTasks > 0 ? (
-              <>
-                <span className={successRate === 100 ? 'text-success' : successRate >= 90 ? 'text-on-surface' : 'text-warning'}>
-                  {successRate.toFixed(1)}%
-                </span>
-                <span className="text-on-surface-variant/40 text-[10px] ml-1.5">{successCount}/{totalTasks}</span>
-              </>
-            ) : '—'}
-          </div>
+    <div className="flex-1 animate-entrance space-y-6">
+      {/* ── Headline figures ────────────────────────────────────────── */}
+      <div className="flex items-baseline gap-8 flex-wrap border-b border-outline-variant/10 pb-5">
+        <div>
+          <span className={`text-2xl font-light tabular-nums ${successRate === 100 ? 'text-success' : successRate >= 90 ? 'text-on-surface' : 'text-warning'}`}>
+            {successRate.toFixed(0)}%
+          </span>
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest ml-2">success</span>
         </div>
-        <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-          <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Avg Duration</div>
-          <div className="text-sm font-mono text-on-surface">{formatDuration(avgDuration)}</div>
+        <div>
+          <span className="text-2xl font-light text-on-surface tabular-nums">{formatDuration(totalDurationMs)}</span>
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest ml-2">duration</span>
         </div>
-        <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-          <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Avg Cost/Task</div>
-          <div className="text-sm font-mono text-on-surface">{formatCost(avgCost)}</div>
+        <div>
+          <span className="text-2xl font-light text-on-surface tabular-nums">{formatCost(totalCost)}</span>
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest ml-2">cost</span>
         </div>
-        <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3">
-          <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Token Ratio</div>
-          <div className="text-sm font-mono text-on-surface">
-            {tokenRatio > 0 ? (
-              <>
-                <span className="text-primary">{tokenRatio.toFixed(1)}x</span>
-                <span className="text-on-surface-variant/40 text-[10px] ml-1.5">out/in</span>
-              </>
-            ) : '—'}
-          </div>
+        <div>
+          <span className="text-2xl font-light text-on-surface tabular-nums">{tokenRatio > 0 ? `${tokenRatio.toFixed(1)}×` : '—'}</span>
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest ml-2">out/in</span>
+        </div>
+        <div>
+          <span className="text-2xl font-light text-on-surface tabular-nums">{formatCost(avgCost)}</span>
+          <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest ml-2">avg/task</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* ── Left column ──────────────────────────────────────────── */}
-        <div className="lg:col-span-8 space-y-4">
-
-          {/* Task Performance */}
-          <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-            <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-4">Task Performance</div>
-
-            {/* Stacked bar */}
-            {totalTasks > 0 && (
-              <div className="mb-4">
-                <div className="flex h-2 rounded-full overflow-hidden bg-surface-container-high">
-                  {successCount > 0 && (
-                    <div
-                      className="bg-success transition-all duration-500"
-                      style={{ width: `${(successCount / totalTasks) * 100}%` }}
-                    />
-                  )}
-                  {failCount > 0 && (
-                    <div
-                      className="bg-error transition-all duration-500"
-                      style={{ width: `${(failCount / totalTasks) * 100}%` }}
-                    />
-                  )}
-                </div>
-                <div className="flex items-center gap-4 mt-2 text-[10px] font-mono">
-                  <span className="text-on-surface-variant flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-success" />
-                    {successCount} passed
-                  </span>
-                  {failCount > 0 && (
-                    <span className="text-on-surface-variant flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-error" />
-                      {failCount} failed
-                    </span>
-                  )}
-                </div>
-              </div>
+      {/* ── Success / fail bar ──────────────────────────────────────── */}
+      {totalTasks > 0 && (
+        <div>
+          <div className="flex h-2 rounded-sm overflow-hidden bg-surface-container-high">
+            {successCount > 0 && (
+              <div className="bg-success transition-all duration-500" style={{ width: `${(successCount / totalTasks) * 100}%` }} />
             )}
-
-            {/* Duration extremes */}
-            {tasksByDuration.length > 0 && (
-              <div className="space-y-2">
-                {fastest && (
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="text-on-surface-variant/50 font-mono w-16 shrink-0">Fastest</span>
-                    <span className="text-on-surface font-mono w-16 shrink-0 text-right">{formatDuration(fastest.durationMs)}</span>
-                    <span className="text-on-surface-variant/40 font-mono text-[10px] truncate">{fastest.title}</span>
-                  </div>
-                )}
-                {medianTask && tasksByDuration.length >= 3 && (
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="text-on-surface-variant/50 font-mono w-16 shrink-0">Median</span>
-                    <span className="text-on-surface font-mono w-16 shrink-0 text-right">{formatDuration(medianTask.durationMs)}</span>
-                    <span className="text-on-surface-variant/40 font-mono text-[10px] truncate">{medianTask.title}</span>
-                  </div>
-                )}
-                {slowest && slowest !== fastest && (
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="text-on-surface-variant/50 font-mono w-16 shrink-0">Slowest</span>
-                    <span className="text-on-surface font-mono w-16 shrink-0 text-right">{formatDuration(slowest.durationMs)}</span>
-                    <span className="text-on-surface-variant/40 font-mono text-[10px] truncate">{slowest.title}</span>
-                  </div>
-                )}
-              </div>
+            {failCount > 0 && (
+              <div className="bg-error transition-all duration-500" style={{ width: `${(failCount / totalTasks) * 100}%` }} />
             )}
           </div>
+          <div className="flex items-center gap-4 mt-2 text-[0.6875rem] font-mono text-on-surface-variant/40">
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-success" />{successCount} passed
+            </span>
+            {failCount > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-error" />{failCount} failed
+              </span>
+            )}
+            <span className="ml-auto tabular-nums">{totalTasks} total</span>
+          </div>
+        </div>
+      )}
 
-          {/* Cost Distribution */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* ── Left: Task ledger ────────────────────────────────────── */}
+        <div className="lg:col-span-8 space-y-6">
+          {/* Cost per task — table */}
           {tasksByCost.length > 0 && maxTaskCost > 0 && (
-            <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-              <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-4">
+            <div>
+              <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">
                 Cost per Task
                 {tasksByCost.length < tasks.length && (
-                  <span className="text-on-surface-variant/30 ml-2 normal-case tracking-normal">top {tasksByCost.length}</span>
+                  <span className="text-on-surface-variant/20 ml-2 normal-case tracking-normal">top {tasksByCost.length}</span>
                 )}
               </div>
-              <div className="space-y-2.5">
-                {tasksByCost.map((task) => (
-                  <div key={task.id} className="group">
-                    <div className="flex items-center gap-3 mb-1">
-                      <span className="text-[10px] font-mono text-on-surface-variant/50 w-6 text-right shrink-0">#{task.iteration}</span>
-                      <span className="text-xs font-mono text-on-surface-variant/70 truncate flex-1">{task.title}</span>
-                      <span className="text-xs font-mono text-on-surface shrink-0">{formatCost(task.costUSD)}</span>
-                    </div>
-                    <div className="ml-9 h-1 bg-surface-container-high rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-primary/60 transition-all duration-500"
-                        style={{ width: `${(task.costUSD / maxTaskCost) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+              <div className="border border-outline-variant/10 rounded-sm overflow-hidden">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-outline-variant/5">
+                      <th className="text-left px-3 py-2 text-[0.6875rem] font-mono font-normal uppercase tracking-widest text-on-surface-variant/20">#</th>
+                      <th className="text-left px-3 py-2 text-[0.6875rem] font-mono font-normal uppercase tracking-widest text-on-surface-variant/20">Task</th>
+                      <th className="text-right px-3 py-2 text-[0.6875rem] font-mono font-normal uppercase tracking-widest text-on-surface-variant/20">Cost</th>
+                      <th className="text-right px-3 py-2 text-[0.6875rem] font-mono font-normal uppercase tracking-widest text-on-surface-variant/20">Time</th>
+                      <th className="text-right px-3 py-2 text-[0.6875rem] font-mono font-normal uppercase tracking-widest text-on-surface-variant/20">Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tasksByCost.map((task) => (
+                      <tr key={task.id} className="hover:bg-surface-container/50 transition-colors">
+                        <td className="px-3 py-2 text-[0.6875rem] font-mono text-on-surface-variant/30 tabular-nums">{task.iteration}</td>
+                        <td className="px-3 py-2 text-xs font-mono text-on-surface-variant/60 truncate max-w-[300px]">{task.title}</td>
+                        <td className="px-3 py-2 text-xs font-mono text-on-surface text-right tabular-nums">{formatCost(task.costUSD)}</td>
+                        <td className="px-3 py-2 text-xs font-mono text-on-surface-variant/40 text-right tabular-nums">{formatDuration(task.durationMs)}</td>
+                        <td className="px-3 py-2 text-xs font-mono text-on-surface-variant/40 text-right tabular-nums">{formatTokens(task.inputTokens + task.outputTokens)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
 
-          {/* Failed Tasks */}
-          {failed.length > 0 && (
-            <div className="bg-surface-container-lowest border border-error/10 rounded-lg px-5 py-4">
-              <div className="text-[10px] font-mono text-error/70 uppercase tracking-widest mb-3">Failed Tasks</div>
-              <div className="space-y-2">
-                {failed.map((f, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <span className="w-1.5 h-1.5 rounded-full bg-error/60 mt-1.5 shrink-0" />
-                    <div className="min-w-0">
-                      <span className="text-xs font-mono text-on-surface/70 block truncate">{f.title}</span>
-                      <span className="text-[10px] font-mono text-error/50 block truncate">{f.error}</span>
-                    </div>
+          {/* Performance spread */}
+          {tasksByDuration.length > 0 && (
+            <div>
+              <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Performance Spread</div>
+              <div className="grid grid-cols-3 gap-px bg-outline-variant/10 rounded-sm overflow-hidden">
+                {fastest && (
+                  <div className="bg-background p-3">
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest mb-1">Fastest</div>
+                    <div className="text-sm font-mono text-on-surface tabular-nums">{formatDuration(fastest.durationMs)}</div>
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 truncate mt-0.5">{fastest.title}</div>
                   </div>
-                ))}
+                )}
+                {medianTask && tasksByDuration.length >= 3 ? (
+                  <div className="bg-background p-3">
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest mb-1">Median</div>
+                    <div className="text-sm font-mono text-on-surface tabular-nums">{formatDuration(medianTask.durationMs)}</div>
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 truncate mt-0.5">{medianTask.title}</div>
+                  </div>
+                ) : <div className="bg-background" />}
+                {slowest && slowest !== fastest ? (
+                  <div className="bg-background p-3">
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/25 uppercase tracking-widest mb-1">Slowest</div>
+                    <div className="text-sm font-mono text-on-surface tabular-nums">{formatDuration(slowest.durationMs)}</div>
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 truncate mt-0.5">{slowest.title}</div>
+                  </div>
+                ) : <div className="bg-background" />}
               </div>
             </div>
           )}
         </div>
 
-        {/* ── Right column ─────────────────────────────────────────── */}
-        <div className="lg:col-span-4 space-y-4">
-
-          {/* Token Analysis */}
-          <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-            <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-4">Token Usage</div>
+        {/* ── Right: Resources ─────────────────────────────────────── */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Token flow */}
+          <div>
+            <div className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest mb-3">Token Flow</div>
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between text-xs font-mono mb-1">
-                  <span className="text-on-surface-variant/50">Input</span>
-                  <span className="text-on-surface">{formatTokens(totalInput)}</span>
+                  <span className="text-on-surface-variant/40">Input</span>
+                  <span className="text-on-surface tabular-nums">{formatTokens(totalInput)}</span>
                 </div>
                 <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-on-surface-variant/30 transition-all duration-500"
+                    className="h-full rounded-full bg-on-surface-variant/20 transition-all duration-500"
                     style={{ width: totalInput + totalOutput > 0 ? `${(totalInput / (totalInput + totalOutput)) * 100}%` : '0%' }}
                   />
                 </div>
               </div>
               <div>
                 <div className="flex justify-between text-xs font-mono mb-1">
-                  <span className="text-on-surface-variant/50">Output</span>
-                  <span className="text-on-surface">{formatTokens(totalOutput)}</span>
+                  <span className="text-on-surface-variant/40">Output</span>
+                  <span className="text-on-surface tabular-nums">{formatTokens(totalOutput)}</span>
                 </div>
                 <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-primary/60 transition-all duration-500"
+                    className="h-full rounded-full bg-primary/50 transition-all duration-500"
                     style={{ width: totalInput + totalOutput > 0 ? `${(totalOutput / (totalInput + totalOutput)) * 100}%` : '0%' }}
                   />
                 </div>
               </div>
-              <div className="pt-2 border-t border-outline-variant/10 space-y-2">
+              <div className="pt-2 border-t border-outline-variant/5 space-y-1.5">
                 <div className="flex justify-between text-xs font-mono">
-                  <span className="text-on-surface-variant/50">Total</span>
-                  <span className="text-on-surface">{formatTokens(totalInput + totalOutput)}</span>
+                  <span className="text-on-surface-variant/40">Total</span>
+                  <span className="text-on-surface tabular-nums">{formatTokens(totalInput + totalOutput)}</span>
                 </div>
                 {totalTasks > 0 && (
                   <div className="flex justify-between text-xs font-mono">
-                    <span className="text-on-surface-variant/50">Avg/Task</span>
-                    <span className="text-on-surface">{formatTokens(Math.round((totalInput + totalOutput) / totalTasks))}</span>
+                    <span className="text-on-surface-variant/40">Avg/Task</span>
+                    <span className="text-on-surface tabular-nums">{formatTokens(Math.round((totalInput + totalOutput) / totalTasks))}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-xs font-mono">
-                  <span className="text-on-surface-variant/50">Total Cost</span>
-                  <span className="text-on-surface">{formatCost(totalCost)}</span>
+                  <span className="text-on-surface-variant/40">Total Cost</span>
+                  <span className="text-on-surface tabular-nums">{formatCost(totalCost)}</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Tool Usage */}
+          {/* Tool frequency */}
           {tools.length > 0 && (
-            <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-              <div className="flex items-center justify-between mb-4">
-                <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Tool Usage</div>
-                <span className="text-[10px] font-mono text-on-surface-variant/30">{tools.reduce((s, t) => s + t.count, 0)} calls</span>
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[0.6875rem] font-mono text-on-surface-variant/30 uppercase tracking-widest">Tool Calls</span>
+                <span className="text-[0.6875rem] font-mono text-on-surface-variant/20 tabular-nums">{tools.reduce((s, t) => s + t.count, 0)}</span>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-1.5">
                 {tools.slice(0, 12).map((tool) => (
-                  <div key={tool.name}>
-                    <div className="flex items-center justify-between text-xs font-mono mb-1">
-                      <span className="text-on-surface-variant/70 truncate">{tool.name}</span>
-                      <span className="text-on-surface-variant/50 shrink-0 ml-2">{tool.count}</span>
+                  <div key={tool.name} className="flex items-center gap-2">
+                    <span className="text-[0.6875rem] font-mono text-on-surface-variant/40 truncate flex-1">{tool.name}</span>
+                    <div className="w-20 h-1 bg-surface-container-high rounded-full overflow-hidden shrink-0">
+                      <div className="h-full bg-primary/30 rounded-full" style={{ width: `${(tool.count / maxToolCount) * 100}%` }} />
                     </div>
-                    <div className="h-1 bg-surface-container-high rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-primary/40 transition-all duration-500"
-                        style={{ width: `${(tool.count / maxToolCount) * 100}%` }}
-                      />
-                    </div>
+                    <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 w-7 text-right tabular-nums shrink-0">{tool.count}</span>
                   </div>
                 ))}
               </div>
@@ -396,6 +352,24 @@ export function MetricsTab({ events, loopCostUSD }: {
           )}
         </div>
       </div>
+
+      {/* ── Failures ───────────────────────────────────────────────── */}
+      {failed.length > 0 && (
+        <div className="border-t border-error/10 pt-4">
+          <div className="text-[0.6875rem] font-mono text-error/40 uppercase tracking-widest mb-2">
+            {failed.length} Failed Task{failed.length !== 1 ? 's' : ''}
+          </div>
+          <div className="space-y-1.5">
+            {failed.map((f, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="w-1 h-1 rounded-full bg-error/50 shrink-0" />
+                <span className="text-xs font-mono text-on-surface/50 truncate">{f.title}</span>
+                <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 truncate ml-auto shrink-0 max-w-[40%]">{f.error}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
