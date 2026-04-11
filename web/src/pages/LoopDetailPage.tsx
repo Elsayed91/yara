@@ -299,10 +299,11 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
               {/* Progress */}
               <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
                 {(() => {
-                  const total = loop?.tasksTotal ?? taskGroups.tasks.length;
-                  const done = loop?.tasksDone ?? taskGroups.tasks.filter((t) => t.status === 'completed').length;
+                  const eventDone = taskGroups.tasks.filter((t) => t.status === 'completed').length;
                   const running = taskGroups.tasks.filter((t) => t.status === 'running').length;
                   const failed = taskGroups.tasks.filter((t) => t.status === 'failed').length;
+                  const total = Math.max(loop?.tasksTotal ?? 0, taskGroups.tasks.length);
+                  const done = Math.max(loop?.tasksDone ?? 0, eventDone);
                   const remaining = total - done - failed - running;
                   const effectiveTotal = Math.max(total, done + failed + running);
                   const isComplete = done === effectiveTotal && effectiveTotal > 0 && failed === 0;
@@ -337,12 +338,43 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                           {running > 0 && <span className="text-primary">{running} running</span>}
                           {failed > 0 && <span className="text-error">{failed} failed</span>}
                           {remaining > 0 && <span className="text-on-surface-variant/50">{remaining} remaining</span>}
+                          {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && !!loop?.taskFile && loop?.fileState === 'exists' && (
+                            <button onClick={handleContinue} disabled={continuing} className="ml-auto text-on-surface-variant/40 hover:text-primary transition-colors disabled:opacity-50">
+                              {continuing ? 'continuing…' : 'continue →'}
+                            </button>
+                          )}
                         </div>
                       )}
                     </>
                   );
                 })()}
               </div>
+
+              {/* Failed task details — bare list, no card wrapper */}
+              {(() => {
+                const failedTasks = taskGroups.tasks.filter((t) => t.status === 'failed');
+                if (failedTasks.length === 0) return null;
+                return (
+                  <div className="space-y-1.5">
+                    {failedTasks.slice(0, 3).map((t) => (
+                      <div key={t.id} className="flex items-start gap-2">
+                        <span className="w-1 h-1 rounded-full bg-error/50 mt-1.5 shrink-0" />
+                        <div className="min-w-0">
+                          <span className="text-xs font-mono text-on-surface/50 block truncate">{t.title}</span>
+                          {t.failedError && (
+                            <span className="text-[10px] font-mono text-on-surface-variant/30 block truncate" title={t.failedError}>{t.failedError}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {failedTasks.length > 3 && (
+                      <button onClick={() => setActiveTab('tasks-view')} className="text-[10px] font-mono text-on-surface-variant/30 hover:text-primary transition-colors ml-3">
+                        +{failedTasks.length - 3} more
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

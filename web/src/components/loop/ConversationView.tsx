@@ -3,6 +3,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { YaraEvent } from '../../types/events';
 import type { TaskGroup } from './TaskCard';
 import { FailedTaskBanner } from './FailedTaskBanner';
+import { api } from '../../api/rest';
+import { toast } from '../../stores/toastStore';
 
 // Lazy-load rich content to keep the base bundle small
 const RichMarkdownLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichMarkdown })));
@@ -457,17 +459,21 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
       </div>
 
       {/* Error banner for failed tasks */}
-      {task.status === 'failed' && task.failedError && (
-        <FailedTaskBanner
-          error={task.failedError}
-          retryable={task.failedRetryable}
-          deferrals={task.failedDeferrals}
-          loopId={loopId ?? ''}
-          loopState={loopState}
-          taskFile={taskFile}
-          fileState={fileState}
-        />
-      )}
+      {task.status === 'failed' && task.failedError && (() => {
+        const canRetry = (loopState === 'completed' || loopState === 'stopped' || loopState === 'failed')
+          && !!taskFile && fileState === 'exists';
+        return (
+          <FailedTaskBanner
+            error={task.failedError}
+            retryable={task.failedRetryable}
+            deferrals={task.failedDeferrals}
+            onRetry={canRetry ? async () => {
+              await api.continueLoop(loopId ?? '');
+              toast.success('Loop continued');
+            } : undefined}
+          />
+        );
+      })()}
 
       {/* Events — virtualized scroll container */}
       <div
