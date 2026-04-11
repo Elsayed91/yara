@@ -2,10 +2,26 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/rest';
 import type { ProjectProfile } from '../../api/rest';
 
+/* ── Helpers ───────────────────────────────────────────────────── */
+
 function maskWebhook(url?: string): string {
   if (!url) return '';
   try { return new URL(url).host; } catch { return url.slice(0, 24); }
 }
+
+function fmtNum(v: number): string {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1000) return `${(v / 1000).toFixed(0)}k`;
+  return String(v);
+}
+
+function fmtCost(v: number): string {
+  if (v <= 0) return '$0.00';
+  if (v < 0.01) return `$${v.toFixed(4)}`;
+  return `$${v.toFixed(2)}`;
+}
+
+/* ── Component ─────────────────────────────────────────────────── */
 
 export function ConfigTab({
   projectDir,
@@ -32,7 +48,7 @@ export function ConfigTab({
   if (loading) {
     return (
       <div className="flex-1 animate-entrance-fade flex items-center justify-center min-h-[200px]">
-        <div className="w-6 h-6 border-2 border-primary/40 border-t-primary rounded-full animate-spin" />
+        <div className="w-5 h-5 border border-primary/30 border-t-primary rounded-full animate-spin" />
       </div>
     );
   }
@@ -44,7 +60,7 @@ export function ConfigTab({
           <p className="text-[0.6875rem] font-mono text-on-surface-variant uppercase tracking-widest mb-2">
             {error ?? 'No profile'}
           </p>
-          <code className="text-[0.75rem] font-mono text-on-surface bg-surface-container-high px-2 py-1 rounded-sm">
+          <code className="text-[0.75rem] font-mono text-on-surface-variant/50 bg-surface-container-high px-2 py-1 rounded-sm">
             yara --init
           </code>
         </div>
@@ -52,206 +68,225 @@ export function ConfigTab({
     );
   }
 
+  /* ── Extract data ────────────────────────────────────────────── */
   const engine = profile.engine || 'claude';
   const model = profile.model;
   const lang = profile.project?.language;
   const framework = profile.project?.framework;
   const projectName = profile.project?.name;
   const timeout = profile.idleTimeout;
-
   const limits = profile.costLimits;
-  const hasLimits = limits && (limits.maxCostPerTask != null || limits.maxCostPerSession != null || limits.maxTokensIn != null || limits.maxTokensOut != null);
+  const rules = profile.rules ?? [];
+  const boundaries = profile.boundaries ?? [];
+  const hitl = profile.hitl;
 
-  const hookEntries = [
-    { key: 'pre_loop', label: 'Pre-Loop', cmd: profile.hooks?.pre_loop },
-    { key: 'pre_task', label: 'Pre-Task', cmd: profile.hooks?.pre_task },
-    { key: 'post_task', label: 'Post-Task', cmd: profile.hooks?.post_task },
-    { key: 'on_merge', label: 'On Merge', cmd: profile.hooks?.on_merge },
-    { key: 'post_loop', label: 'Post-Loop', cmd: profile.hooks?.post_loop },
-    { key: 'on_failure', label: 'On Failure', cmd: profile.hooks?.on_failure },
-  ];
-  const activeHooks = hookEntries.filter(h => h.cmd);
+  const hasLimits = limits && (limits.maxCostPerSession != null || limits.maxCostPerTask != null);
+  const budgetPct = (hasLimits && limits!.maxCostPerSession != null && currentCost != null && currentCost > 0)
+    ? Math.min((currentCost / limits!.maxCostPerSession) * 100, 100)
+    : null;
+  const budgetOver = budgetPct != null && budgetPct >= 90;
 
   const integrations = [
     { name: 'Discord', url: profile.notifications?.discord_webhook },
     { name: 'Slack', url: profile.notifications?.slack_webhook },
     { name: 'Webhook', url: profile.notifications?.custom_webhook },
   ];
+  const connectedCount = integrations.filter(i => i.url).length;
 
-  const hitl = profile.hitl;
-  const rules = profile.rules ?? [];
-  const boundaries = profile.boundaries ?? [];
-
-  const budgetPct = (hasLimits && limits!.maxCostPerSession != null && currentCost != null && currentCost > 0)
-    ? Math.min((currentCost / limits!.maxCostPerSession) * 100, 100)
-    : null;
+  const hookEntries = [
+    { key: 'pre_loop' as const, label: 'Pre-loop' },
+    { key: 'pre_task' as const, label: 'Pre-task' },
+    { key: 'post_task' as const, label: 'Post-task' },
+    { key: 'on_merge' as const, label: 'On merge' },
+    { key: 'post_loop' as const, label: 'Post-loop' },
+    { key: 'on_failure' as const, label: 'On failure' },
+  ];
+  const activeHookCount = hookEntries.filter(h => profile.hooks?.[h.key]).length;
 
   return (
-    <div className="flex-1 animate-entrance">
+    <div className="flex-1 animate-entrance flex flex-col gap-5">
 
-      {/* ── Identity strip ───────────────────────────────────────── */}
-      <div className="flex items-baseline gap-3 flex-wrap pb-5 border-b border-outline-variant/10">
-        <span className="text-2xl font-light text-on-surface">{engine}</span>
-        {model && <span className="text-sm font-mono text-on-surface-variant">{model}</span>}
-        {[projectName, lang, framework].filter(Boolean).length > 0 && (
-          <span className="text-on-surface-variant/30">·</span>
-        )}
-        {[projectName, lang, framework].filter(Boolean).map((v, i) => (
-          <span key={i} className="text-[0.75rem] font-mono text-on-surface-variant/70">{v}</span>
-        ))}
-        {timeout && <span className="text-[0.6875rem] font-mono text-on-surface-variant/50">{timeout}s timeout</span>}
+      {/* ══ Identity Strip ════════════════════════════════════════ */}
+      <div className="flex items-baseline gap-3 flex-wrap pb-4 border-b border-outline-variant/10">
+        <span className="text-2xl font-light text-on-surface tracking-tight">{engine}</span>
+        {model && <span className="text-[0.8125rem] font-mono text-on-surface-variant/50">{model}</span>}
+        <div className="flex items-center gap-2 ml-auto text-[0.6875rem] font-mono text-on-surface-variant/40">
+          {[projectName, lang, framework].filter(Boolean).map((v, i) => (
+            <span key={i}>{v}</span>
+          ))}
+          {timeout && <span>{timeout}s</span>}
+        </div>
       </div>
 
-      {/* ── 4-col grid: Limits | Connections | Hooks | HITL ────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 mt-5">
+      {/* ══ Panel Grid ════════════════════════════════════════════
+          Each panel is a self-contained ghost-bordered unit.
+          Clear visual separation. Scannable at a glance.      */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 
-        {/* Limits */}
-        <div>
-          <SectionHead label="Limits" />
-          {hasLimits ? (
-            <div className="space-y-1.5">
-              {limits!.maxCostPerSession != null && <KV k="Session" v={`$${limits!.maxCostPerSession}`} />}
-              {limits!.maxCostPerTask != null && <KV k="Per task" v={`$${limits!.maxCostPerTask}`} />}
-              {limits!.maxTokensIn != null && <KV k="Tokens in" v={fmtNum(limits!.maxTokensIn)} />}
-              {limits!.maxTokensOut != null && <KV k="Tokens out" v={fmtNum(limits!.maxTokensOut)} />}
-              {limits!.onLimit && <KV k="Action" v={limits!.onLimit} />}
-              {budgetPct != null && (
-                <div className="pt-1.5">
-                  <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${budgetPct >= 90 ? 'bg-warning' : 'bg-primary/50'}`}
-                      style={{ width: `${budgetPct}%` }}
-                    />
-                  </div>
-                  <span className={`text-[0.5625rem] font-mono tabular-nums ${budgetPct >= 90 ? 'text-warning' : 'text-on-surface-variant/60'}`}>
-                    {budgetPct.toFixed(0)}% used
-                  </span>
+        {/* ── Limits ──────────────────────────────────────────── */}
+        <Panel>
+          <PanelHead label="Limits" />
+          <div className="px-4 pb-3">
+            {hasLimits ? (
+              <>
+                <div className="space-y-0.5 text-[0.6875rem] font-mono">
+                  {limits!.maxCostPerSession != null && (
+                    <Row label="Session" value={fmtCost(limits!.maxCostPerSession)} />
+                  )}
+                  {limits!.maxCostPerTask != null && (
+                    <Row label="Per task" value={fmtCost(limits!.maxCostPerTask)} />
+                  )}
+                  {limits!.maxTokensIn != null && (
+                    <Row label="Input tokens" value={fmtNum(limits!.maxTokensIn)} />
+                  )}
+                  {limits!.maxTokensOut != null && (
+                    <Row label="Output tokens" value={fmtNum(limits!.maxTokensOut)} />
+                  )}
                 </div>
-              )}
-            </div>
-          ) : (
-            <Dim>No limits</Dim>
-          )}
-        </div>
-
-        {/* Connections */}
-        <div>
-          <SectionHead label="Connections" />
-          <div className="space-y-1.5">
-            {integrations.map(({ name, url }) => (
-              <div key={name} className="flex items-center gap-2 text-[0.6875rem] font-mono">
-                <span className={`w-1.5 h-1.5 rounded-full ${url ? 'bg-success' : 'bg-outline-variant/30'}`} />
-                <span className={url ? 'text-on-surface' : 'text-on-surface-variant/50'}>{name}</span>
-                {url && (
-                  <span className="text-on-surface-variant/60 truncate ml-auto text-[0.625rem]">{maskWebhook(url)}</span>
+                {/* Budget bar — prominent when active */}
+                {budgetPct != null && (
+                  <div className="mt-2.5 pt-2.5 border-t border-outline-variant/10">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[0.5625rem] font-mono text-on-surface-variant/40 uppercase tracking-wider">Budget used</span>
+                      <span className={`text-[0.625rem] font-mono tabular-nums ${budgetOver ? 'text-warning' : 'text-on-surface-variant/50'}`}>
+                        {fmtCost(currentCost ?? 0)} / {fmtCost(limits!.maxCostPerSession!)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-surface-container-high rounded-sm overflow-hidden">
+                      <div
+                        className="h-full rounded-sm transition-all duration-500"
+                        style={{
+                          width: `${budgetPct}%`,
+                          backgroundColor: budgetOver ? 'var(--t-warning)' : 'var(--t-primary)',
+                          opacity: budgetOver ? 0.7 : 0.4,
+                        }}
+                      />
+                    </div>
+                    <span className={`text-[0.625rem] font-mono tabular-nums mt-1 block ${budgetOver ? 'text-warning' : 'text-on-surface-variant/35'}`}>
+                      {budgetPct.toFixed(0)}%
+                    </span>
+                  </div>
                 )}
-              </div>
-            ))}
+              </>
+            ) : (
+              <Dim>No limits set</Dim>
+            )}
           </div>
-        </div>
+        </Panel>
 
-        {/* Hooks */}
-        <div>
-          <SectionHead label="Hooks" right={activeHooks.length > 0 ? `${activeHooks.length}/6` : undefined} />
-          {activeHooks.length > 0 ? (
+        {/* ── Connections ─────────────────────────────────────── */}
+        <Panel>
+          <PanelHead label="Connections" right={connectedCount > 0 ? `${connectedCount}` : undefined} />
+          <div className="px-4 pb-3">
             <div className="space-y-1.5">
-              {hookEntries.map(({ key, label, cmd }) => (
-                <div key={key} className="flex items-center gap-2 text-[0.6875rem] font-mono">
-                  <span className={`w-1.5 h-1.5 rounded-full ${cmd ? 'bg-primary' : 'bg-outline-variant/30'}`} />
-                  <span className={cmd ? 'text-on-surface' : 'text-on-surface-variant/50'}>{label}</span>
+              {integrations.map(({ name, url }) => (
+                <div key={name} className="flex items-center gap-2 text-[0.6875rem] font-mono">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${url ? 'bg-success/60' : 'bg-outline-variant/20'}`} />
+                  <span className={url ? 'text-on-surface/80' : 'text-on-surface-variant/30'}>{name}</span>
+                  {url && (
+                    <span className="text-[0.625rem] text-on-surface-variant/35 ml-auto truncate" title={url}>{maskWebhook(url)}</span>
+                  )}
                 </div>
               ))}
-              <div className="pt-1.5 border-t border-outline-variant/10 space-y-1 mt-1.5">
-                {activeHooks.map(({ key, label, cmd }) => (
-                  <div key={key} title={cmd!}>
-                    <span className="text-[0.5625rem] font-mono text-on-surface-variant uppercase tracking-wider">{label}</span>
-                    <div className="text-[0.625rem] font-mono text-on-surface-variant/70 truncate">{cmd}</div>
-                  </div>
-                ))}
-              </div>
             </div>
-          ) : (
-            <Dim>No hooks</Dim>
-          )}
-        </div>
+            {connectedCount === 0 && <Dim className="mt-2">No integrations</Dim>}
+          </div>
+        </Panel>
 
-        {/* HITL */}
-        <div>
-          <SectionHead label="HITL" />
-          {hitl ? (
-            <div className="space-y-1.5 text-[0.6875rem] font-mono">
-              <div className="flex items-center gap-2">
-                <span className={`w-1.5 h-1.5 rounded-full ${hitl.enabled ? 'bg-success' : 'bg-outline-variant/30'}`} />
-                <span className={hitl.enabled ? 'text-on-surface' : 'text-on-surface-variant/50'}>
-                  {hitl.enabled ? 'Enabled' : 'Disabled'}
-                </span>
+        {/* ── HITL ────────────────────────────────────────────── */}
+        <Panel>
+          <PanelHead label="HITL" />
+          <div className="px-4 pb-3">
+            {hitl && hitl.enabled ? (
+              <div className="space-y-0.5 text-[0.6875rem] font-mono">
+                <Row label="Status" value="Active" accent="text-success/70" />
+                {hitl.default_timeout > 0 && <Row label="Timeout" value={`${hitl.default_timeout}s`} />}
+                {hitl.checkin_interval > 0 && <Row label="Check-in" value={`${hitl.checkin_interval}m`} />}
+                <Row label="Questions" value={hitl.agent_questions ? 'Yes' : 'No'} />
+                {(hitl.approval_gates?.length ?? 0) > 0 && (
+                  <div className="mt-2 pt-2 border-t border-outline-variant/10 space-y-0.5">
+                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">Gates</span>
+                    {hitl.approval_gates!.map((g, i) => (
+                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">{g.name} <span className="text-on-surface-variant/25">→</span> {g.trigger}</div>
+                    ))}
+                  </div>
+                )}
+                {(hitl.escalation_chain?.length ?? 0) > 0 && (
+                  <div className="mt-2 pt-2 border-t border-outline-variant/10 space-y-0.5">
+                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">Escalation</span>
+                    {hitl.escalation_chain!.map((s, i) => (
+                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">{s.channel} <span className="text-on-surface-variant/25">@</span> {s.delay_minutes}m</div>
+                    ))}
+                  </div>
+                )}
               </div>
-              {hitl.enabled && (
-                <>
-                  {hitl.default_timeout > 0 && <KV k="Timeout" v={`${hitl.default_timeout}s`} />}
-                  {hitl.checkin_interval > 0 && <KV k="Check-in" v={`${hitl.checkin_interval}m`} />}
-                  <KV k="Agent Q" v={hitl.agent_questions ? 'Yes' : 'No'} />
-                  {(hitl.approval_gates?.length ?? 0) > 0 && (
-                    <div className="pt-1.5 border-t border-outline-variant/10">
-                      {hitl.approval_gates!.map((g, i) => (
-                        <div key={i} className="text-[0.625rem] text-on-surface-variant/70">
-                          {g.name} <span className="text-on-surface-variant/40">→</span> {g.trigger}
-                        </div>
-                      ))}
+            ) : (
+              <Dim>Disabled</Dim>
+            )}
+          </div>
+        </Panel>
+
+        {/* ── Hooks ───────────────────────────────────────────── */}
+        <Panel>
+          <PanelHead label="Hooks" right={activeHookCount > 0 ? `${activeHookCount}/6` : undefined} />
+          <div className="px-4 pb-3">
+            {activeHookCount > 0 ? (
+              <div className="space-y-1">
+                {hookEntries.map(({ key, label }) => {
+                  const cmd = profile.hooks?.[key];
+                  return (
+                    <div key={key} className="flex items-center gap-2 text-[0.6875rem] font-mono">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cmd ? 'bg-primary/50' : 'bg-outline-variant/20'}`} />
+                      <span className={cmd ? 'text-on-surface/70' : 'text-on-surface-variant/30'}>{label}</span>
+                      {cmd && (
+                        <span className="text-[0.5625rem] text-on-surface-variant/30 ml-auto truncate font-mono" title={cmd}>
+                          {cmd.split('/').pop()?.slice(0, 16) ?? 'script'}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  {(hitl.escalation_chain?.length ?? 0) > 0 && (
-                    <div className="pt-1.5 border-t border-outline-variant/10">
-                      {hitl.escalation_chain!.map((s, i) => (
-                        <div key={i} className="text-[0.625rem] text-on-surface-variant/70">
-                          {s.channel} <span className="text-on-surface-variant/40">@</span> {s.delay_minutes}m
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          ) : (
-            <Dim>Not configured</Dim>
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <Dim>No hooks</Dim>
+            )}
+          </div>
+        </Panel>
       </div>
 
-      {/* ── Rules & Boundaries ───────────────────────────────────── */}
+      {/* ══ Rules & Boundaries ═══════════════════════════════════
+          These are directive text — different from key-value panels.
+          Two columns when both exist, single column otherwise.
+          Each in its own bordered container for separation.     */}
       {(rules.length > 0 || boundaries.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pt-5 border-t border-outline-variant/10">
+        <div className={`grid gap-4 ${rules.length > 0 && boundaries.length > 0 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
           {rules.length > 0 && (
-            <div>
-              <SectionHead label="Rules" right={`${rules.length}`} />
-              <div className="space-y-1 pl-3 border-l border-primary/25">
+            <Panel>
+              <PanelHead label="Rules" right={`${rules.length}`} />
+              <div className="px-4 pb-3 space-y-1">
                 {rules.map((rule, i) => (
-                  <div key={i} className="text-[0.75rem] text-on-surface-variant leading-relaxed" title={rule}>
-                    {rule.length > 100 ? rule.slice(0, 97) + '...' : rule}
-                  </div>
+                  <div key={i} className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5">{rule}</div>
                 ))}
               </div>
-            </div>
+            </Panel>
           )}
           {boundaries.length > 0 && (
-            <div>
-              <SectionHead label="Boundaries" right={`${boundaries.length}`} />
-              <div className="space-y-1 pl-3 border-l border-error/25">
+            <Panel>
+              <PanelHead label="Boundaries" right={`${boundaries.length}`} />
+              <div className="px-4 pb-3 space-y-1">
                 {boundaries.map((b, i) => (
-                  <div key={i} className="text-[0.75rem] text-on-surface-variant leading-relaxed" title={b}>
-                    {b.length > 100 ? b.slice(0, 97) + '...' : b}
-                  </div>
+                  <div key={i} className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5">{b}</div>
                 ))}
               </div>
-            </div>
+            </Panel>
           )}
         </div>
       )}
 
-      {/* ── Description ──────────────────────────────────────────── */}
+      {/* ══ Description ══════════════════════════════════════════ */}
       {profile.project?.description && (
-        <div className="mt-5 pt-4 border-t border-outline-variant/10">
-          <p className="text-[0.8125rem] text-on-surface-variant leading-relaxed max-w-2xl">{profile.project.description}</p>
+        <div className="pt-3 border-t border-outline-variant/10">
+          <p className="text-[0.8125rem] text-on-surface-variant/50 leading-relaxed max-w-2xl">{profile.project.description}</p>
         </div>
       )}
     </div>
@@ -260,30 +295,32 @@ export function ConfigTab({
 
 /* ── Primitives ──────────────────────────────────────────────── */
 
-function SectionHead({ label, right }: { label: string; right?: string }) {
+function Panel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between mb-3">
-      <span className="text-[0.625rem] font-mono text-on-surface-variant uppercase tracking-[0.12em]">{label}</span>
-      {right && <span className="text-[0.625rem] font-mono text-on-surface-variant/50 tabular-nums">{right}</span>}
+    <div className="ghost-border rounded-sm bg-surface-container-lowest/50 flex flex-col">
+      {children}
     </div>
   );
 }
 
-function KV({ k, v }: { k: string; v: string }) {
+function PanelHead({ label, right }: { label: string; right?: string }) {
   return (
-    <div className="flex items-baseline justify-between text-[0.6875rem] font-mono">
-      <span className="text-on-surface-variant/70">{k}</span>
-      <span className="text-on-surface tabular-nums">{v}</span>
+    <div className="flex items-baseline justify-between px-4 pt-3 pb-1.5 border-b border-outline-variant/10">
+      <span className="text-[0.625rem] font-mono uppercase tracking-[0.12em] text-on-surface-variant/60">{label}</span>
+      {right && <span className="text-[0.5625rem] font-mono text-on-surface-variant/30 tabular-nums">{right}</span>}
     </div>
   );
 }
 
-function Dim({ children }: { children: string }) {
-  return <span className="text-[0.6875rem] font-mono text-on-surface-variant/50">{children}</span>;
+function Row({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div className="flex items-baseline justify-between py-0.5">
+      <span className="text-on-surface-variant/40">{label}</span>
+      <span className={`tabular-nums ${accent ?? 'text-on-surface-variant/70'}`}>{value}</span>
+    </div>
+  );
 }
 
-function fmtNum(v: number): string {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1000) return `${(v / 1000).toFixed(0)}k`;
-  return String(v);
+function Dim({ children, className }: { children: string; className?: string }) {
+  return <span className={`text-[0.6875rem] font-mono text-on-surface-variant/25 ${className ?? ''}`}>{children}</span>;
 }
