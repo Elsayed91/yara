@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
-	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/gorilla/websocket"
 )
@@ -74,7 +73,7 @@ func Connect(serverAddr string, registration events.LoopRegisteredPayload) (*Cli
 		registration: registration,
 	}
 
-	diaglog.Connection("bridge connected", "loopId", loopID, "server", serverAddr)
+	slog.Info("bridge connected", "loopId", loopID, "server", serverAddr)
 	go c.readPump()
 	return c, nil
 }
@@ -146,16 +145,14 @@ func (c *Client) reconnect() {
 		// Reset warnOnce so future disconnects are also logged.
 		c.warnOnce = sync.Once{}
 
-		diaglog.Connection("bridge reconnected", "loopId", newLoopID)
-		slog.Info("bridge: reconnected to dashboard", "loopId", newLoopID)
+		slog.Info("bridge reconnected", "loopId", newLoopID)
 		go c.readPump()
 		return
 	}
 
 	// Permanent failure.
 	c.dead.Store(true)
-	diaglog.Connection("bridge permanently disconnected after all retries")
-	slog.Warn("bridge: permanently disconnected from dashboard — continuing without dashboard")
+	slog.Warn("bridge permanently disconnected after all retries")
 }
 
 func (c *Client) Emit(evt events.Event) {
@@ -177,7 +174,7 @@ func (c *Client) Emit(evt events.Event) {
 
 	// Log lifecycle events (not stream events — those are too noisy).
 	if evt.Type.IsSummaryEvent() {
-		diaglog.Event("emit", string(evt.Type), evt.LoopID, "id", evt.ID)
+		slog.Debug("emit", "event", string(evt.Type), "loop", evt.LoopID, "id", evt.ID)
 	}
 
 	c.mu.Lock()
@@ -185,15 +182,14 @@ func (c *Client) Emit(evt events.Event) {
 	c.mu.Unlock()
 
 	if err != nil {
-		diaglog.Err("bridge write failed", err, "eventType", string(evt.Type), "loopId", evt.LoopID)
+		slog.Error("bridge write failed", "error", err, "eventType", string(evt.Type), "loopId", evt.LoopID)
 
 		// Only one goroutine should trigger reconnection.
 		// Skip if dead (e.g. stop command received — no point reconnecting).
 		if !c.dead.Load() && c.reconnecting.CompareAndSwap(false, true) {
 			c.warnOnce.Do(func() {
-				slog.Warn("bridge: lost connection to dashboard, attempting reconnect...", "error", err)
+				slog.Warn("bridge lost connection, attempting reconnect", "error", err)
 			})
-			diaglog.Connection("bridge disconnected, starting reconnect")
 
 			c.mu.Lock()
 			c.conn.Close()

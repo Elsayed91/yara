@@ -1,7 +1,7 @@
 package config
 
 import (
-	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,7 +97,7 @@ func ensureProfileDefaults(p *Profile) {
 func LoadProfile(workDir string) *Profile {
 	profilePath, err := GetProfilePath(workDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: Failed to resolve profile path: %v\n", err)
+		slog.Warn("failed to resolve profile path", "error", err)
 		return defaultProfile()
 	}
 
@@ -106,13 +106,13 @@ func LoadProfile(workDir string) *Profile {
 		return nil
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: Failed to read profile at %s: %v\n", profilePath, err)
+		slog.Warn("failed to read profile", "path", profilePath, "error", err)
 		return defaultProfile()
 	}
 
 	var p Profile
 	if err := yaml.Unmarshal(data, &p); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: Failed to parse profile at %s: %v\n", profilePath, err)
+		slog.Warn("failed to parse profile", "path", profilePath, "error", err)
 		return defaultProfile()
 	}
 

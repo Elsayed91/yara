@@ -2,7 +2,7 @@ package signals
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
@@ -56,7 +56,7 @@ func (h *Handler) Context() context.Context {
 // handleSignals listens for signals and triggers cleanup
 func (h *Handler) handleSignals() {
 	sig := <-h.sigChan
-	fmt.Fprintf(os.Stderr, "\n\nReceived signal %v, cleaning up...\n", sig)
+	slog.Warn("received signal, cleaning up", "signal", sig)
 	h.Cleanup()
 	os.Exit(130) // Standard exit code for SIGINT
 }
@@ -71,7 +71,7 @@ func (h *Handler) Cleanup() {
 	// Run cleanups in reverse order (LIFO)
 	for i := len(h.cleanups) - 1; i >= 0; i-- {
 		if err := h.cleanups[i](); err != nil {
-			fmt.Fprintf(os.Stderr, "Cleanup error: %v\n", err)
+			slog.Error("cleanup error", "error", err)
 		}
 	}
 }

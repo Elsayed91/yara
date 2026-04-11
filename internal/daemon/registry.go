@@ -3,10 +3,10 @@ package daemon
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/events"
 )
 
@@ -79,7 +79,11 @@ func NewRegistryWithStore(store *Store) (*Registry, error) {
 		// the dashboard shows the correct controls (Continue instead of
 		// the unusable Resume/Pause).
 		if s.State == LoopStateRunning || s.State == LoopStatePaused {
-			s.State = LoopStateStopped
+			if s.TasksTotal > 0 && s.TasksDone >= s.TasksTotal {
+				s.State = LoopStateCompleted
+			} else {
+				s.State = LoopStateStopped
+			}
 			store.SaveLoop(s)
 		}
 		r.sessions[s.ID] = s
@@ -136,10 +140,11 @@ func (r *Registry) Deregister(loopID string) {
 
 	if session, ok := r.sessions[loopID]; ok {
 		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			// The CLI disconnected while the loop was still running/paused —
-			// this means it was interrupted (killed, crashed), not naturally
-			// completed.  Mark as stopped so the dashboard shows "Continue".
-			session.State = LoopStateStopped
+			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+				session.State = LoopStateCompleted
+			} else {
+				session.State = LoopStateStopped
+			}
 		}
 		session.DisconnectedAt = timeNow()
 	}
@@ -555,7 +560,7 @@ func payloadStrings(payload any, key string) []string {
 func (r *Registry) UpdateFromEvent(evt events.Event) {
 	// Log all lifecycle events for diagnostics.
 	if evt.Type.IsSummaryEvent() {
-		diaglog.Event("registry processing", string(evt.Type), evt.LoopID, "id", evt.ID)
+		slog.Debug("registry processing", "event", string(evt.Type), "loop", evt.LoopID, "id", evt.ID)
 	}
 
 	// Store in recent events ring buffer.
@@ -622,10 +627,10 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 		} else {
 			session.State = LoopState(payloadStr(p, "newState"))
 		}
-		diaglog.Lifecycle("loop state changed", "loopId", evt.LoopID, "from", oldState, "to", string(session.State))
+		slog.Info("loop state changed", "loopId", evt.LoopID, "from", oldState, "to", string(session.State))
 
 	case events.EventLoopDeregistered:
-		diaglog.Lifecycle("loop deregistered", "loopId", evt.LoopID, "prevState", string(session.State), "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
+		slog.Info("loop deregistered", "loopId", evt.LoopID, "prevState", string(session.State), "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
 		// If the loop never did any work (0 tasks), remove it entirely
 		// instead of persisting a phantom "completed" entry.
 		if session.TasksTotal == 0 && session.TasksDone == 0 {
@@ -643,13 +648,17 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 			return
 		}
 		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			session.State = LoopStateStopped
+			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+				session.State = LoopStateCompleted
+			} else {
+				session.State = LoopStateStopped
+			}
 		}
 		session.DisconnectedAt = evt.Timestamp
 
 	case events.EventTaskCompleted:
 		session.TasksDone++
-		diaglog.Lifecycle("task completed", "loopId", evt.LoopID, "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
+		slog.Info("task completed", "loopId", evt.LoopID, "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
 		if tp, ok := p.(events.TaskCompletedPayload); ok {
 			session.InputTokens += tp.InputTokens
 			session.OutputTokens += tp.OutputTokens

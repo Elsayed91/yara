@@ -14,7 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Elsayed91/yara/internal/diaglog"
+	"log/slog"
+
 	"github.com/Elsayed91/yara/internal/signals"
 )
 
@@ -146,7 +147,7 @@ func ExecCommand(
 				Stderr:   stderrBuf.String() + "\nProcess interrupted",
 				ExitCode: 130, // Standard exit code for SIGINT
 			}
-			writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
+
 			return result
 		}
 
@@ -159,7 +160,7 @@ func ExecCommand(
 				Stderr:   stderrBuf.String() + "\nSpawn error: " + err.Error(),
 				ExitCode: 1,
 			}
-			writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
+
 			return result
 		}
 	}
@@ -169,7 +170,6 @@ func ExecCommand(
 		Stderr:   stderrBuf.String(),
 		ExitCode: exitCode,
 	}
-	writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
 	return result
 }
 
@@ -194,11 +194,11 @@ func ExecCommandStreaming(
 	// Use global signal context for cancellation
 	ctx := signals.Context()
 
-	// Wrap onLine to also write to monitor (matches TS wrappedOnLine pattern)
+	// Wrap onLine to forward streaming lines to dashboard callback.
 	wrappedOnLine := onLine
 	if monitorAgentID != "" {
 		wrappedOnLine = func(line string) {
-			appendMonitorLine(monitorAgentID, line)
+			notifyStreamLine(monitorAgentID, line)
 			onLine(line)
 		}
 	}
@@ -294,7 +294,7 @@ func ExecCommandStreaming(
 					idle := time.Since(lastActivityTime)
 					lastActivity.Unlock()
 					if idle > IdleTimeout {
-						diaglog.Err("engine idle watchdog triggered", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
+						slog.Error("engine idle watchdog triggered", "error", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
 						safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
 						idleKilled.Store(true)
 						// Kill the process group.

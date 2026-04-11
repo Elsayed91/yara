@@ -110,6 +110,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/conflicts/{id}/resolve-ai", s.handleResolveConflictAI)
 	s.mux.HandleFunc("POST /api/v1/conflicts/{id}/abort", s.handleAbortConflict)
 	s.mux.HandleFunc("GET /api/v1/server/status", s.handleServerStatus)
+	s.mux.HandleFunc("GET /api/v1/profile", s.handleGetProfile)
 
 	// Human-in-the-loop (HITL) endpoints
 	s.mux.HandleFunc("POST /api/v1/questions/{id}/answer", s.handleAnswerQuestion)

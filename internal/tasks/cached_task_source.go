@@ -2,7 +2,7 @@ package tasks
 
 import (
 	"fmt"
-	"os"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -330,12 +330,10 @@ func (c *CachedTaskSource) timerFlush() {
 	if err != nil {
 		c.flushRetryCount++
 		if c.flushRetryCount < maxFlushRetries {
-			fmt.Fprintf(os.Stderr, "CachedTaskSource: Failed to flush (retry %d/%d): %v\n",
-				c.flushRetryCount, maxFlushRetries, err)
+			slog.Warn("CachedTaskSource: failed to flush", "retry", c.flushRetryCount, "maxRetries", maxFlushRetries, "error", err)
 			c.scheduleFlushLocked()
 		} else {
-			fmt.Fprintf(os.Stderr, "CachedTaskSource: Failed to flush after %d retries: %v\n",
-				maxFlushRetries, err)
+			slog.Error("CachedTaskSource: failed to flush after all retries", "retries", maxFlushRetries, "error", err)
 			c.flushRetryCount = 0
 			// Signal the execution loop that persistence is broken.
 			select {

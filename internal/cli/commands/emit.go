@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,7 +33,7 @@ type EmitResponse struct {
 // It writes a question file, polls for a response, and prints the answer to stdout.
 func RunEmit(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: yara emit \"your question\"")
+		slog.Error("usage: yara emit \"your question\"")
 		return 1
 	}
 
@@ -60,7 +61,7 @@ func RunEmit(args []string) int {
 
 	workDir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		slog.Error("failed to get working directory", "error", err)
 		return 1
 	}
 
@@ -83,11 +84,11 @@ func RunEmit(args []string) int {
 
 	// Write atomically.
 	if err := os.WriteFile(tmpFile, data, 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "error writing question: %v\n", err)
+		slog.Error("error writing question", "error", err)
 		return 1
 	}
 	if err := os.Rename(tmpFile, questionFile); err != nil {
-		fmt.Fprintf(os.Stderr, "error writing question: %v\n", err)
+		slog.Error("error writing question", "error", err)
 		os.Remove(tmpFile)
 		return 1
 	}
@@ -115,7 +116,7 @@ func RunEmit(args []string) int {
 		select {
 		case <-ticker.C:
 			if time.Now().After(deadline) {
-				fmt.Fprintln(os.Stderr, "timeout: no response received")
+				slog.Warn("timeout: no response received")
 				cleanup()
 				return 1
 			}

@@ -112,7 +112,7 @@ func (m *seqMockEngine) Execute(prompt string, workDir string, options *engine.E
 }
 
 func (m *seqMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // seqCaptureOptsEngine captures engine options for verification.
@@ -138,7 +138,7 @@ func (e *seqCaptureOptsEngine) Execute(prompt string, workDir string, options *e
 }
 
 func (e *seqCaptureOptsEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // setupSeqTestWorkDir creates a temp dir with .yar directory and progress file.
@@ -637,21 +637,6 @@ func TestRunSequential_MonitorCallbacks(t *testing.T) {
 	disableSeqSleep(t)
 	workDir := setupSeqTestWorkDir(t)
 
-	var metaCalls []string
-	var statusCalls []string
-	origMeta := writeAgentMetaFn
-	origStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {
-		metaCalls = append(metaCalls, fmt.Sprintf("%s:%s:%s:%d", agentID, task, status, agentNum))
-	}
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	t.Cleanup(func() {
-		writeAgentMetaFn = origMeta
-		updateAgentStatusFn = origStatus
-	})
-
 	ts := newSeqMockTaskSource([]tasks.Task{
 		{ID: "1", Title: "Monitor task"},
 	})
@@ -669,12 +654,6 @@ func TestRunSequential_MonitorCallbacks(t *testing.T) {
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(metaCalls) != 1 || metaCalls[0] != "seq:Monitor task:running:1" {
-		t.Errorf("metaCalls = %v, want [seq:Monitor task:running:1]", metaCalls)
-	}
-	if len(statusCalls) != 1 || statusCalls[0] != "seq:done" {
-		t.Errorf("statusCalls = %v, want [seq:done]", statusCalls)
 	}
 }
 
@@ -916,5 +895,5 @@ func (e *seqIntegrationEngine) Execute(prompt string, workDir string, options *e
 }
 
 func (e *seqIntegrationEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }

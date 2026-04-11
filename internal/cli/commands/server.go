@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Elsayed91/yara/internal/diaglog"
+	"github.com/Elsayed91/yara/internal/logging"
 	"github.com/Elsayed91/yara/internal/server"
 	"github.com/Elsayed91/yara/web"
 )
@@ -25,8 +25,8 @@ func RunServer(port int) error {
 		port = 9876
 	}
 
-	diaglog.Init()
-	defer diaglog.Close()
+	logging.Init()
+	defer logging.Close()
 
 	addr := fmt.Sprintf(":%d", port)
 	srv := server.New(addr)

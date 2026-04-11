@@ -12,29 +12,21 @@ import (
 	"github.com/Elsayed91/yara/internal/bridge"
 	"github.com/Elsayed91/yara/internal/cli"
 	"github.com/Elsayed91/yara/internal/cli/commands"
-	"github.com/Elsayed91/yara/internal/diaglog"
+	"github.com/Elsayed91/yara/internal/logging"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/Elsayed91/yara/internal/execution"
 	"github.com/Elsayed91/yara/internal/hitl"
-	"github.com/Elsayed91/yara/internal/monitor"
-	"github.com/Elsayed91/yara/internal/signals"
+"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
 func main() {
-	diaglog.Init()
-	defer diaglog.Close()
+	logging.Init()
+	defer logging.Close()
 
 	signals.Global().Setup()
 
-	// NOTE: signal cleanup runs in LIFO order (last registered = first to run).
-	// Register monitor finalize first (runs second) so KillAllProcesses (registered
-	// second, runs first) stops engine subprocesses before we flush any state.
-	signals.Register(func() error {
-		monitor.FinalizeMonitor("interrupted")
-		return nil
-	})
 	signals.Register(func() error {
 		engine.KillAllProcesses()
 		return nil
@@ -73,9 +65,6 @@ func run(result *cli.ParseResult) error {
 	if result.AddRule != "" {
 		return commands.AddRuleCommand(result.AddRule, workDir)
 	}
-	if result.Task == "monitor" {
-		return commands.RunMonitor()
-	}
 	if result.Task == "server" {
 		return commands.RunServer(result.ServerPort)
 	}
@@ -94,19 +83,6 @@ func run(result *cli.ParseResult) error {
 	if result.Task == "profile-edit" {
 		return commands.RunProfileEdit(workDir)
 	}
-
-	// Initialize legacy web monitor.
-	monitor.InitMonitor(
-		result.Options.AIEngine,
-		result.Options.Parallel,
-		result.Options.MaxParallel,
-	)
-	execution.SetWriteAgentMetaFn(monitor.WriteAgentMeta)
-	execution.SetUpdateAgentStatusFn(monitor.UpdateAgentStatus)
-	engine.SetMonitorDir(monitor.GetMonitorDir())
-	defer func() {
-		monitor.FinalizeMonitor("completed")
-	}()
 
 	// Auto-start dashboard server if not already running (unless --no-ui).
 	serverAddr := os.Getenv("YARA_SERVER_ADDR")

@@ -48,7 +48,6 @@ type agentWorktreeOptions struct {
 func runAgentInWorktree(opts agentWorktreeOptions) ParallelAgentResult {
 	worktreeDir, branchName, result, err := doRunAgentInWorktree(opts)
 	if err != nil {
-		updateAgentStatusFn(strconv.Itoa(opts.AgentNum), "failed")
 		emitEvent("agent.failed", map[string]any{
 			"agentId":   strconv.Itoa(opts.AgentNum),
 			"agentNum":  opts.AgentNum,
@@ -65,7 +64,6 @@ func runAgentInWorktree(opts agentWorktreeOptions) ParallelAgentResult {
 		}
 	}
 
-	updateAgentStatusFn(strconv.Itoa(opts.AgentNum), "done")
 	emitEvent("agent.done", map[string]any{
 		"agentId":  strconv.Itoa(opts.AgentNum),
 		"agentNum": opts.AgentNum,
@@ -128,7 +126,6 @@ func doRunAgentInWorktree(opts agentWorktreeOptions) (worktreeDir, branchName st
 
 	// Execute with retry
 	monitorID := strconv.Itoa(opts.AgentNum)
-	writeAgentMetaFn(monitorID, opts.Task.Title, "running", opts.AgentNum, opts.Engine.Name())
 
 	emitEvent("agent.spawned", map[string]any{
 		"agentId":   monitorID,
@@ -173,7 +170,7 @@ func doRunAgentInWorktree(opts agentWorktreeOptions) (worktreeDir, branchName st
 		if execErr != nil {
 			return nil, execErr
 		}
-		if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+		if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 			return nil, fmt.Errorf("%s", res.Error)
 		}
 		return res, nil

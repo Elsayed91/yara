@@ -6,7 +6,6 @@ import (
 	"math/rand"
 	"time"
 
-	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
@@ -120,12 +119,3 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 	return *new(T), fmt.Errorf("All retry attempts failed")
 }
 
-// IsRetryableError delegates to engine.IsRetryableError to avoid pattern duplication.
-func IsRetryableError(errStr string) bool {
-	return engine.IsRetryableError(errStr)
-}
-
-// IsFatalError delegates to engine.IsFatalError to avoid pattern duplication.
-func IsFatalError(errStr string) bool {
-	return engine.IsFatalError(errStr)
-}

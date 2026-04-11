@@ -19,14 +19,9 @@ import (
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
-// ErrStreamingNotSupported signals that an engine does not support streaming.
-var ErrStreamingNotSupported = errors.New("streaming not supported")
-
-// isStreamingNotSupported checks whether an error signals that streaming is not
-// supported. Matches both the execution and engine package sentinel errors.
+// isStreamingNotSupported checks whether an error signals that streaming is not supported.
 func isStreamingNotSupported(err error) bool {
-	return errors.Is(err, ErrStreamingNotSupported) ||
-		errors.Is(err, engine.ErrStreamingNotSupported)
+	return errors.Is(err, engine.ErrStreamingNotSupported)
 }
 
 // ExecutionOptions configures a sequential (or parallel) execution run.
@@ -94,24 +89,6 @@ type ExecutionResult struct {
 	TotalInputTokens  int
 	TotalOutputTokens int
 	TotalCostUSD      float64
-}
-
-// writeAgentMetaFn writes agent metadata for the web monitor.
-// No-op by default; replaced when the monitor module is wired up.
-var writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {}
-
-// updateAgentStatusFn updates agent status in the web monitor.
-// No-op by default; replaced when the monitor module is wired up.
-var updateAgentStatusFn = func(agentID, status string) {}
-
-// SetWriteAgentMetaFn replaces the default no-op with a real implementation.
-func SetWriteAgentMetaFn(fn func(agentID, task, status string, agentNum int, engineName string)) {
-	writeAgentMetaFn = fn
-}
-
-// SetUpdateAgentStatusFn replaces the default no-op with a real implementation.
-func SetUpdateAgentStatusFn(fn func(agentID, status string)) {
-	updateAgentStatusFn = fn
 }
 
 // EventSink allows the execution layer to push events to the dashboard server.
@@ -398,7 +375,6 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 
 		// Monitor tracking
 		monitorID := "seq"
-		writeAgentMetaFn(monitorID, task.Title, "running", iteration, opts.Engine.Name())
 
 		// Dashboard event
 		emitEvent("task.started", map[string]any{
@@ -603,7 +579,7 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 			// Streaming returned a result — check if it's a retryable failure.
 			// Engine adapters return (result, nil) even on failure (Success=false),
 			// so we must convert retryable errors to Go errors for WithRetry to fire.
-			if res != nil && !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+			if res != nil && !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 				return nil, fmt.Errorf("%s", res.Error)
 			}
 			return res, nil
@@ -621,7 +597,7 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 		}
 
 		// Only for non-streaming: retryable errors trigger retry via WithRetry
-		if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+		if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 			return nil, fmt.Errorf("%s", res.Error)
 		}
 
@@ -638,7 +614,7 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 // handleTaskSuccess processes a successful task result.
 func handleTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *ExecutionResult, spinner *ui.ProgressSpinner, aiResult *engine.AIResult, monitorID string, branch string, beforeSHA string) {
 	spinner.Success("", true) // Show timing breakdown
-	updateAgentStatusFn(monitorID, "done")
+
 	result.TotalInputTokens += aiResult.InputTokens
 	result.TotalOutputTokens += aiResult.OutputTokens
 
@@ -720,10 +696,10 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 		"taskId":    task.ID,
 		"taskTitle": task.Title,
 		"error":     errMsg,
-		"retryable": IsRetryableError(errMsg),
+		"retryable": engine.IsRetryableError(errMsg),
 	})
 
-	if IsRetryableError(errMsg) {
+	if engine.IsRetryableError(errMsg) {
 		deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
 		if deferErr != nil {
 			ui.LogError(fmt.Sprintf("Failed to record deferred task: %s", deferErr))
@@ -742,7 +718,7 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 			result.TasksFailed++
 			return actionAbortLoop
 		}
-	} else if IsFatalError(errMsg) {
+	} else if engine.IsFatalError(errMsg) {
 		// Fatal error (auth, config) - abort all remaining tasks
 		spinner.Error(errMsg)
 		ui.LogError(fmt.Sprintf("Fatal error: %s", errMsg))
@@ -787,7 +763,7 @@ func computeChangedFiles(workDir, beforeSHA string) []string {
 func handleTaskSuccessWithHooks(ctx context.Context, opts ExecutionOptions, task *tasks.Task, result *ExecutionResult, spinner *ui.ProgressSpinner, aiResult *engine.AIResult, monitorID string, branch string, beforeSHA string, hookCfg hooks.Config) taskAction {
 	// Show spinner success and accumulate tokens immediately (engine work is done)
 	spinner.Success("", true)
-	updateAgentStatusFn(monitorID, "done")
+
 	result.TotalInputTokens += aiResult.InputTokens
 	result.TotalOutputTokens += aiResult.OutputTokens
 

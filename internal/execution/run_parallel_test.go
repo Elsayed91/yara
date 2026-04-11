@@ -147,22 +147,16 @@ func (m *parMockEngine) Execute(prompt string, workDir string, options *engine.E
 }
 
 func (m *parMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // --- Helper to suppress monitor/sleep for parallel tests ---
 
 func suppressParallelTestSideEffects(t *testing.T) {
 	t.Helper()
-	origWriteMeta := writeAgentMetaFn
-	origUpdateStatus := updateAgentStatusFn
 	origSleep := sleepFunc
-	writeAgentMetaFn = func(string, string, string, int, string) {}
-	updateAgentStatusFn = func(string, string) {}
 	sleepFunc = func(time.Duration) {}
 	t.Cleanup(func() {
-		writeAgentMetaFn = origWriteMeta
-		updateAgentStatusFn = origUpdateStatus
 		sleepFunc = origSleep
 	})
 }
@@ -744,7 +738,7 @@ func (e *parFailingEngine) Execute(prompt string, workDir string, options *engin
 }
 
 func (e *parFailingEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // parCaptureEngine captures engine options for verification.
@@ -765,5 +759,5 @@ func (e *parCaptureEngine) Execute(prompt string, workDir string, options *engin
 }
 
 func (e *parCaptureEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }

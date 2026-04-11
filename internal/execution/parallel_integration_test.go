@@ -82,7 +82,7 @@ func (e *fileCreatingEngine) Execute(prompt string, workDir string, options *eng
 }
 
 func (e *fileCreatingEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // TestRunParallel_Integration_WorktreesWithFileCreation is an integration test

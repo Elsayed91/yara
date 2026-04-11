@@ -163,7 +163,7 @@ func (m *pipelineMockEngine) Execute(prompt string, workDir string, options *eng
 }
 
 func (m *pipelineMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 func (m *pipelineMockEngine) callCount() int {
@@ -360,43 +360,6 @@ func TestRunPipeline_TasksInPipelineFiltering(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Errorf("got %d tasks for nonexistent pipeline, want 0", len(empty))
-	}
-}
-
-func TestMarkPipelineTasksComplete(t *testing.T) {
-	ts := newPipelineMockTaskSource([]tasks.Task{
-		{ID: "1", Title: "A", Pipeline: "backend"},
-		{ID: "2", Title: "B", Pipeline: "backend"},
-		{ID: "3", Title: "C", Pipeline: "backend"},
-		{ID: "4", Title: "D", Pipeline: "frontend"},
-	})
-
-	// Mark first 2 backend tasks complete.
-	MarkPipelineTasksComplete(ts, ts, "backend", 2)
-
-	if len(ts.completed) != 2 {
-		t.Fatalf("marked %d tasks, want 2", len(ts.completed))
-	}
-	if ts.completed[0] != "1" || ts.completed[1] != "2" {
-		t.Errorf("completed = %v, want [1, 2]", ts.completed)
-	}
-
-	// Verify frontend task is untouched.
-	frontendTasks, _ := ts.GetTasksInPipeline("frontend")
-	if len(frontendTasks) != 1 {
-		t.Errorf("frontend tasks = %d, want 1", len(frontendTasks))
-	}
-}
-
-func TestMarkPipelineTasksComplete_Zero(t *testing.T) {
-	ts := newPipelineMockTaskSource([]tasks.Task{
-		{ID: "1", Title: "A", Pipeline: "backend"},
-	})
-
-	// Marking zero should be a no-op.
-	MarkPipelineTasksComplete(ts, ts, "backend", 0)
-	if len(ts.completed) != 0 {
-		t.Errorf("marked %d tasks, want 0", len(ts.completed))
 	}
 }
 

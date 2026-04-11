@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Elsayed91/yara/internal/config"
 	"github.com/Elsayed91/yara/internal/daemon"
 	"github.com/Elsayed91/yara/internal/events"
 )
@@ -639,4 +640,18 @@ func (s *Server) handleServerStatus(w http.ResponseWriter, r *http.Request) {
 		"totalLoops":   len(loops),
 		"runningLoops": running,
 	})
+}
+
+func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
+	projectDir := r.URL.Query().Get("projectDir")
+	if projectDir == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "projectDir query parameter is required"})
+		return
+	}
+	profile := config.LoadProfile(projectDir)
+	if profile == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no profile found for project"})
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
 }

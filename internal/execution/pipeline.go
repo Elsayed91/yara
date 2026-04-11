@@ -372,8 +372,6 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			"pipeline":  opts.PipelineName,
 		})
 
-		writeAgentMetaFn(monitorID, task.Title, "running", opts.PipelineNum, opts.Engine.Name())
-
 		// Resolve per-task engine/model overrides.
 		eng, engErr := resolveTaskEngine(opts.Engine, task.Engine)
 		if engErr != nil {
@@ -424,7 +422,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			if err != nil {
 				return nil, err
 			}
-			if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+			if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 				return nil, fmt.Errorf("%s", res.Error)
 			}
 			return res, nil
@@ -443,7 +441,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 				"error":     execErr.Error(),
 			})
 
-			if IsFatalError(execErr.Error()) {
+			if engine.IsFatalError(execErr.Error()) {
 				pr.Error = fmt.Sprintf("fatal error in task %q: %s", task.Title, execErr)
 				ui.LogError(fmt.Sprintf("[%s] Fatal error — aborting pipeline.", opts.PipelineName))
 				break
@@ -510,46 +508,8 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			})
 		}
 
-		updateAgentStatusFn(monitorID, "done")
 	}
 
 	return pr
-}
-
-// MarkPipelineTasksComplete marks completed tasks in the task source after
-// a pipeline finishes. It marks the first N incomplete tasks in the pipeline
-// as complete, where N = tasksCompleted.
-func MarkPipelineTasksComplete(
-	taskSource tasks.TaskSource,
-	pipelineSrc tasks.PipelineTaskSource,
-	pipelineName string,
-	tasksCompleted int,
-) {
-	if tasksCompleted == 0 {
-		return
-	}
-
-	ptasks, err := pipelineSrc.GetTasksInPipeline(pipelineName)
-	if err != nil {
-		ui.LogError(fmt.Sprintf("Failed to get pipeline tasks for marking: %s", err))
-		return
-	}
-
-	marked := 0
-	for _, t := range ptasks {
-		if marked >= tasksCompleted {
-			break
-		}
-		if err := taskSource.MarkComplete(t.ID); err != nil {
-			ui.LogError(fmt.Sprintf("Failed to mark task %q complete: %s", t.Title, err))
-		} else {
-			marked++
-		}
-	}
-
-	// Log summary with agent ID format for consistency.
-	if marked > 0 {
-		ui.LogDebug(fmt.Sprintf("[%s] Marked %d task(s) complete", pipelineName, marked))
-	}
 }
 

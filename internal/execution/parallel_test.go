@@ -36,7 +36,7 @@ func (m *parallelMockEngine) Execute(prompt string, workDir string, options *eng
 }
 
 func (m *parallelMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // initParallelTestRepo creates a git repo with an initial commit for worktree tests.
@@ -230,22 +230,6 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		result: &engine.AIResult{Success: true, Response: "completed", InputTokens: 10, OutputTokens: 20},
 	}
 
-	// Track monitor calls
-	var metaCalls []string
-	var statusCalls []string
-	origWriteMeta := writeAgentMetaFn
-	origUpdateStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {
-		metaCalls = append(metaCalls, fmt.Sprintf("%s:%s:%s", agentID, task, status))
-	}
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() {
-		writeAgentMetaFn = origWriteMeta
-		updateAgentStatusFn = origUpdateStatus
-	}()
-
 	result := runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
 		Task:           tasks.Task{ID: "1", Title: "test-task"},
@@ -299,13 +283,6 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		t.Errorf("PRD content = %q, want %q", string(prdCopy), prdContent)
 	}
 
-	// Verify monitor calls
-	if len(metaCalls) != 1 || !strings.Contains(metaCalls[0], "running") {
-		t.Errorf("expected writeAgentMeta called with running, got %v", metaCalls)
-	}
-	if len(statusCalls) != 1 || statusCalls[0] != "1:done" {
-		t.Errorf("expected updateAgentStatus 1:done, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeEngineError(t *testing.T) {
@@ -320,13 +297,6 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		name:    "test-engine",
 		execErr: fmt.Errorf("engine crashed"),
 	}
-
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
 
 	// Suppress retry sleep
 	origSleep := sleepFunc
@@ -364,10 +334,6 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		t.Error("expected non-empty BranchName even on engine error")
 	}
 
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "2:failed" {
-		t.Errorf("expected updateAgentStatus 2:failed, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
@@ -379,13 +345,6 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 	}
 
 	mockEng := &parallelMockEngine{name: "test-engine"}
-
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
 
 	result := runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
@@ -412,10 +371,6 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 		t.Errorf("expected empty WorktreeDir, got %q", result.WorktreeDir)
 	}
 
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "3:failed" {
-		t.Errorf("expected updateAgentStatus 3:failed, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
@@ -435,10 +390,6 @@ func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
 			capturedOpts = &optsCopy
 		},
 	}
-
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(string, string) {}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
 
 	runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
@@ -488,6 +439,6 @@ func (e *parallelCaptureEngine) Execute(prompt string, workDir string, options *
 }
 
 func (e *parallelCaptureEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 

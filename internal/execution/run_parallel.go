@@ -230,7 +230,7 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 			retryableFailure := false
 
 			if failureReason != "" {
-				retryableFailure = IsRetryableError(failureReason)
+				retryableFailure = engine.IsRetryableError(failureReason)
 				if retryableFailure {
 					deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), task, opts.WorkDir, opts.TaskFile)
 					if deferErr != nil {
@@ -317,7 +317,7 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 				if aiResult != nil && aiResult.Error != "" {
 					errMsg = aiResult.Error
 				}
-				retryableFailure = IsRetryableError(errMsg)
+				retryableFailure = engine.IsRetryableError(errMsg)
 				if retryableFailure {
 					deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), task, opts.WorkDir, opts.TaskFile)
 					if deferErr != nil {

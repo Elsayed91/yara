@@ -41,42 +41,6 @@ func TestGetGitHubToken(t *testing.T) {
 	}
 }
 
-func TestGetMonitorPort(t *testing.T) {
-	tests := []struct {
-		name     string
-		envValue string
-		want     string
-	}{
-		{
-			name:     "reads PORT from environment",
-			envValue: "8080",
-			want:     "8080",
-		},
-		{
-			name:     "returns default 3456 when not set",
-			envValue: "",
-			want:     "3456",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Set up env
-			if tt.envValue != "" {
-				os.Setenv("PORT", tt.envValue)
-				defer os.Unsetenv("PORT")
-			} else {
-				os.Unsetenv("PORT")
-			}
-
-			got := GetMonitorPort()
-			if got != tt.want {
-				t.Errorf("GetMonitorPort() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestGetCLIVersion(t *testing.T) {
 	t.Run("returns default 0.0.0 when not set via ldflags", func(t *testing.T) {
 		// Reset to default

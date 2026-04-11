@@ -2,8 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -768,73 +766,6 @@ func TestFormatCommandErrorMultipleStreamLines(t *testing.T) {
 	want := "Command failed with exit code 1: Rate limited"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestExecCommandMonitorOutput(t *testing.T) {
-	// Set up a temporary monitor directory
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	result := ExecCommand("echo", []string{"hello from monitor"}, ".", nil, "", "test-agent-1")
-	if result.ExitCode != 0 {
-		t.Fatalf("ExitCode = %d, want 0", result.ExitCode)
-	}
-
-	// Verify the monitor file was written
-	data, err := os.ReadFile(filepath.Join(tmpDir, "agent-test-agent-1.jsonl"))
-	if err != nil {
-		t.Fatalf("failed to read monitor file: %v", err)
-	}
-	if !strings.Contains(string(data), "hello from monitor") {
-		t.Errorf("monitor output = %q, want to contain %q", string(data), "hello from monitor")
-	}
-}
-
-func TestExecCommandStreamingMonitorOutput(t *testing.T) {
-	// Set up a temporary monitor directory
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	var lines []string
-	exitCode := ExecCommandStreaming(
-		"sh", []string{"-c", "echo line1; echo line2"},
-		".",
-		func(line string) { lines = append(lines, line) },
-		nil, "", "test-agent-2",
-	)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, want 0", exitCode)
-	}
-
-	// Verify the monitor file was written with each line
-	data, err := os.ReadFile(filepath.Join(tmpDir, "agent-test-agent-2.jsonl"))
-	if err != nil {
-		t.Fatalf("failed to read monitor file: %v", err)
-	}
-	content := string(data)
-	if !strings.Contains(content, "line1\n") || !strings.Contains(content, "line2\n") {
-		t.Errorf("monitor output = %q, want to contain line1 and line2", content)
-	}
-}
-
-func TestExecCommandNoMonitorWhenEmpty(t *testing.T) {
-	// When monitorAgentID is empty, no file should be written
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	ExecCommand("echo", []string{"hello"}, ".", nil, "", "")
-
-	// Verify no files were created
-	entries, _ := os.ReadDir(tmpDir)
-	if len(entries) != 0 {
-		t.Errorf("expected no monitor files when agentID is empty, got %d files", len(entries))
 	}
 }
 

@@ -10,10 +10,6 @@ import (
 // Package version - set by build flags or default
 var cliVersion = "0.0.0"
 
-// SetCLIVersion sets the CLI version for telemetry
-func SetCLIVersion(version string) {
-	cliVersion = version
-}
 
 // toolCallTracker tracks an in-progress tool call
 type toolCallTracker struct {

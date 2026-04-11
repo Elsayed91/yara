@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
-	"github.com/Elsayed91/yara/internal/diaglog"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/gorilla/websocket"
 )
@@ -178,8 +177,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	diaglog.Lifecycle("loop registered", "loopId", loopID, "project", regPayload.ProjectName, "tasks", regPayload.TaskCount)
-	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName)
+	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName, "tasks", regPayload.TaskCount)
 
 	// Forward commands to the loop in a goroutine.
 	done := make(chan struct{})
@@ -222,13 +220,12 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 			// Parse the event — payload comes as raw JSON.
 			var evt events.Event
 			if err := json.Unmarshal(msg.Event, &evt); err != nil {
-				diaglog.Err("server: unmarshal event failed", err, "loopId", loopID)
-				slog.Debug("internal ws: bad event", "error", err)
+				slog.Error("server unmarshal event failed", "error", err, "loopId", loopID)
 				continue
 			}
 			evt.LoopID = loopID
 			if evt.Type.IsSummaryEvent() {
-				diaglog.Event("server received", string(evt.Type), loopID, "id", evt.ID)
+				slog.Debug("server received", "event", string(evt.Type), "loop", loopID, "id", evt.ID)
 			}
 			s.bus.Publish(evt)
 		}
@@ -252,14 +249,9 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		Timestamp: time.Now(),
 	})
 
-	diaglog.Lifecycle("loop deregistered", "loopId", loopID)
 	slog.Info("loop deregistered", "loopId", loopID)
 }
 
-// handleGetLoopEventsEmpty is used when events are nil (empty array response).
-func emptySlice[T any]() []T {
-	return []T{}
-}
 
 // handleResolveConflictAI triggers AI-based conflict resolution.
 func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,7 @@ package git
 
 import (
 	"fmt"
-	"os"
+	"log/slog"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -48,7 +48,7 @@ func CreateTaskBranch(task, baseBranch, workDir string) (string, error) {
 				// tree so we don't leave unresolved conflict markers, then drop
 				// the stash entry.  The stashed changes are lost, but the repo
 				// stays in a usable state.
-				fmt.Fprintf(os.Stderr, "yara: stash pop failed (%v), resetting working tree — stashed changes lost\n", err)
+				slog.Warn("stash pop failed, resetting working tree — stashed changes lost", "error", err)
 				_, _ = RunGit(workDir, "reset", "--hard")
 				_, _ = RunGit(workDir, "stash", "drop")
 			}

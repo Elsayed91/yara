@@ -17,16 +17,20 @@ import { GuidanceInput } from '../components/loop/GuidanceInput';
 import { api } from '../api/rest';
 import { toast } from '../stores/toastStore';
 import { ResolutionPanel } from '../components/conflict/ResolutionPanel';
+import { MetricsTab } from '../components/loop/MetricsTab';
+import { ConfigTab } from '../components/loop/ConfigTab';
 
 const EMPTY_EVENTS: YaraEvent[] = [];
 
-type Tab = 'overview' | 'tasks-view' | 'conflicts' | 'changes';
+type Tab = 'overview' | 'tasks-view' | 'conflicts' | 'changes' | 'metrics' | 'config';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'overview', label: 'Overview' },
   { value: 'tasks-view', label: 'Tasks View' },
   { value: 'conflicts', label: 'Conflicts' },
   { value: 'changes', label: 'Changes' },
+  { value: 'metrics', label: 'Metrics' },
+  { value: 'config', label: 'Config' },
 ];
 
 export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack: () => void }) {
@@ -232,6 +236,8 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     '2': () => setActiveTab('tasks-view'),
     '3': () => setActiveTab('conflicts'),
     '4': () => setActiveTab('changes'),
+    '5': () => setActiveTab('metrics'),
+    '6': () => setActiveTab('config'),
     'p': () => {
       if (loopState === 'running') api.pauseLoop(id).then(() => toast.success('Loop paused')).catch(() => toast.error('Failed to pause loop'));
       else if (loopState === 'paused') api.resumeLoop(id).then(() => toast.success('Loop resumed')).catch(() => toast.error('Failed to resume loop'));
@@ -643,6 +649,19 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'metrics' && (
+        <MetricsTab events={eventList} loopCostUSD={loop?.costUSD} />
+      )}
+
+      {activeTab === 'config' && (
+        <ConfigTab
+          projectDir={loop?.projectDir}
+          currentCost={loop?.costUSD}
+          currentTokensIn={totalInput}
+          currentTokensOut={totalOutput}
+        />
       )}
 
       <ConfirmDialog
