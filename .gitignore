@@ -25,3 +25,4 @@ test-project
 .qwen
 .agents
 output
+.claude/todos.md
