@@ -36,8 +36,8 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
         <StatusBadge state={loop.state} />
-        <span className="text-xs font-mono text-on-surface-variant truncate">
-          {loop.id.slice(0, 16)}
+        <span className="text-xs font-mono text-on-surface-variant truncate" title={loop.taskFile || loop.id}>
+          {loop.taskFile ? loop.taskFile.split('/').pop() : loop.id}
         </span>
         <span className="material-symbols-outlined text-sm text-on-surface-variant/50 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
       </div>

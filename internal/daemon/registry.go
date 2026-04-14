@@ -139,10 +139,10 @@ func (r *Registry) Deregister(loopID string) {
 	defer r.mu.Unlock()
 
 	if session, ok := r.sessions[loopID]; ok {
-		if session.State == LoopStateRunning || session.State == LoopStatePaused {
+		if session.State == LoopStateRunning || session.State == LoopStatePaused || session.State == LoopStateStopped {
 			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
 				session.State = LoopStateCompleted
-			} else {
+			} else if session.State != LoopStateStopped {
 				session.State = LoopStateStopped
 			}
 		}
@@ -627,6 +627,10 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 		} else {
 			session.State = LoopState(payloadStr(p, "newState"))
 		}
+		// Promote stopped → completed when all tasks already finished.
+		if session.State == LoopStateStopped && session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+			session.State = LoopStateCompleted
+		}
 		slog.Info("loop state changed", "loopId", evt.LoopID, "from", oldState, "to", string(session.State))
 
 	case events.EventLoopDeregistered:
@@ -647,10 +651,10 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 			}
 			return
 		}
-		if session.State == LoopStateRunning || session.State == LoopStatePaused {
+		if session.State == LoopStateRunning || session.State == LoopStatePaused || session.State == LoopStateStopped {
 			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
 				session.State = LoopStateCompleted
-			} else {
+			} else if session.State != LoopStateStopped {
 				session.State = LoopStateStopped
 			}
 		}

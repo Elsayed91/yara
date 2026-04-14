@@ -28,15 +28,21 @@ export const useLoopStore = create<LoopStore>((set) => ({
       const merged = { ...state.loops };
       for (const l of loops) {
         const existing = merged[l.id];
+        // Normalize: a loop marked "completed" with incomplete tasks is actually "stopped".
+        const normalizedState =
+          l.state === 'completed' && l.tasksTotal > 0 && l.tasksDone < l.tasksTotal
+            ? 'stopped'
+            : l.state;
+        const normalized = { ...l, state: normalizedState };
         if (existing) {
           // Update from server but keep higher tasksDone (in case client saw events first).
           merged[l.id] = {
-            ...l,
-            tasksDone: Math.max(l.tasksDone, existing.tasksDone),
-            fileState: l.fileState ?? existing.fileState,
+            ...normalized,
+            tasksDone: Math.max(normalized.tasksDone, existing.tasksDone),
+            fileState: normalized.fileState ?? existing.fileState,
           };
         } else {
-          merged[l.id] = l;
+          merged[l.id] = normalized;
         }
       }
       return { loops: merged, serverUptime: uptime };
@@ -73,9 +79,16 @@ export const useLoopStore = create<LoopStore>((set) => ({
 
         case 'loop.deregistered': {
           if (loop) {
+            let newState = loop.state;
+            if (loop.state === 'running' || loop.state === 'paused' || loop.state === 'waiting_human') {
+              // Only mark "completed" if all tasks were actually done.
+              newState = loop.tasksTotal > 0 && loop.tasksDone >= loop.tasksTotal
+                ? 'completed'
+                : 'stopped';
+            }
             loops[event.loopId] = {
               ...loop,
-              state: loop.state === 'running' || loop.state === 'paused' ? 'completed' : loop.state,
+              state: newState,
               disconnectedAt: event.timestamp,
             };
           }
@@ -105,9 +118,8 @@ export const useLoopStore = create<LoopStore>((set) => ({
         }
 
         case 'task.failed': {
-          if (loop) {
-            loops[event.loopId] = { ...loop, tasksDone: loop.tasksDone + 1 };
-          }
+          // Failed tasks are not "done" — don't inflate progress.
+          // The server's tokens.update will provide the authoritative count.
           break;
         }
 
@@ -190,7 +202,7 @@ export interface Project {
   status: 'active' | 'stopped' | 'completed' | 'idle';
 }
 
-function deriveProjectName(loop: LoopSummary): string {
+export function deriveProjectName(loop: LoopSummary): string {
   if (loop.projectDir) {
     const parts = loop.projectDir.split('/');
     return parts[parts.length - 1] || loop.projectName;
@@ -198,20 +210,26 @@ function deriveProjectName(loop: LoopSummary): string {
   return loop.projectName;
 }
 
-function getProjectStatus(project: Project): Project['status'] {
+export function getProjectStatus(project: Project): Project['status'] {
+  // running and waiting_human are both "active" states.
   if (project.running > 0) return 'active';
-  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
-  if (project.loops.length > 0 && project.loops.every((l) => l.state === 'completed' || l.state === 'failed')) {
+
+  const allTerminal = project.loops.length > 0 && project.loops.every(
+    (l) => l.state === 'completed' || l.state === 'failed' || l.state === 'stopped',
+  );
+
+  if (allTerminal) {
     const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
     const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
     if (total > 0 && done >= total) return 'completed';
-    if (total > 0 && done < total) return 'stopped';
-    return 'completed';
+    return 'stopped';
   }
+
+  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
   return 'idle';
 }
 
-function getProjectProgress(project: Project): number {
+export function getProjectProgress(project: Project): number {
   const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
   const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
   return total > 0 ? Math.round((done / total) * 100) : 0;
@@ -234,7 +252,7 @@ export function selectProjects(state: { loops: Record<string, LoopSummary> }): P
     }
     const proj = byDir.get(dir)!;
     proj.loops.push(loop);
-    if (loop.state === 'running') proj.running++;
+    if (loop.state === 'running' || loop.state === 'waiting_human') proj.running++;
     if (loop.state === 'completed' || loop.state === 'stopped') proj.completed++;
   }
 
@@ -266,15 +284,16 @@ export function mergeDiscovered(projects: Project[], discovered: DiscoveredLoop[
     byDir.set(p.dir, { ...p, discoveredFiles: [] });
   }
 
-  // Collect all active loop IDs across all projects.
-  const activeLoopIDs = new Set<string>();
+  // Collect all loop IDs across all projects (active + completed).
+  const knownLoopIDs = new Set<string>();
   for (const p of projects) {
-    for (const l of p.loops) activeLoopIDs.add(l.id);
+    for (const l of p.loops) knownLoopIDs.add(l.id);
   }
 
   for (const d of discovered) {
-    // Skip if there's already a live loop running this file.
-    if (d.activeLoopID && activeLoopIDs.has(d.activeLoopID)) continue;
+    // Skip if there's already a loop (active or completed) for this file.
+    if (d.activeLoopID && knownLoopIDs.has(d.activeLoopID)) continue;
+    if (d.lastLoopID && knownLoopIDs.has(d.lastLoopID)) continue;
 
     const file: DiscoveredFile = {
       taskFile: d.taskFile,

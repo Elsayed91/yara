@@ -4,18 +4,18 @@ import type { ProjectProfile } from '../../api/rest';
 
 /* ── Helpers ───────────────────────────────────────────────────── */
 
-function maskWebhook(url?: string): string {
+export function maskWebhook(url?: string): string {
   if (!url) return '';
   try { return new URL(url).host; } catch { return url.slice(0, 24); }
 }
 
-function fmtNum(v: number): string {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+export function fmtNum(v: number): string {
+  if (v >= 999_950) return `${(v / 1_000_000).toFixed(1)}M`;
   if (v >= 1000) return `${(v / 1000).toFixed(0)}k`;
   return String(v);
 }
 
-function fmtCost(v: number): string {
+export function fmtCost(v: number): string {
   if (v <= 0) return '$0.00';
   if (v < 0.01) return `$${v.toFixed(4)}`;
   return `$${v.toFixed(2)}`;

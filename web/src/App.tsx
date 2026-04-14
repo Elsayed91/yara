@@ -184,8 +184,8 @@ export default function App() {
       </main>
       <StatusFooter />
       {/* Breathing ambient glow */}
-      <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
-      <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
+      <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[80px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
+      <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[60px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
       <ToastContainer />
       <KeyboardHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </>

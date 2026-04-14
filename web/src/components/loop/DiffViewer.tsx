@@ -26,7 +26,7 @@ interface DiffLine {
   newLine?: number;
 }
 
-function parseDiff(raw: string): FileDiff[] {
+export function parseDiff(raw: string): FileDiff[] {
   const files: FileDiff[] = [];
   // Split on "diff --git" boundaries
   const fileSections = raw.split(/^diff --git /m).filter(Boolean);

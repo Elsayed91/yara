@@ -39,7 +39,7 @@ function formatTime(ts: string): string {
 }
 
 /** Extract clean summary + expandable detail from tool payloads. */
-function toolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; editOld?: string; editNew?: string; editFile?: string; writeFile?: string; writeContent?: string; isBash?: boolean } {
+export function toolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; editOld?: string; editNew?: string; editFile?: string; writeFile?: string; writeContent?: string; isBash?: boolean } {
   const tool = String(payload.tool ?? payload.name ?? 'unknown');
   let input = payload.input;
   if (typeof input === 'string') {

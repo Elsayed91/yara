@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { YaraEvent, ToolUsePayload } from '../../types/events';
 import { eventPayload } from '../../types/events';
 
-function extractFiles(events: YaraEvent[]): string[] {
+export function extractFiles(events: YaraEvent[]): string[] {
   const files = new Set<string>();
   for (const evt of events) {
     if (evt.type === 'stream.tool_use') {
@@ -22,7 +22,7 @@ function extractFiles(events: YaraEvent[]): string[] {
   return Array.from(files);
 }
 
-function fileIcon(name: string): string {
+export function fileIcon(name: string): string {
   if (name.endsWith('.ts') || name.endsWith('.tsx')) return 'javascript';
   if (name.endsWith('.js') || name.endsWith('.jsx')) return 'javascript';
   if (name.endsWith('.go')) return 'code';

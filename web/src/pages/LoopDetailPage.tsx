@@ -204,6 +204,24 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     return { tasksWithDiffs, filesChanged, insertions, deletions };
   }, [taskGroups.tasks]);
 
+  // Memoized progress stats (extracted from inline IIFE).
+  const progressStats = useMemo(() => {
+    const eventDone = taskGroups.tasks.filter((t) => t.status === 'completed').length;
+    const running = taskGroups.tasks.filter((t) => t.status === 'running').length;
+    const failed = taskGroups.tasks.filter((t) => t.status === 'failed').length;
+    const total = Math.max(loop?.tasksTotal ?? 0, taskGroups.tasks.length);
+    const done = Math.max(loop?.tasksDone ?? 0, eventDone);
+    const remaining = total - done - failed - running;
+    const effectiveTotal = Math.max(total, done + failed + running);
+    const completedPct = effectiveTotal > 0 ? (done / effectiveTotal) * 100 : 0;
+    const failedPct = effectiveTotal > 0 ? (failed / effectiveTotal) * 100 : 0;
+    return { done, running, failed, total, remaining, effectiveTotal, completedPct, failedPct };
+  }, [taskGroups.tasks, loop?.tasksTotal, loop?.tasksDone]);
+
+  const failedTasks = useMemo(() => taskGroups.tasks.filter((t) => t.status === 'failed'), [taskGroups.tasks]);
+
+  const recentTasks = useMemo(() => [...taskGroups.tasks].reverse().slice(0, 5), [taskGroups.tasks]);
+
   const handleTerminate = useCallback(async () => {
     setTerminateLoading(true);
     try {
@@ -248,16 +266,20 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     <div className="flex flex-col min-h-[calc(100vh-3.5rem-4rem)]">
       {/* Tabs + inline controls */}
       <div className="flex items-center gap-3 mb-6 flex-wrap">
-        <div className="flex items-center gap-1 bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-0.5">
+        <div className="flex items-center gap-1 bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-0.5" role="tablist" aria-label="Loop details">
           {TABS.map(({ value, label }, idx) => (
             <button
               key={value}
               onClick={() => setActiveTab(value)}
               title={`${label} (${idx + 1})`}
+              role="tab"
+              id={`tab-${value}`}
+              aria-selected={activeTab === value}
+              aria-controls={`tabpanel-${value}`}
               className={`px-4 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-md transition-all ${
                 activeTab === value
                   ? 'bg-surface-container-high text-on-surface'
-                  : 'text-on-surface-variant/50 hover:text-on-surface-variant'
+                  : 'text-on-surface-variant/70 hover:text-on-surface-variant'
               }`}
             >
               {label}
@@ -283,8 +305,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
             </button>
           )}
           {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && loop?.taskFile && loop?.fileState === 'exists' && (
-            <button onClick={handleContinue} disabled={continuing} aria-label="Continue" className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider border border-primary/20 text-primary hover:bg-primary/10 transition-colors rounded-md flex items-center gap-1.5 disabled:opacity-50">
-              <span className="material-symbols-outlined text-xs" aria-hidden="true">{continuing ? 'hourglass_empty' : 'replay'}</span>Continue
+            <button onClick={handleContinue} disabled={continuing} aria-label="Continue" className="px-2.5 py-1 text-[0.625rem] font-mono uppercase tracking-widest border border-outline-variant/20 text-on-surface-variant/60 hover:text-on-surface-variant hover:border-outline-variant/30 hover:bg-surface-bright/10 transition-colors rounded-sm flex items-center gap-1.5 disabled:opacity-50">
+              <span className="material-symbols-outlined text-[0.75rem]" aria-hidden="true">{continuing ? 'hourglass_empty' : 'play_arrow'}</span>Continue
+              <kbd className="ml-1 text-[0.5625rem] font-mono border border-outline-variant/30 text-on-surface-variant/40 px-1 rounded-sm">⏎</kbd>
             </button>
           )}
         </div>
@@ -292,88 +315,70 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
 
       {/* Tab Content */}
       {activeTab === 'overview' && (
-        <div className="flex-1 animate-entrance">
+        <div className="flex-1 animate-entrance" role="tabpanel" id="tabpanel-overview" aria-labelledby="tab-overview">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left: Summary + Progress */}
             <div className="lg:col-span-8 space-y-4">
               {/* Progress */}
               <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-                {(() => {
-                  const eventDone = taskGroups.tasks.filter((t) => t.status === 'completed').length;
-                  const running = taskGroups.tasks.filter((t) => t.status === 'running').length;
-                  const failed = taskGroups.tasks.filter((t) => t.status === 'failed').length;
-                  const total = Math.max(loop?.tasksTotal ?? 0, taskGroups.tasks.length);
-                  const done = Math.max(loop?.tasksDone ?? 0, eventDone);
-                  const remaining = total - done - failed - running;
-                  const effectiveTotal = Math.max(total, done + failed + running);
-                  const isRunning = loop?.state === 'running';
-                  const completedPct = effectiveTotal > 0 ? (done / effectiveTotal) * 100 : 0;
-                  const failedPct = effectiveTotal > 0 ? (failed / effectiveTotal) * 100 : 0;
-                  return (
-                    <>
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Progress</span>
-                        <span className="text-[10px] font-mono text-on-surface-variant/50">
-                          {done + failed}/{effectiveTotal} tasks
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-3 flex">
-                        {done > 0 && (
-                          <div
-                            className={`h-full transition-all duration-500 ${isRunning && failed === 0 ? 'gradient-progress' : 'bg-success'}`}
-                            style={{ width: `${completedPct}%` }}
-                          />
-                        )}
-                        {failed > 0 && (
-                          <div
-                            className="h-full bg-error transition-all duration-500"
-                            style={{ width: `${failedPct}%` }}
-                          />
-                        )}
-                      </div>
-                      {total > 0 && (
-                        <div className="flex items-center gap-4 text-[10px] font-mono">
-                          {done > 0 && <span className="text-on-surface-variant"><span className="text-success">{done}</span> completed</span>}
-                          {running > 0 && <span className="text-primary">{running} running</span>}
-                          {failed > 0 && <span className="text-error">{failed} failed</span>}
-                          {remaining > 0 && <span className="text-on-surface-variant/50">{remaining} remaining</span>}
-                          {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && !!loop?.taskFile && loop?.fileState === 'exists' && (
-                            <button onClick={handleContinue} disabled={continuing} className="ml-auto text-on-surface-variant/40 hover:text-primary transition-colors disabled:opacity-50">
-                              {continuing ? 'continuing…' : 'continue →'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-
-              {/* Failed task details — bare list, no card wrapper */}
-              {(() => {
-                const failedTasks = taskGroups.tasks.filter((t) => t.status === 'failed');
-                if (failedTasks.length === 0) return null;
-                return (
-                  <div className="space-y-1.5">
-                    {failedTasks.slice(0, 3).map((t) => (
-                      <div key={t.id} className="flex items-start gap-2">
-                        <span className="w-1 h-1 rounded-full bg-error/50 mt-1.5 shrink-0" />
-                        <div className="min-w-0">
-                          <span className="text-xs font-mono text-on-surface/50 block truncate">{t.title}</span>
-                          {t.failedError && (
-                            <span className="text-[10px] font-mono text-on-surface-variant/30 block truncate" title={t.failedError}>{t.failedError}</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    {failedTasks.length > 3 && (
-                      <button onClick={() => setActiveTab('tasks-view')} className="text-[10px] font-mono text-on-surface-variant/30 hover:text-primary transition-colors ml-3">
-                        +{failedTasks.length - 3} more
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Progress</span>
+                  <span className="text-[10px] font-mono text-on-surface-variant/50">
+                    {progressStats.done + progressStats.failed}/{progressStats.effectiveTotal} tasks
+                  </span>
+                </div>
+                <div
+                  className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-3 flex"
+                  role="progressbar"
+                  aria-valuenow={Math.round(progressStats.completedPct + progressStats.failedPct)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Task progress: ${progressStats.done + progressStats.failed} of ${progressStats.effectiveTotal} tasks`}
+                >
+                  {progressStats.done > 0 && (
+                    <div
+                      className={`h-full transition-all duration-500 ${loop?.state === 'running' && progressStats.failed === 0 ? 'gradient-progress' : 'bg-success'}`}
+                      style={{ width: `${progressStats.completedPct}%` }}
+                    />
+                  )}
+                  {progressStats.failed > 0 && (
+                    <div
+                      className="h-full bg-error transition-all duration-500"
+                      style={{ width: `${progressStats.failedPct}%` }}
+                    />
+                  )}
+                </div>
+                {progressStats.total > 0 && (
+                  <div className="flex items-center gap-4 text-[10px] font-mono">
+                    {progressStats.done > 0 && <span className="text-on-surface-variant"><span className="text-success">{progressStats.done}</span> completed</span>}
+                    {progressStats.running > 0 && <span className="text-primary">{progressStats.running} running</span>}
+                    {progressStats.failed > 0 && <span className="text-error">{progressStats.failed} failed</span>}
+                    {progressStats.remaining > 0 && <span className="text-on-surface-variant/50">{progressStats.remaining} remaining</span>}
+                    {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && !!loop?.taskFile && loop?.fileState === 'exists' && (
+                      <button onClick={handleContinue} disabled={continuing} className="ml-auto text-on-surface-variant/30 hover:text-on-surface-variant/60 transition-colors disabled:opacity-50 text-[0.6875rem] font-mono uppercase tracking-wider">
+                        {continuing ? 'continuing…' : 'continue'}
                       </button>
                     )}
                   </div>
-                );
-              })()}
+                )}
+              </div>
+
+              {/* Failed tasks — compact footer under progress bar */}
+              {failedTasks.length > 0 && (
+                <div className="mt-1 -mb-1">
+                  <div className="flex items-center gap-1 text-[10px] font-mono text-error/60">
+                    <span className="w-1 h-1 rounded-full bg-error/50 shrink-0" />
+                    {failedTasks.map((t, i) => (
+                      <span key={t.id} className="truncate">
+                        {t.failedError?.split(':')[0]}{i < failedTasks.length - 1 ? ' · ' : ''}
+                      </span>
+                    ))}
+                    <button onClick={() => setActiveTab('tasks-view')} className="shrink-0 text-on-surface-variant/30 hover:text-primary transition-colors ml-1">
+                      view
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -413,9 +418,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                   <div className="px-5 py-3 border-b border-outline-variant/10">
                     <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Recent Tasks</span>
                   </div>
-                  <div className="divide-y divide-outline-variant/5">
-                    {[...taskGroups.tasks].reverse().slice(0, 5).map((task) => (
-                      <div key={task.id}>
+                  <ul className="divide-y divide-outline-variant/5">
+                    {recentTasks.map((task) => (
+                      <li key={task.id}>
                         <div className="px-5 py-2.5 flex items-center gap-3">
                           <span className="text-[10px] font-mono text-on-surface-variant/50">#{task.iteration}</span>
                           <span className="text-xs text-on-surface/70 truncate flex-1">{task.title}</span>
@@ -428,9 +433,9 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                             </p>
                           </div>
                         )}
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                   {taskGroups.tasks.length > 5 && (
                     <div className="px-5 py-2 border-t border-outline-variant/10">
                       <button
@@ -502,30 +507,32 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       )}
 
       {activeTab === 'tasks-view' && (
-        <ConversationView
-          eventList={eventList}
-          taskGroups={taskGroups}
-          isLive={loop?.state === 'running'}
-          globalExpanded={tvGlobalExpanded}
-          onGlobalExpandedChange={setTvGlobalExpanded}
-          taskFilter={tvTaskFilter}
-          onTaskFilterChange={setTvTaskFilter}
-          localExpanded={tvLocalExpanded}
-          onLocalExpandedChange={setTvLocalExpanded}
-          rich
-          sortAsc={tvSortAsc}
-          onSortAscChange={setTvSortAsc}
-          scrollPositions={tvScrollPositions}
-          onScrollPositionsChange={setTvScrollPositions}
-          loopId={id}
-          loopState={loop?.state}
-          taskFile={loop?.taskFile}
-          fileState={loop?.fileState}
-        />
+        <div role="tabpanel" id="tabpanel-tasks-view" aria-labelledby="tab-tasks-view" className="flex-1">
+          <ConversationView
+            eventList={eventList}
+            taskGroups={taskGroups}
+            isLive={loop?.state === 'running'}
+            globalExpanded={tvGlobalExpanded}
+            onGlobalExpandedChange={setTvGlobalExpanded}
+            taskFilter={tvTaskFilter}
+            onTaskFilterChange={setTvTaskFilter}
+            localExpanded={tvLocalExpanded}
+            onLocalExpandedChange={setTvLocalExpanded}
+            rich
+            sortAsc={tvSortAsc}
+            onSortAscChange={setTvSortAsc}
+            scrollPositions={tvScrollPositions}
+            onScrollPositionsChange={setTvScrollPositions}
+            loopId={id}
+            loopState={loop?.state}
+            taskFile={loop?.taskFile}
+            fileState={loop?.fileState}
+          />
+        </div>
       )}
 
       {activeTab === 'changes' && (
-        <div className="flex-1">
+        <div className="flex-1" role="tabpanel" id="tabpanel-changes" aria-labelledby="tab-changes">
           {changeSummary.tasksWithDiffs === 0 ? (
             <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg p-12 text-center">
               <div className="text-on-surface-variant/50 font-mono text-xs uppercase tracking-widest">
@@ -571,7 +578,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       )}
 
       {activeTab === 'conflicts' && (
-        <div className="flex-1">
+        <div className="flex-1" role="tabpanel" id="tabpanel-conflicts" aria-labelledby="tab-conflicts">
           {conflictsLoading ? (
             <div className="flex flex-col items-center justify-center min-h-[200px] animate-entrance-fade">
               <div className="skeleton h-5 w-32 mb-4" />
@@ -693,16 +700,20 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       )}
 
       {activeTab === 'metrics' && (
-        <MetricsTab events={eventList} loopCostUSD={loop?.costUSD} />
+        <div role="tabpanel" id="tabpanel-metrics" aria-labelledby="tab-metrics">
+          <MetricsTab events={eventList} loopCostUSD={loop?.costUSD} />
+        </div>
       )}
 
       {activeTab === 'config' && (
-        <ConfigTab
-          projectDir={loop?.projectDir}
-          currentCost={loop?.costUSD}
-          currentTokensIn={totalInput}
-          currentTokensOut={totalOutput}
-        />
+        <div role="tabpanel" id="tabpanel-config" aria-labelledby="tab-config">
+          <ConfigTab
+            projectDir={loop?.projectDir}
+            currentCost={loop?.costUSD}
+            currentTokensIn={totalInput}
+            currentTokensOut={totalOutput}
+          />
+        </div>
       )}
 
       <ConfirmDialog

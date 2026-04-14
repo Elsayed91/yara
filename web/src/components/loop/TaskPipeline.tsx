@@ -1,22 +1,21 @@
 import type { YaraEvent, TaskStartedPayload, TaskCompletedPayload, TaskFailedPayload } from '../../types/events';
 import { eventPayload } from '../../types/events';
 
-interface PipelineStep {
+export interface PipelineStep {
   title: string;
   status: 'complete' | 'active' | 'pending';
   subtitle: string;
 }
 
-function deriveSteps(events: YaraEvent[]): PipelineStep[] {
+export function deriveSteps(events: YaraEvent[]): PipelineStep[] {
   const steps: PipelineStep[] = [];
-  let currentActive = false;
 
   for (const evt of events) {
     if (evt.type === 'task.started') {
       const p = eventPayload<TaskStartedPayload>(evt);
-      if (!currentActive) {
+      const existing = steps.find((s) => s.title === p.taskTitle);
+      if (!existing) {
         steps.push({ title: p.taskTitle, status: 'active', subtitle: 'ANALYZING...' });
-        currentActive = true;
       }
     } else if (evt.type === 'task.completed') {
       const p = eventPayload<TaskCompletedPayload>(evt);
@@ -24,7 +23,6 @@ function deriveSteps(events: YaraEvent[]): PipelineStep[] {
       if (existing) {
         existing.status = 'complete';
         existing.subtitle = p.durationMs ? `${Math.round(p.durationMs / 1000)}s` : 'COMPLETE';
-        currentActive = false;
       } else {
         steps.push({ title: p.taskTitle, status: 'complete', subtitle: 'COMPLETE' });
       }
@@ -34,7 +32,6 @@ function deriveSteps(events: YaraEvent[]): PipelineStep[] {
       if (existing) {
         existing.status = 'complete';
         existing.subtitle = 'FAILED';
-        currentActive = false;
       }
     }
   }

@@ -2,13 +2,18 @@ import { useState } from 'react';
 import type { YaraEvent } from '../../types/events';
 import { RichEditDiff, RichWriteContent } from './RichContent';
 
-function formatTimestamp(ts: string) {
-  const d = new Date(ts);
-  return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export function formatTimestamp(ts: string): string {
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 /** Format tool input for display — extract the key field, not raw JSON */
-function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; filePath: string; oldStr: string; newStr: string; content: string } {
+export function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; filePath: string; oldStr: string; newStr: string; content: string } {
   const tool = String(payload.tool ?? '');
   let input = payload.input;
 

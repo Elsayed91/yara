@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/rest';
+import { toast } from '../../stores/toastStore';
 import type { YaraEvent, HumanQuestionPayload, HumanResponsePayload } from '../../types/events';
 import { eventPayload } from '../../types/events';
 
 const urgencyStyles: Record<string, { bg: string; text: string; label: string }> = {
-  critical: { bg: 'bg-red-500/15', text: 'text-red-500', label: 'CRITICAL' },
-  high: { bg: 'bg-orange-500/15', text: 'text-orange-500', label: 'HIGH' },
-  normal: { bg: 'bg-amber-500/15', text: 'text-amber-500', label: 'NORMAL' },
-  low: { bg: 'bg-green-500/15', text: 'text-green-500', label: 'LOW' },
+  critical: { bg: 'bg-error/15', text: 'text-error', label: 'CRITICAL' },
+  high: { bg: 'bg-warning/15', text: 'text-warning', label: 'HIGH' },
+  normal: { bg: 'bg-primary/15', text: 'text-primary', label: 'NORMAL' },
+  low: { bg: 'bg-success/15', text: 'text-success', label: 'LOW' },
 };
 
 interface Props {
@@ -68,7 +69,7 @@ export function HumanInteractionPanel({ events }: Props) {
       await api.answerQuestion(activeQuestion.questionId, text, decision);
       setResponse('');
     } catch {
-      // Error handled silently — the event will reflect the state.
+      toast.error('Failed to send response');
     } finally {
       setSending(false);
     }
@@ -80,12 +81,12 @@ export function HumanInteractionPanel({ events }: Props) {
   };
 
   return (
-    <div className={`bg-surface-container-lowest border-2 border-amber-500/30 rounded-lg overflow-hidden animate-entrance ${urgency.bg}`}>
+    <div className={`bg-surface-container-lowest border-2 border-warning/30 rounded-lg overflow-hidden animate-entrance ${urgency.bg}`}>
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-amber-500/20">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-warning/20">
         <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-amber-500 text-sm" aria-hidden="true">help</span>
-          <span className="text-xs font-bold font-mono uppercase tracking-wider text-amber-500">Human Input Required</span>
+          <span className="material-symbols-outlined text-warning text-sm" aria-hidden="true">help</span>
+          <span className="text-xs font-bold font-mono uppercase tracking-wider text-warning">Human Input Required</span>
         </div>
         <div className="flex items-center gap-2">
           <span className={`px-1.5 py-0.5 text-[9px] font-bold font-mono uppercase rounded ${urgency.bg} ${urgency.text}`}>
@@ -140,14 +141,14 @@ export function HumanInteractionPanel({ events }: Props) {
             <button
               onClick={() => handleAnswer('approve', 'approve')}
               disabled={sending}
-              className="px-3 py-1.5 text-xs font-medium bg-green-500/15 text-green-500 border border-green-500/30 rounded hover:bg-green-500/25 transition-colors disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-medium bg-success/15 text-success border border-success/30 rounded hover:bg-success/25 transition-colors disabled:opacity-50"
             >
               Approve
             </button>
             <button
               onClick={() => handleAnswer('reject', 'reject')}
               disabled={sending}
-              className="px-3 py-1.5 text-xs font-medium bg-red-500/15 text-red-500 border border-red-500/30 rounded hover:bg-red-500/25 transition-colors disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-medium bg-error/15 text-error border border-error/30 rounded hover:bg-error/25 transition-colors disabled:opacity-50"
             >
               Reject
             </button>
@@ -169,12 +170,12 @@ export function HumanInteractionPanel({ events }: Props) {
             }}
             placeholder="Type a response..."
             disabled={sending}
-            className="flex-1 px-3 py-1.5 text-xs bg-surface-dim border border-outline-variant/20 rounded focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/50"
+            className="flex-1 px-3 py-1.5 text-xs bg-surface-dim border border-outline-variant/20 rounded focus:outline-none focus:ring-1 focus:ring-warning disabled:opacity-50 text-on-surface placeholder:text-on-surface-variant/50"
           />
           <button
             onClick={() => handleAnswer(response)}
             disabled={sending || !response.trim()}
-            className="px-3 py-1.5 text-xs font-medium bg-amber-500/15 text-amber-500 border border-amber-500/30 rounded hover:bg-amber-500/25 transition-colors disabled:opacity-50"
+            className="px-3 py-1.5 text-xs font-medium bg-warning/15 text-warning border border-warning/30 rounded hover:bg-warning/25 transition-colors disabled:opacity-50"
           >
             {sending ? 'Sending...' : 'Send'}
           </button>

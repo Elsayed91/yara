@@ -11,15 +11,17 @@ interface ConflictDiffViewerProps {
   conflictMarkers?: string;
 }
 
-function parseConflictMarkers(text: string): DiffLine[] {
+export function parseConflictMarkers(text: string): DiffLine[] {
   if (!text) return [];
   const lines = text.split('\n');
   const result: DiffLine[] = [];
   let section: 'context' | 'ours' | 'theirs' = 'context';
+  let conflictStart = -1; // index into result where current conflict block began
 
   lines.forEach((line, i) => {
     if (line.startsWith('<<<<<<<')) {
       section = 'ours';
+      conflictStart = result.length;
       return;
     }
     if (line.startsWith('=======')) {
@@ -28,6 +30,7 @@ function parseConflictMarkers(text: string): DiffLine[] {
     }
     if (line.startsWith('>>>>>>>')) {
       section = 'context';
+      conflictStart = -1;
       return;
     }
 
@@ -40,10 +43,18 @@ function parseConflictMarkers(text: string): DiffLine[] {
     }
   });
 
+  // If conflict was never closed, reclassify orphaned lines as context.
+  if (section !== 'context' && conflictStart >= 0) {
+    for (let j = conflictStart; j < result.length; j++) {
+      result[j].type = 'context';
+    }
+  }
+
   return result;
 }
 
-function simpleDiff(ours: string, theirs: string): DiffLine[] {
+export function simpleDiff(ours: string, theirs: string): DiffLine[] {
+  if (!ours && !theirs) return [];
   const oursLines = ours.split('\n');
   const theirsLines = theirs.split('\n');
   const result: DiffLine[] = [];

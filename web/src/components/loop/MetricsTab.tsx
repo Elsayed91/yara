@@ -16,7 +16,7 @@ interface TaskMetric {
 
 /* ── Formatters ────────────────────────────────────────────────── */
 
-function fmtDur(ms: number): string {
+export function fmtDur(ms: number): string {
   if (ms <= 0) return '—';
   const s = Math.floor(ms / 1000);
   const m = Math.floor(s / 60);
@@ -26,15 +26,15 @@ function fmtDur(ms: number): string {
   return `${s}s`;
 }
 
-function fmtCost(v: number): string {
+export function fmtCost(v: number): string {
   if (v <= 0) return '$0.00';
   if (v < 0.01) return `$${v.toFixed(4)}`;
   return `$${v.toFixed(2)}`;
 }
 
-function fmtTokens(v: number): string {
+export function fmtTokens(v: number): string {
   if (v <= 0) return '0';
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 999_950) return `${(v / 1_000_000).toFixed(1)}M`;
   if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
   return String(v);
 }
@@ -187,7 +187,7 @@ export function MetricsTab({ events, loopCostUSD }: {
             </div>
             {/* Rows */}
             <div className="space-y-px max-h-[280px] overflow-y-auto pr-1 scrollbar-thin">
-              {tasks.length > 0 ? [...tasks].reverse().map((task, i) => {
+              {tasks.length > 0 ? [...tasks].reverse().map((task) => {
                 const costRatio = maxTaskCost > 0 ? task.costUSD / maxTaskCost : 0;
                 return (
                   <div key={task.id} className="flex items-center gap-2 text-[0.6875rem] font-mono py-1.5 px-1 rounded-sm hover:bg-surface-container/60 transition-colors group">

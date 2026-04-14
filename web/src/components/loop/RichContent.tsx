@@ -85,7 +85,7 @@ export const monolithTheme: Record<string, React.CSSProperties> = {
 // Inline diff renderer — detects unified diff and renders colored lines
 // ---------------------------------------------------------------------------
 
-function isUnifiedDiff(text: string): boolean {
+export function isUnifiedDiff(text: string): boolean {
   // Must have at least one hunk header and some +/- lines
   return /^@@\s+-\d+/m.test(text) && /^[+-][^+-]/m.test(text);
 }
