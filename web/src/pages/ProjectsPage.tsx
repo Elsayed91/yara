@@ -4,7 +4,6 @@ import type { Project, DiscoveredFile } from '../stores/loopStore';
 import type { LoopSummary } from '../types/events';
 import { useDiscoveredStore } from '../stores/discoveredStore';
 import { useHotkeys } from '../hooks/useHotkeys';
-import { StatusBadge } from '../components/shared/StatusBadge';
 import { api } from '../api/rest';
 
 const statusConfig = {
@@ -14,9 +13,20 @@ const statusConfig = {
   idle: { label: 'Idle', dotClass: 'bg-outline-variant', badgeClass: 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant', barClass: 'bg-outline-variant/30' },
 };
 
+const loopStateIcons: Record<string, { icon: string; className: string }> = {
+  running: { icon: 'sync', className: 'text-primary motion-safe:animate-spin' },
+  paused: { icon: 'pause_circle', className: 'text-on-surface-variant' },
+  stopped: { icon: 'stop_circle', className: 'text-on-surface-variant/40' },
+  completed: { icon: 'check_circle', className: 'text-on-surface-variant/40' },
+  pending: { icon: 'radio_button_unchecked', className: 'text-on-surface-variant/30' },
+  done: { icon: 'check_circle', className: 'text-on-surface-variant/40' },
+  failed: { icon: 'error', className: 'text-error/60' },
+  waiting_human: { icon: 'help', className: 'text-warning motion-safe:animate-pulse' },
+  resolving: { icon: 'sync', className: 'text-primary motion-safe:animate-spin' },
+};
+
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
-const selectLoopCount = (s: { loops: Record<string, unknown> }) => Object.keys(s.loops).length;
 
 // ── Memoized row components ────────────────────────────────────────────────
 
@@ -28,6 +38,7 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
   const progress = loop.tasksTotal > 0
     ? Math.round((loop.tasksDone / loop.tasksTotal) * 100)
     : 0;
+  const stateIcon = loopStateIcons[loop.state] ?? loopStateIcons.pending;
 
   return (
     <button
@@ -35,7 +46,7 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
       className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-        <StatusBadge state={loop.state} />
+        <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={loop.state}>{stateIcon.icon}</span>
         <span className="text-xs font-mono text-on-surface-variant truncate" title={loop.taskFile || loop.id}>
           {loop.taskFile ? loop.taskFile.split('/').pop() : loop.id}
         </span>
@@ -67,13 +78,14 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectDir }: 
   const derivedState = file.tasksRemaining === 0 ? 'completed'
     : file.tasksDone > 0 ? 'stopped'
     : 'pending';
+  const stateIcon = loopStateIcons[derivedState] ?? loopStateIcons.pending;
 
   return (
     <div
       className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-        <StatusBadge state={derivedState} />
+        <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={derivedState}>{stateIcon.icon}</span>
         <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
           {fileName}
         </span>
@@ -124,7 +136,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(project.dir); } }}
         aria-expanded={isExpanded}
         aria-label={`${project.name} — ${cfg.label}, ${project.totalProgress}% complete`}
-        className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-all cursor-pointer group"
+        className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/50"
         onClick={() => onToggle(project.dir)}
       >
         {/* Name + chevron — always visible */}
@@ -153,7 +165,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
         {/* Mobile: compact meta row */}
         <div className="flex items-center gap-4 pl-7 sm:hidden">
           <span className="text-xs text-on-surface-variant font-mono">
-            {fileCount} file{fileCount !== 1 ? 's' : ''}
+            {fileCount} loop{fileCount !== 1 ? 's' : ''}
             {project.running > 0 && (
               <span className="text-primary ml-1">({project.running} running)</span>
             )}
@@ -178,7 +190,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
         </div>
 
         <div className="hidden sm:block sm:col-span-2 text-xs text-on-surface-variant font-mono">
-          {fileCount} file{fileCount !== 1 ? 's' : ''}
+          {fileCount} loop{fileCount !== 1 ? 's' : ''}
           {project.running > 0 && (
             <span className="text-primary ml-1">({project.running} running)</span>
           )}
@@ -227,7 +239,6 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   const baseProjects = useLoopStore(selectProjects);
   const discovered = useDiscoveredStore((s) => s.discovered);
   const projects = useMemo(() => mergeDiscovered(baseProjects, discovered), [baseProjects, discovered]);
-  const loopCount = useLoopStore(selectLoopCount);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -355,7 +366,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           <div className="hidden sm:grid grid-cols-12 px-6 py-3 border-b border-outline-variant/10 shrink-0">
             <div className="col-span-5 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Project / Path</div>
             <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Status</div>
-            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Files</div>
+            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Loops</div>
             <div className="col-span-3 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Progress</div>
           </div>
 
@@ -374,9 +385,14 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
 
           {/* Footer */}
           <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0">
-            <span className="text-[10px] text-on-surface-variant/50 font-mono">
-              {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {loopCount} total loop{loopCount !== 1 ? 's' : ''}
-            </span>
+            {(() => {
+              const lc = filtered.reduce((s, p) => s + p.loops.length + p.discoveredFiles.length, 0);
+              return (
+                <span className="text-[10px] text-on-surface-variant/50 font-mono">
+                  {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {lc} loop{lc !== 1 ? 's' : ''}
+                </span>
+              );
+            })()}
           </div>
         </div>
       )}

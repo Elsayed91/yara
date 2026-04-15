@@ -28,18 +28,15 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const cycleTheme = () => {
-    const next = theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark';
-    setTheme(next);
+  const toggleTheme = () => {
+    const resolved = theme === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      : theme;
+    setTheme(resolved === 'dark' ? 'light' : 'dark');
   };
 
   const themeIcon = theme === 'dark' ? 'dark_mode' : theme === 'light' ? 'light_mode' : 'routine';
-  const themeLabel =
-    theme === 'dark'
-      ? 'Dark mode (click to switch to light)'
-      : theme === 'light'
-        ? 'Light mode (click to switch to system)'
-        : 'System theme (click to switch to dark)';
+  const themeLabel = theme === 'light' ? 'Light mode (click for dark)' : 'Dark mode (click for light)';
 
   return (
     <header
@@ -74,7 +71,7 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
 
       <div className="flex items-center gap-1">
         <button
-          onClick={cycleTheme}
+          onClick={toggleTheme}
           aria-label={themeLabel}
           className="p-2 text-on-surface-variant hover:text-primary hover:bg-surface-container/50 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >

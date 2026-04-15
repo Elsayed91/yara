@@ -72,6 +72,21 @@ func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
 	default:
 	}
 
+	// Send current discovered task files so the client doesn't have to wait
+	// for the next scanner tick (up to 5 s) to see them.
+	if discovered := s.scanner.GetDiscovered(); len(discovered) > 0 {
+		discoveredMsg := map[string]any{
+			"type":       "discovered",
+			"discovered": discovered,
+		}
+		if dData, err := json.Marshal(discoveredMsg); err == nil {
+			select {
+			case client.send <- dData:
+			default:
+			}
+		}
+	}
+
 	go client.writePump()
 	go client.readPump()
 }
