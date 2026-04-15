@@ -284,16 +284,25 @@ export function mergeDiscovered(projects: Project[], discovered: DiscoveredLoop[
     byDir.set(p.dir, { ...p, discoveredFiles: [] });
   }
 
-  // Collect all loop IDs across all projects (active + completed).
+  // Collect all loop IDs and task filenames across all projects.
   const knownLoopIDs = new Set<string>();
+  const knownTaskFiles = new Set<string>();
   for (const p of projects) {
-    for (const l of p.loops) knownLoopIDs.add(l.id);
+    for (const l of p.loops) {
+      knownLoopIDs.add(l.id);
+      if (l.taskFile) {
+        knownTaskFiles.add(`${p.dir}::${l.taskFile.split('/').pop()}`);
+      }
+    }
   }
 
   for (const d of discovered) {
     // Skip if there's already a loop (active or completed) for this file.
     if (d.activeLoopID && knownLoopIDs.has(d.activeLoopID)) continue;
     if (d.lastLoopID && knownLoopIDs.has(d.lastLoopID)) continue;
+    // Skip if a loop already covers the same task filename in this project.
+    const dFileName = d.taskFile.split('/').pop();
+    if (dFileName && knownTaskFiles.has(`${d.projectDir}::${dFileName}`)) continue;
 
     const file: DiscoveredFile = {
       taskFile: d.taskFile,

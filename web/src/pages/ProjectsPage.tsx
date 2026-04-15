@@ -39,25 +39,16 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
         <span className="text-xs font-mono text-on-surface-variant truncate" title={loop.taskFile || loop.id}>
           {loop.taskFile ? loop.taskFile.split('/').pop() : loop.id}
         </span>
-        <span className="material-symbols-outlined text-sm text-on-surface-variant/50 ml-auto sm:hidden" aria-hidden="true">chevron_right</span>
       </div>
-      <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
-        <span className="sm:col-span-2">
-          {loop.mode === 'parallel' ? 'Parallel' : 'Sequential'}
-        </span>
-        <span className="sm:col-span-2 text-xs">
-          {loop.engine} · {loop.tasksDone}/{loop.tasksTotal}
-        </span>
+      <div className="sm:col-span-4 text-xs font-mono text-on-surface-variant">
+        {loop.tasksDone}/{loop.tasksTotal}
       </div>
       <div className="sm:col-span-3 sm:pr-8">
-        <div className="flex items-center gap-3">
-          <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-transform duration-500 origin-left ${loop.state === 'running' ? 'gradient-progress' : 'bg-on-surface-variant/20'}`}
-              style={{ transform: `scaleX(${progress / 100})` }}
-            />
-          </div>
-          <span className="material-symbols-outlined text-sm text-on-surface-variant/50 hidden sm:inline" aria-hidden="true">chevron_right</span>
+        <div className="h-1 bg-surface-container-high rounded-full overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-transform duration-500 origin-left ${loop.state === 'running' ? 'gradient-progress' : 'bg-on-surface-variant/20'}`}
+            style={{ transform: `scaleX(${progress / 100})` }}
+          />
         </div>
       </div>
     </button>
@@ -73,24 +64,22 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectDir }: 
     : 0;
   const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
   const canStart = file.tasksRemaining > 0;
+  const derivedState = file.tasksRemaining === 0 ? 'completed'
+    : file.tasksDone > 0 ? 'stopped'
+    : 'pending';
 
   return (
     <div
       className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-        <span className="material-symbols-outlined text-sm text-on-surface-variant/30" aria-hidden="true">description</span>
+        <StatusBadge state={derivedState} />
         <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
           {fileName}
         </span>
       </div>
-      <div className="flex items-center gap-3 pl-0 sm:contents text-[10px] font-mono text-on-surface-variant">
-        <span className="sm:col-span-2 text-on-surface-variant/50">
-          {file.tasksRemaining > 0 ? `${file.tasksRemaining} remaining` : 'All done'}
-        </span>
-        <span className="sm:col-span-2 text-xs">
-          {file.tasksDone}/{file.tasksTotal}
-        </span>
+      <div className="sm:col-span-4 text-xs font-mono text-on-surface-variant">
+        {file.tasksDone}/{file.tasksTotal}
       </div>
       <div className="sm:col-span-3 sm:pr-8">
         <div className="flex items-center gap-3">
@@ -124,6 +113,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
   onSelectLoop?: (loopId: string, projectName?: string) => void;
 }) {
   const cfg = statusConfig[project.status];
+  const fileCount = project.loops.length + project.discoveredFiles.length;
 
   return (
     <div>
@@ -163,7 +153,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
         {/* Mobile: compact meta row */}
         <div className="flex items-center gap-4 pl-7 sm:hidden">
           <span className="text-xs text-on-surface-variant font-mono">
-            {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
+            {fileCount} file{fileCount !== 1 ? 's' : ''}
             {project.running > 0 && (
               <span className="text-primary ml-1">({project.running} running)</span>
             )}
@@ -188,7 +178,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
         </div>
 
         <div className="hidden sm:block sm:col-span-2 text-xs text-on-surface-variant font-mono">
-          {project.loops.length} loop{project.loops.length !== 1 ? 's' : ''}
+          {fileCount} file{fileCount !== 1 ? 's' : ''}
           {project.running > 0 && (
             <span className="text-primary ml-1">({project.running} running)</span>
           )}
@@ -365,7 +355,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           <div className="hidden sm:grid grid-cols-12 px-6 py-3 border-b border-outline-variant/10 shrink-0">
             <div className="col-span-5 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Project / Path</div>
             <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Status</div>
-            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Loops</div>
+            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Files</div>
             <div className="col-span-3 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Progress</div>
           </div>
 

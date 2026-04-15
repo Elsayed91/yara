@@ -7,9 +7,9 @@ const stateStyles: Record<string, { bg: string; text: string; dot?: string; glow
   },
   paused: { bg: 'bg-secondary-container', text: 'text-on-secondary-container', dot: 'bg-secondary' },
   stopped: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
-  completed: { bg: 'bg-success/15', text: 'text-success' },
-  pending: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
-  done: { bg: 'bg-success/15', text: 'text-success' },
+  completed: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
+  pending: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant/50' },
+  done: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
   failed: {
     bg: 'bg-error/15',
     text: 'text-error',
