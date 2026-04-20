@@ -54,6 +54,9 @@ func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
 			FileState:   string(l.FileState),
 			CostUSD:     l.CostUSD,
 		}
+		if !l.RegisteredAt.IsZero() {
+			ls.RegisteredAt = l.RegisteredAt.Format(time.RFC3339)
+		}
 		if !l.DisconnectedAt.IsZero() {
 			ls.DisconnectedAt = l.DisconnectedAt.Format(time.RFC3339)
 		}
@@ -139,18 +142,19 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 	// the original ID so the dashboard shows a single unified loop.
 	loopID := regPayload.ContinueLoopID
 	if loopID == "" {
-		loopID = deriveLoopID(regPayload.TaskFile, s.registry)
+		loopID = deriveLoopID(regPayload.TaskFile, regPayload.ProjectDir, s.registry)
 	}
 
-	// For continued loops, update the existing session back to running.
+	// For continued or pending loops, update the existing session.
 	// For new loops, register a fresh session.
-	if existing, ok := s.registry.Get(loopID); ok && regPayload.ContinueLoopID != "" {
+	if existing, ok := s.registry.Get(loopID); ok && (regPayload.ContinueLoopID != "" || existing.State == daemon.LoopStatePending) {
 		existing.State = daemon.LoopStateRunning
 		existing.Engine = regPayload.Engine
 		existing.Mode = regPayload.Mode
 		existing.MaxParallel = regPayload.MaxParallel
 		existing.TasksTotal = regPayload.TaskCount
 		existing.TaskFile = regPayload.TaskFile
+		existing.RegisteredAt = time.Now()
 		s.registry.Register(existing)
 	} else {
 		s.registry.Register(&daemon.LoopSession{
@@ -287,8 +291,9 @@ func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request)
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // deriveLoopID builds a human-readable loop ID from the task file name
-// (e.g. "features/auth.yaml" → "auth"). Appends a numeric suffix on collision.
-func deriveLoopID(taskFile string, registry *daemon.Registry) string {
+// (e.g. "features/auth.yaml" → "auth"). Reuses an existing ID if it belongs
+// to the same project (pending or stopped). Appends a suffix on cross-project collision.
+func deriveLoopID(taskFile, projectDir string, registry *daemon.Registry) string {
 	base := ""
 	if taskFile != "" {
 		base = filepath.Base(taskFile)
@@ -303,14 +308,23 @@ func deriveLoopID(taskFile string, registry *daemon.Registry) string {
 	}
 
 	// No collision → use as-is.
-	if _, exists := registry.Get(base); !exists {
+	existing, exists := registry.Get(base)
+	if !exists {
+		return base
+	}
+	// Reuse if existing session belongs to the same project (pending or restarting).
+	if existing.ProjectDir == projectDir {
 		return base
 	}
 
-	// Append incrementing suffix until unique.
+	// Cross-project collision — find a unique suffix, preferring same-project reuse.
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s-%d", base, i)
-		if _, exists := registry.Get(candidate); !exists {
+		ex, exists := registry.Get(candidate)
+		if !exists {
+			return candidate
+		}
+		if ex.ProjectDir == projectDir {
 			return candidate
 		}
 	}

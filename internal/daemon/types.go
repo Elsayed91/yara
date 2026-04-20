@@ -6,12 +6,13 @@ import "time"
 type LoopState string
 
 const (
-	LoopStateRunning   LoopState = "running"
-	LoopStatePaused    LoopState = "paused"
-	LoopStateStopped   LoopState = "stopped"
-	LoopStateCompleted LoopState = "completed"
+	LoopStateRunning      LoopState = "running"
+	LoopStatePaused       LoopState = "paused"
+	LoopStateStopped      LoopState = "stopped"
+	LoopStateCompleted    LoopState = "completed"
 	LoopStateFailed       LoopState = "failed"
 	LoopStateWaitingHuman LoopState = "waiting_human"
+	LoopStatePending      LoopState = "pending" // discovered from file, never started
 )
 
 // LoopCommand is a control command sent to a running loop.

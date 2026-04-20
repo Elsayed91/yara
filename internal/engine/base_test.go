@@ -489,6 +489,42 @@ func TestIsRetryableError(t *testing.T) {
 	}
 }
 
+func TestIsQuotaError(t *testing.T) {
+	quota := []string{
+		"Rate limit exceeded",
+		"rate_limit_error: too many requests",
+		"You've hit your limit",
+		"5-hour usage limit reached",
+		"Quota exceeded",
+		"Too many requests",
+		"HTTP 429 error",
+	}
+	for _, msg := range quota {
+		if !IsQuotaError(msg) {
+			t.Errorf("IsQuotaError(%q) = false, want true", msg)
+		}
+	}
+
+	// Transient errors are retryable but NOT quota errors — they must keep
+	// bounded retry semantics even when quota-wait is enabled.
+	nonQuota := []string{
+		"Request timeout",
+		"Network error occurred",
+		"Connection refused",
+		"ECONNRESET",
+		"ETIMEDOUT",
+		"ENOTFOUND",
+		"Server overloaded",
+		"Invalid API key",
+		"Command not found",
+	}
+	for _, msg := range nonQuota {
+		if IsQuotaError(msg) {
+			t.Errorf("IsQuotaError(%q) = true, want false", msg)
+		}
+	}
+}
+
 func TestIsFatalError(t *testing.T) {
 	fatal := []string{
 		"Not authenticated",
@@ -766,6 +802,23 @@ func TestFormatCommandErrorMultipleStreamLines(t *testing.T) {
 	want := "Command failed with exit code 1: Rate limited"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Regression: when stream-json init line is present but the provider prints
+// the quota message as plain text (no type=error/type=result envelope), the
+// plain-text output must survive so IsQuotaError can match "hit your limit".
+func TestFormatCommandErrorStreamJsonWithPlainTextQuota(t *testing.T) {
+	input := fmt.Sprintf("%s\n%s",
+		`{"type":"system","subtype":"init","session_id":"abc"}`,
+		`You've hit your limit · resets 2am (Africa/Cairo)`,
+	)
+	got := FormatCommandError(1, input)
+	if !strings.Contains(got, "hit your limit") {
+		t.Errorf("expected error to preserve quota text, got %q", got)
+	}
+	if !IsQuotaError(got) {
+		t.Errorf("IsQuotaError(%q) = false, want true", got)
 	}
 }
 

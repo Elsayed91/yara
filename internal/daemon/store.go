@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -40,6 +41,8 @@ func NewStore(dbPath string) (*Store, error) {
 	}
 	// Add task_file column if missing (safe migration for existing DBs).
 	s.db.Exec(`ALTER TABLE loops ADD COLUMN task_file TEXT NOT NULL DEFAULT ''`)
+	// Backfill the dedupe index for existing DBs that predate it.
+	s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id)`)
 
 	return s, nil
 }
@@ -75,6 +78,10 @@ func (s *Store) migrate() error {
 
 		CREATE INDEX IF NOT EXISTS idx_events_loop_id ON events(loop_id);
 		CREATE INDEX IF NOT EXISTS idx_events_loop_timestamp ON events(loop_id, timestamp);
+		-- Dedupe guard: INSERT OR IGNORE in SaveEvent relies on this. Needed
+		-- because events are persisted from two paths (bus.Persister and the
+		-- registry subscriber) for resilience.
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id);
 
 		CREATE TABLE IF NOT EXISTS projects (
 			name       TEXT PRIMARY KEY,
@@ -92,11 +99,18 @@ func (s *Store) SaveLoop(session *LoopSession) error {
 		disconnected = session.DisconnectedAt.Format(time.RFC3339)
 	}
 
+	// tasks_total is updated on conflict too — earlier versions omitted it to
+	// avoid file-sync races overwriting an authoritative total, but the
+	// in-memory invariant (TasksTotal ≥ TasksDone, enforced in
+	// SyncFileTaskCounts) now makes that unnecessary. Additionally clamp at
+	// the SQL level with MAX(…) so any legacy caller that persists an
+	// inconsistent pair cannot produce a "done > total" row on disk.
 	_, err := s.db.Exec(`
 		INSERT INTO loops (id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			state = excluded.state,
+			tasks_total = MAX(excluded.tasks_total, excluded.tasks_done),
 			tasks_done = excluded.tasks_done,
 			tasks_failed = excluded.tasks_failed,
 			input_tokens = excluded.input_tokens,
@@ -113,7 +127,10 @@ func (s *Store) SaveLoop(session *LoopSession) error {
 	return err
 }
 
-// SaveEvent persists a single event.
+// SaveEvent persists a single event. Idempotent: duplicate (id, loop_id) pairs
+// are silently dropped via INSERT OR IGNORE and the unique index on those
+// columns. This lets multiple persistence paths (bus persister, registry
+// subscriber, replay on reconnect) coexist without creating duplicates.
 func (s *Store) SaveEvent(evt events.Event) error {
 	payload, err := json.Marshal(evt.Payload)
 	if err != nil {
@@ -121,7 +138,7 @@ func (s *Store) SaveEvent(evt events.Event) error {
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO events (id, loop_id, type, timestamp, payload) VALUES (?, ?, ?, ?, ?)
+		INSERT OR IGNORE INTO events (id, loop_id, type, timestamp, payload) VALUES (?, ?, ?, ?, ?)
 	`, evt.ID, evt.LoopID, string(evt.Type), evt.Timestamp.Format(time.RFC3339Nano), string(payload))
 	return err
 }
@@ -209,8 +226,16 @@ func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	return evts, nil
 }
 
-// DeleteLoop removes a loop and all its events.
+// DeleteLoop removes a loop and all its events. DESTRUCTIVE — this is the
+// only path (along with UntrackProject) that erases persisted event history,
+// and should only be invoked from explicit user actions (REST DELETE or
+// project untrack). Never call this from event handlers, counter-based
+// heuristics, or scanner logic: once events are gone there is no recovery.
 func (s *Store) DeleteLoop(loopID string) error {
+	var eventCount int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE loop_id = ?`, loopID).Scan(&eventCount)
+	slog.Warn("store: deleting loop and all its events (destructive)", "loopId", loopID, "eventCount", eventCount)
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

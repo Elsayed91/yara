@@ -325,9 +325,32 @@ describe('getProjectStatus', () => {
     expect(getProjectStatus(proj([]))).toBe('idle');
   });
 
-  it('returns idle when loops exist but none running, not all terminal', () => {
-    // 'waiting_human' is not terminal and running is 0
-    expect(getProjectStatus(proj([{ state: 'waiting_human' }]))).toBe('idle');
+  it('treats waiting_human as an active state, not idle', () => {
+    // waiting_human = loop is mid-flight awaiting a human response. That's
+    // in-progress work, not idle. Prior rollup incorrectly depended on a
+    // pre-computed `running` counter and missed this case.
+    expect(getProjectStatus(proj([{ state: 'waiting_human' }]))).toBe('active');
+  });
+
+  it('never returns completed when any loop is still running', () => {
+    // Regression for the "COMPLETE" badge shown on a project with a live loop.
+    expect(
+      getProjectStatus(proj([
+        { state: 'completed', tasksTotal: 10, tasksDone: 10 },
+        { state: 'running', tasksTotal: 5, tasksDone: 2 },
+      ])),
+    ).toBe('active');
+  });
+
+  it('requires every loop to truly finish before marking completed', () => {
+    // Mixed terminal states (one completed, one stopped) must not roll up
+    // to "completed" — there's unfinished work in the stopped loop.
+    expect(
+      getProjectStatus(proj([
+        { state: 'completed', tasksTotal: 10, tasksDone: 10 },
+        { state: 'stopped', tasksTotal: 5, tasksDone: 3 },
+      ])),
+    ).toBe('stopped');
   });
 });
 

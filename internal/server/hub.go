@@ -107,18 +107,19 @@ type wsServerMessage struct {
 }
 
 type loopSummary struct {
-	ID             string `json:"id"`
-	ProjectDir     string `json:"projectDir,omitempty"`
-	ProjectName    string `json:"projectName"`
-	Engine         string `json:"engine"`
-	Mode           string `json:"mode"`
-	State          string `json:"state"`
-	TasksDone      int    `json:"tasksDone"`
-	TasksTotal     int    `json:"tasksTotal"`
-	TaskFile       string `json:"taskFile,omitempty"`
-	FileState      string `json:"fileState,omitempty"`
+	ID             string  `json:"id"`
+	ProjectDir     string  `json:"projectDir,omitempty"`
+	ProjectName    string  `json:"projectName"`
+	Engine         string  `json:"engine"`
+	Mode           string  `json:"mode"`
+	State          string  `json:"state"`
+	TasksDone      int     `json:"tasksDone"`
+	TasksTotal     int     `json:"tasksTotal"`
+	TaskFile       string  `json:"taskFile,omitempty"`
+	FileState      string  `json:"fileState,omitempty"`
 	CostUSD        float64 `json:"costUSD,omitempty"`
-	DisconnectedAt string `json:"disconnectedAt,omitempty"`
+	RegisteredAt   string  `json:"registeredAt,omitempty"`
+	DisconnectedAt string  `json:"disconnectedAt,omitempty"`
 }
 
 // wsClientMessage is the wire format for dashboard-client-to-server messages.

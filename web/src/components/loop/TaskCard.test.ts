@@ -155,6 +155,58 @@ describe('groupEventsByTask', () => {
       expect((cStream[0].payload as Record<string, unknown>).agentId).toBe('3');
     });
   });
+
+  describe('stale-task detection', () => {
+    it('marks a running task as interrupted when the loop is terminal', () => {
+      const events: YaraEvent[] = [
+        makeEvent('task.started', { taskId: 'task-1', taskTitle: 'T1', iteration: 1 }),
+        makeEvent('stream.text', { text: 'working...' }),
+        // No task.completed — loop ended with the task still "running".
+      ];
+
+      const { tasks } = groupEventsByTask(events, { loopState: 'completed' });
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0].status).toBe('interrupted');
+      expect(tasks[0].interrupted).toBe(true);
+    });
+
+    it('marks a running task as interrupted after silence exceeds the threshold', () => {
+      const oldTs = '2024-01-01T00:00:00Z';
+      const events: YaraEvent[] = [
+        makeEvent('task.started', { taskId: 'task-1', taskTitle: 'T1', iteration: 1 }, oldTs),
+        makeEvent('stream.text', { text: 'last sign of life' }, oldTs),
+      ];
+
+      const now = Date.parse('2024-01-01T01:00:00Z'); // 1 hour later
+      const { tasks } = groupEventsByTask(events, {
+        loopState: 'running',
+        staleThresholdSeconds: 30 * 60,
+        now,
+      });
+      expect(tasks[0].status).toBe('interrupted');
+    });
+
+    it('leaves a recently-active running task alone', () => {
+      const recentTs = new Date().toISOString();
+      const events: YaraEvent[] = [
+        makeEvent('task.started', { taskId: 'task-1', taskTitle: 'T1', iteration: 1 }, recentTs),
+        makeEvent('stream.text', { text: 'just now' }, recentTs),
+      ];
+
+      const { tasks } = groupEventsByTask(events, { loopState: 'running' });
+      expect(tasks[0].status).toBe('running');
+      expect(tasks[0].interrupted).toBeUndefined();
+    });
+
+    it('does not touch completed or failed tasks', () => {
+      const events: YaraEvent[] = [
+        makeEvent('task.started', { taskId: 'task-1', taskTitle: 'T1', iteration: 1 }),
+        makeEvent('task.completed', { taskId: 'task-1', inputTokens: 1, outputTokens: 1 }),
+      ];
+      const { tasks } = groupEventsByTask(events, { loopState: 'completed' });
+      expect(tasks[0].status).toBe('completed');
+    });
+  });
 });
 
 describe('monitorEvents filtering — BUG REPRODUCTION', () => {

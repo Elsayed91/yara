@@ -33,6 +33,13 @@ type ExecutionOptions struct {
 	MaxIterations  int
 	MaxRetries     int
 	RetryDelay     float64
+	// QuotaWait makes WithRetry wait indefinitely on provider quota/rate-limit
+	// errors instead of consuming retry attempts. Transient errors keep
+	// bounded retry behavior.
+	QuotaWait bool
+	// QuotaCheckInterval is the seconds between quota-wait retries
+	// (default 1800 = 30 minutes when zero).
+	QuotaCheckInterval float64
 	BranchPerTask  bool
 	BaseBranch     string
 	CreatePR       bool
@@ -603,8 +610,11 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 
 		return res, nil
 	}, RetryOptions{
-		MaxRetries: opts.MaxRetries,
-		RetryDelay: opts.RetryDelay,
+		MaxRetries:         opts.MaxRetries,
+		RetryDelay:         opts.RetryDelay,
+		QuotaWait:          opts.QuotaWait,
+		QuotaCheckInterval: opts.QuotaCheckInterval,
+		IsQuotaError:       engine.IsQuotaError,
 		OnRetry: func(attempt int, errMsg string, nextDelayMs int) {
 			spinner.UpdateStep(fmt.Sprintf("Retry %d", attempt))
 		},
@@ -727,14 +737,14 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 		ui.NotifyTaskFailed(task.Title, errMsg)
 		return actionAbortImmediate
 	} else {
+		// Non-retryable, non-fatal error. Don't mark the task complete — that
+		// would be a lie and the file would misrepresent what ran. Abort the
+		// loop so the user can investigate; continuation will retry the task.
 		spinner.Error(errMsg)
 		result.TasksFailed++
 		ui.NotifyTaskFailed(task.Title, errMsg)
-		// Mark task complete so we don't retry it infinitely
-		if err := opts.TaskSource.MarkComplete(task.ID); err != nil {
-			ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", err))
-		}
-		_ = ClearDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
+		ui.LogError(fmt.Sprintf("Task %q failed with unclassified error, aborting loop: %s", task.Title, errMsg))
+		return actionAbortLoop
 	}
 	return actionContinue
 }

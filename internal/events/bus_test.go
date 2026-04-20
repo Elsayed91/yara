@@ -125,6 +125,87 @@ func TestBus_MultipleSubscribers(t *testing.T) {
 	}
 }
 
+// TestBus_PersisterRunsSynchronously verifies that the persister callback
+// fires for every published event, BEFORE fan-out, and independent of
+// subscriber health. This is the durability contract.
+func TestBus_PersisterRunsSynchronously(t *testing.T) {
+	bus := NewBus()
+
+	var mu sync.Mutex
+	persisted := []string{}
+	bus.SetPersister(func(e Event) {
+		mu.Lock()
+		persisted = append(persisted, e.ID)
+		mu.Unlock()
+	})
+
+	// No subscribers at all — persister must still fire.
+	bus.Publish(Event{ID: "a", Type: EventTaskCompleted})
+	bus.Publish(Event{ID: "b", Type: EventStreamText})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(persisted) != 2 || persisted[0] != "a" || persisted[1] != "b" {
+		t.Fatalf("expected [a b], got %v", persisted)
+	}
+}
+
+// TestBus_PersisterFiresEvenWhenSubscriberBufferFull: the point of sync
+// persistence is exactly this — a slow consumer cannot cause data loss.
+func TestBus_PersisterFiresEvenWhenSubscriberBufferFull(t *testing.T) {
+	bus := NewBus()
+	// Subscriber never drains.
+	_ = bus.Subscribe("slow", nil)
+
+	persisted := 0
+	bus.SetPersister(func(e Event) { persisted++ })
+
+	// Fill buffer with stream events so fan-out drops; persister still runs.
+	for i := 0; i < defaultBufferSize+50; i++ {
+		bus.Publish(Event{ID: "x", Type: EventStreamText})
+	}
+
+	if persisted != defaultBufferSize+50 {
+		t.Errorf("expected all events persisted, got %d of %d", persisted, defaultBufferSize+50)
+	}
+}
+
+// TestBus_LifecycleEventsBlockOnFullSubscriber: under the old "drop on full"
+// policy, a slow subscriber could silently lose task.completed and thereby
+// leave the dashboard thinking a task was still running. The new policy
+// blocks lifecycle sends until the subscriber catches up.
+func TestBus_LifecycleEventsBlockOnFullSubscriber(t *testing.T) {
+	bus := NewBus()
+	sub := bus.Subscribe("slow", nil)
+
+	// Background goroutine drains slowly.
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for i := 0; i < defaultBufferSize+1; i++ {
+			<-sub.Ch
+		}
+	}()
+
+	// Fill the buffer with lifecycle events, plus one extra. Under the old
+	// code the extra was silently dropped; here Publish blocks briefly
+	// until the drainer reads, and every event is delivered.
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < defaultBufferSize+1; i++ {
+			bus.Publish(Event{ID: "lc", Type: EventTaskCompleted})
+		}
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("lifecycle Publish stalled — drainer should have unblocked it")
+	}
+	<-drained
+}
+
 func TestEventType_IsSummaryEvent(t *testing.T) {
 	if !EventTaskStarted.IsSummaryEvent() {
 		t.Error("EventTaskStarted should be a summary event")

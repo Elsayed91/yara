@@ -104,6 +104,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/loops/{id}/terminate", s.handleTerminateLoop)
 	s.mux.HandleFunc("POST /api/v1/loops/start", s.handleStartLoop)
 	s.mux.HandleFunc("GET /api/v1/discovered", s.handleGetDiscovered)
+	s.mux.HandleFunc("GET /api/v1/file-tasks", s.handleGetFileTasks)
 	s.mux.HandleFunc("GET /api/v1/conflicts", s.handleGetConflicts)
 	s.mux.HandleFunc("GET /api/v1/conflicts/{id}", s.handleGetConflict)
 	s.mux.HandleFunc("POST /api/v1/conflicts/{id}/resolve", s.handleResolveConflict)
@@ -132,6 +133,18 @@ func (s *Server) SetWebAssets(assets fs.FS) {
 
 // Start runs the HTTP server and event wiring. Blocks until shutdown.
 func (s *Server) Start() error {
+	// Durability first: every published event is persisted synchronously in
+	// Bus.Publish before fan-out. This guarantees that even if a subscriber
+	// (e.g. the registry materializer below) stalls or drops a message, the
+	// event is on disk and recoverable via the REST event API.
+	if store := s.registry.Store(); store != nil {
+		s.bus.SetPersister(func(evt events.Event) {
+			if err := store.SaveEvent(evt); err != nil {
+				slog.Error("bus persister: SaveEvent failed", "error", err, "eventId", evt.ID, "type", string(evt.Type))
+			}
+		})
+	}
+
 	// Wire event bus to registry materializer.
 	registrySub := s.bus.Subscribe("registry", nil)
 	go func() {

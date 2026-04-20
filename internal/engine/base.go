@@ -538,7 +538,24 @@ func FormatCommandError(exitCode int, output string) string {
 				}
 			}
 		}
-		return fmt.Sprintf("Command failed with exit code %d", exitCode)
+		// No structured error/result found — fall through to plain-text handling
+		// so provider messages printed outside the stream-json envelope
+		// (e.g. "You've hit your limit") survive into the error, which the
+		// quota/retryable classifiers depend on.
+		var plain []string
+		for _, l := range lines {
+			if strings.HasPrefix(strings.TrimSpace(l), "{") {
+				continue
+			}
+			plain = append(plain, l)
+		}
+		if len(plain) == 0 {
+			return fmt.Sprintf("Command failed with exit code %d", exitCode)
+		}
+		if len(plain) > 5 {
+			plain = plain[len(plain)-5:]
+		}
+		return fmt.Sprintf("Command failed with exit code %d. Output:\n%s", exitCode, strings.Join(plain, "\n"))
 	}
 
 	// Plain text — show last 5 lines
@@ -606,10 +623,25 @@ func DetectStepFromOutput(line string) string {
 
 // --- Error classification ---
 
+// quotaPatterns match provider-side quota/rate-limit conditions that clear on
+// their own once the provider's reset window elapses. Kept as a strict subset
+// of retryablePatterns so transient errors (network, timeout, overloaded) keep
+// their bounded retry behavior.
+var quotaPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)rate limit`),
+	regexp.MustCompile(`(?i)rate_limit`),
+	regexp.MustCompile(`(?i)hit your limit`),
+	regexp.MustCompile(`(?i)usage limit`),
+	regexp.MustCompile(`(?i)quota`),
+	regexp.MustCompile(`(?i)too many requests`),
+	regexp.MustCompile(`429`),
+}
+
 var retryablePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)rate limit`),
 	regexp.MustCompile(`(?i)rate_limit`),
 	regexp.MustCompile(`(?i)hit your limit`),
+	regexp.MustCompile(`(?i)usage limit`),
 	regexp.MustCompile(`(?i)quota`),
 	regexp.MustCompile(`(?i)too many requests`),
 	regexp.MustCompile(`429`),
@@ -642,6 +674,19 @@ var fatalPatterns = []*regexp.Regexp{
 // (rate limit, network error, timeout, etc.).
 func IsRetryableError(errMsg string) bool {
 	for _, p := range retryablePatterns {
+		if p.MatchString(errMsg) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsQuotaError checks if an error message indicates a provider quota or
+// rate-limit condition that will clear once the reset window elapses.
+// Strict subset of IsRetryableError — excludes transient network/timeout
+// errors so callers can apply unbounded waits only to quota exhaustion.
+func IsQuotaError(errMsg string) bool {
+	for _, p := range quotaPatterns {
 		if p.MatchString(errMsg) {
 			return true
 		}

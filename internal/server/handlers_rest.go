@@ -176,6 +176,34 @@ func (s *Server) handleGetFileTasksForLoop(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, allTasks)
 }
 
+// handleGetFileTasks reads a task file directly by projectDir + taskFile path,
+// without requiring a registered loop. Used by the dashboard for unstarted files.
+func (s *Server) handleGetFileTasks(w http.ResponseWriter, r *http.Request) {
+	projectDir := r.URL.Query().Get("projectDir")
+	taskFile := r.URL.Query().Get("taskFile")
+	if projectDir == "" || taskFile == "" {
+		writeError(w, http.StatusBadRequest, "projectDir and taskFile are required")
+		return
+	}
+
+	absPath := taskFile
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join(projectDir, absPath)
+	}
+	if _, err := os.Stat(absPath); os.IsNotExist(err) {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(absPath))
+	allTasks, err := parseAllTasksFromFile(absPath, ext)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+	writeJSON(w, http.StatusOK, allTasks)
+}
+
 func (s *Server) handleGetLoopEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -232,8 +260,12 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only stopped/completed/paused loops can be continued.
-	if loop.State != daemon.LoopStateStopped && loop.State != daemon.LoopStateCompleted && loop.State != daemon.LoopStatePaused {
+	// Only terminal or paused loops can be continued. Failed loops count as
+	// terminal — continuing restarts them on the remaining incomplete tasks.
+	switch loop.State {
+	case daemon.LoopStateStopped, daemon.LoopStateCompleted, daemon.LoopStateFailed, daemon.LoopStatePaused:
+		// ok
+	default:
 		writeError(w, http.StatusBadRequest, "loop is still "+string(loop.State))
 		return
 	}

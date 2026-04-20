@@ -69,6 +69,8 @@ Arguments:
 	cmd.Flags().String("max-iterations", "0", "Maximum iterations (0 = unlimited)")
 	cmd.Flags().String("max-retries", "3", "Maximum retries per task")
 	cmd.Flags().String("retry-delay", "5", "Delay between retries in seconds")
+	cmd.Flags().Bool("quota-wait", false, "Wait indefinitely on provider quota/rate-limit errors (bypasses --max-retries for quota errors only)")
+	cmd.Flags().String("quota-check-interval", "1800", "Seconds between quota-wait retries (default: 1800 = 30 minutes)")
 	cmd.Flags().Bool("parallel", false, "Run tasks in parallel using worktrees")
 	cmd.Flags().Bool("all", false, "Remove all worktrees (for clean-worktrees command)")
 	cmd.Flags().String("max-parallel", "3", "Maximum parallel agents")
@@ -243,6 +245,13 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		retryDelay = 5
 	}
 
+	quotaWait, _ := flags.GetBool("quota-wait")
+	quotaCheckIntervalStr, _ := flags.GetString("quota-check-interval")
+	quotaCheckInterval, _ := strconv.ParseFloat(quotaCheckIntervalStr, 64)
+	if quotaCheckInterval <= 0 {
+		quotaCheckInterval = 1800 // 30 minutes
+	}
+
 	maxParallelStr, _ := flags.GetString("max-parallel")
 	maxParallel, _ := strconv.Atoi(maxParallelStr)
 	if maxParallel < 0 {
@@ -308,6 +317,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 	for _, name := range []string{
 		"claude", "ccs", "opencode", "cursor", "codex", "qwen", "droid", "copilot", "gemini", "sonnet",
 		"max-parallel", "max-retries", "retry-delay",
+		"quota-wait", "quota-check-interval",
 	} {
 		if flags.Changed(name) {
 			changedFlags[name] = true
@@ -321,6 +331,8 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		MaxIterations:  maxIterations,
 		MaxRetries:     maxRetries,
 		RetryDelay:     retryDelay,
+		QuotaWait:          quotaWait,
+		QuotaCheckInterval: quotaCheckInterval,
 		Verbose:        getFlagBool(flags, "verbose"),
 		Worktree:       getFlagBool(flags, "worktree"),
 		BranchPerTask:  getFlagBool(flags, "branch-per-task"),

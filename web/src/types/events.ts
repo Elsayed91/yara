@@ -226,6 +226,7 @@ export interface LoopSummary {
   costUSD: number;
   taskFile?: string;
   fileState?: 'exists' | 'deleted' | '';
+  registeredAt?: string;
   disconnectedAt?: string;
 }
 

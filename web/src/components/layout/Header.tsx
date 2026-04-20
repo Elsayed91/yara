@@ -64,7 +64,7 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
               {breadcrumb.projectName || 'Projects'}
             </button>
             <span className="text-on-surface-variant/15" aria-hidden="true">/</span>
-            <span className="text-on-surface/70 text-xs font-mono truncate max-w-[100px]">{breadcrumb.loopId.slice(0, 12)}</span>
+            <span className="text-on-surface/70 text-xs font-mono truncate">{breadcrumb.loopId}</span>
           </nav>
         )}
       </div>

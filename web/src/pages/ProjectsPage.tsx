@@ -4,7 +4,6 @@ import type { Project, DiscoveredFile } from '../stores/loopStore';
 import type { LoopSummary } from '../types/events';
 import { useDiscoveredStore } from '../stores/discoveredStore';
 import { useHotkeys } from '../hooks/useHotkeys';
-import { api } from '../api/rest';
 
 const statusConfig = {
   active: { label: 'Active', dotClass: 'bg-primary', badgeClass: 'bg-primary/10 border-primary/20 text-primary', barClass: 'bg-primary' },
@@ -35,9 +34,10 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
   projectName: string;
   onSelectLoop?: (loopId: string, projectName?: string) => void;
 }) {
-  const progress = loop.tasksTotal > 0
-    ? Math.round((loop.tasksDone / loop.tasksTotal) * 100)
-    : 0;
+  // Clamp: legacy rows may have tasksDone > tasksTotal (repaired on server
+  // load, but client-side defense keeps the progress bar bounded).
+  const denom = Math.max(loop.tasksTotal, loop.tasksDone);
+  const progress = denom > 0 ? Math.min(100, Math.round((loop.tasksDone / denom) * 100)) : 0;
   const stateIcon = loopStateIcons[loop.state] ?? loopStateIcons.pending;
 
   return (
@@ -66,23 +66,27 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
   );
 });
 
-const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectDir }: {
+const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectName, onSelectLoop }: {
   file: DiscoveredFile;
-  projectDir: string;
+  projectName: string;
+  onSelectLoop?: (loopId: string, projectName?: string) => void;
 }) {
-  const progress = file.tasksTotal > 0
-    ? Math.round((file.tasksDone / file.tasksTotal) * 100)
-    : 0;
+  const denom = Math.max(file.tasksTotal, file.tasksDone);
+  const progress = denom > 0 ? Math.min(100, Math.round((file.tasksDone / denom) * 100)) : 0;
   const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
-  const canStart = file.tasksRemaining > 0;
   const derivedState = file.tasksRemaining === 0 ? 'completed'
     : file.tasksDone > 0 ? 'stopped'
     : 'pending';
   const stateIcon = loopStateIcons[derivedState] ?? loopStateIcons.pending;
 
+  // Derive ID matching the Go server's slug logic.
+  const derivedId = (fileName.replace(/\.[^.]+$/, '') || 'loop')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
   return (
-    <div
-      className="w-full flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 border-b border-outline-variant/5 last:border-0"
+    <button
+      onClick={() => onSelectLoop?.(derivedId, projectName)}
+      className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
         <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={derivedState}>{stateIcon.icon}</span>
@@ -94,27 +98,14 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectDir }: 
         {file.tasksDone}/{file.tasksTotal}
       </div>
       <div className="sm:col-span-3 sm:pr-8">
-        <div className="flex items-center gap-3">
-          <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full bg-on-surface-variant/20 transition-transform duration-500 origin-left"
-              style={{ transform: `scaleX(${progress / 100})` }}
-            />
-          </div>
-          {canStart && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                api.startLoop(projectDir, file.taskFile);
-              }}
-              className="text-[10px] font-bold uppercase tracking-wider text-primary hover:text-primary/80 transition-colors whitespace-nowrap"
-            >
-              {file.lastLoopID ? 'Continue' : 'Start'}
-            </button>
-          )}
+        <div className="h-1 bg-surface-container-high rounded-full overflow-hidden">
+          <div
+            className="h-full rounded-full bg-on-surface-variant/20 transition-transform duration-500 origin-left"
+            style={{ transform: `scaleX(${progress / 100})` }}
+          />
         </div>
       </div>
-    </div>
+    </button>
   );
 });
 
@@ -225,7 +216,7 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
 
           {/* Discovered task files (not yet running) */}
           {project.discoveredFiles.map((file) => (
-            <DiscoveredFileRow key={file.taskFile} file={file} projectDir={project.dir} />
+            <DiscoveredFileRow key={file.taskFile} file={file} projectName={project.name} onSelectLoop={onSelectLoop} />
           ))}
         </div>
       )}

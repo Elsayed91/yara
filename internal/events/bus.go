@@ -3,9 +3,17 @@ package events
 import (
 	"log/slog"
 	"sync"
+	"time"
 )
 
-const defaultBufferSize = 256
+const (
+	// Larger buffer so bursts of stream events don't back up lifecycle events.
+	defaultBufferSize = 1024
+	// Max time Publish will wait for a slow subscriber to accept a lifecycle
+	// event. Beyond this we log an error and move on — but persistence has
+	// already happened synchronously, so nothing is lost durably.
+	lifecycleSendTimeout = 5 * time.Second
+)
 
 // Subscriber receives events from the bus.
 type Subscriber struct {
@@ -15,11 +23,20 @@ type Subscriber struct {
 }
 
 // Bus is a channel-based publish/subscribe event bus.
-// Publish is non-blocking: if a subscriber's channel is full, the event
-// is dropped for that subscriber (slow consumer protection).
+//
+// Publish is structured so event durability (persistence) is decoupled from
+// subscriber health:
+//   - An optional Persister (SetPersister) runs synchronously inside Publish
+//     before any fan-out. This is the canonical durability path — once
+//     Publish returns, the event is on disk regardless of subscriber state.
+//   - Lifecycle/summary events block on subscriber sends with a deadline, so
+//     a single slow consumer cannot silently drop state-transition signals.
+//   - Non-lifecycle (stream) events remain best-effort: dropped if the
+//     subscriber's buffer is full. They're still persisted via Persister.
 type Bus struct {
 	mu          sync.RWMutex
 	subscribers map[string]*Subscriber
+	persister   func(Event)
 }
 
 // NewBus creates a new event bus.
@@ -27,6 +44,16 @@ func NewBus() *Bus {
 	return &Bus{
 		subscribers: make(map[string]*Subscriber),
 	}
+}
+
+// SetPersister installs a synchronous persistence callback. Pass nil to
+// disable. The callback runs before fan-out on every Publish and must be
+// safe for concurrent invocation. It should be idempotent — the same event
+// may be replayed on reconnect or retry paths.
+func (b *Bus) SetPersister(fn func(Event)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.persister = fn
 }
 
 // Subscribe registers a subscriber with an optional filter.
@@ -61,24 +88,55 @@ func (b *Bus) Unsubscribe(id string) {
 	}
 }
 
-// Publish sends an event to all matching subscribers.
-// Non-blocking: if a subscriber's buffer is full, the event is dropped
-// for that subscriber.
+// Publish persists the event synchronously (if a persister is configured),
+// then fans out to subscribers. Lifecycle events block with a timeout to
+// prevent silent state loss; stream events drop under back-pressure.
 func (b *Bus) Publish(evt Event) {
+	// 1. Durable first. If persistence fails, that's an operational issue
+	//    but we must still deliver to live subscribers.
 	b.mu.RLock()
-	defer b.mu.RUnlock()
-
+	persister := b.persister
+	// Snapshot subscribers so we can release the read lock before performing
+	// potentially blocking sends (Subscribe/Unsubscribe must not be starved).
+	subs := make([]*Subscriber, 0, len(b.subscribers))
 	for _, sub := range b.subscribers {
+		subs = append(subs, sub)
+	}
+	b.mu.RUnlock()
+
+	if persister != nil {
+		persister(evt)
+	}
+
+	// 2. Fan out.
+	isLifecycle := evt.Type.IsSummaryEvent()
+	for _, sub := range subs {
 		if sub.Filter != nil && !sub.Filter(evt) {
 			continue
 		}
+
+		if isLifecycle {
+			// Try a fast-path send first. Only pay the timer cost if full.
+			select {
+			case sub.Ch <- evt:
+				continue
+			default:
+			}
+			timer := time.NewTimer(lifecycleSendTimeout)
+			select {
+			case sub.Ch <- evt:
+				timer.Stop()
+			case <-timer.C:
+				slog.Error("bus: lifecycle event timed out waiting for subscriber",
+					"subscriber", sub.ID, "type", string(evt.Type), "loopId", evt.LoopID)
+			}
+			continue
+		}
+
+		// Stream events: non-blocking, best-effort. Durability already ensured.
 		select {
 		case sub.Ch <- evt:
 		default:
-			// Slow consumer — drop event. Log lifecycle drops (they break state).
-			if evt.Type.IsSummaryEvent() {
-				slog.Warn("bus: DROPPED lifecycle event for slow consumer", "subscriber", sub.ID, "type", string(evt.Type), "loopId", evt.LoopID)
-			}
 		}
 	}
 }

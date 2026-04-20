@@ -8,7 +8,7 @@ import { formatTokens } from '../../utils/format';
 export interface TaskGroup {
   id: string;
   title: string;
-  status: 'running' | 'completed' | 'failed' | 'pending';
+  status: 'running' | 'completed' | 'failed' | 'pending' | 'interrupted';
   events: YaraEvent[];
   inputTokens: number;
   outputTokens: number;
@@ -20,14 +20,35 @@ export interface TaskGroup {
   failedError?: string;
   failedRetryable?: boolean;
   failedDeferrals?: number;
+  /** When true, the task was marked "interrupted" because its owning loop
+   *  reached a terminal state without an explicit task.completed/failed
+   *  event. Distinguishes a truly live task from a zombie render caused by
+   *  a lost completion event or an engine crash.
+   */
+  interrupted?: boolean;
 }
+
+/** Optional context for post-processing task groups. Pass the owning loop's
+ *  current state and (optionally) its disconnect timestamp so stale
+ *  "running" groups can be reclassified as interrupted. */
+export interface GroupingContext {
+  loopState?: string;
+  loopDisconnectedAt?: string;
+  /** Max seconds a task may appear "running" without any event before we
+   *  treat it as stale, regardless of loop state. Defaults to 30 minutes. */
+  staleThresholdSeconds?: number;
+  /** "Now" injection point for tests. Defaults to Date.now(). */
+  now?: number;
+}
+
+const TERMINAL_LOOP_STATES = new Set(['completed', 'stopped', 'failed']);
 
 /** Group a flat event list into per-task groups.
  *  Supports both sequential mode (one task at a time) and parallel mode
  *  (multiple agents running concurrently with interleaved events).
  *  Uses agentId→taskId mapping to route stream events to the correct group.
  */
-export function groupEventsByTask(events: YaraEvent[]): { tasks: TaskGroup[]; preamble: YaraEvent[] } {
+export function groupEventsByTask(events: YaraEvent[], ctx?: GroupingContext): { tasks: TaskGroup[]; preamble: YaraEvent[] } {
   const tasks: TaskGroup[] = [];
   const preamble: YaraEvent[] = [];
 
@@ -145,6 +166,38 @@ export function groupEventsByTask(events: YaraEvent[]): { tasks: TaskGroup[]; pr
       }
     } else {
       preamble.push(evt);
+    }
+  }
+
+  // Stale-running detection: a task that's still "running" at the end of the
+  // event stream may have lost its task.completed (bus drop pre-fix, engine
+  // crash, network truncation). Use loop context to downgrade it to
+  // "interrupted" so the UI doesn't render it as eternally live.
+  if (ctx) {
+    const loopTerminal = ctx.loopState ? TERMINAL_LOOP_STATES.has(ctx.loopState) : false;
+    const now = ctx.now ?? Date.now();
+    const stalenessMs = (ctx.staleThresholdSeconds ?? 30 * 60) * 1000;
+    for (const t of tasks) {
+      if (t.status !== 'running') continue;
+
+      // Case A: loop has reached a terminal state — no more events coming.
+      if (loopTerminal) {
+        t.status = 'interrupted';
+        t.interrupted = true;
+        continue;
+      }
+
+      // Case B: loop still "running" but this task has been silent far
+      // longer than normal. Engine likely hung or the completion event was
+      // lost on the wire. Don't render it as actively working.
+      const lastEvt = t.events[t.events.length - 1];
+      if (lastEvt) {
+        const lastTs = Date.parse(lastEvt.timestamp);
+        if (!Number.isNaN(lastTs) && now - lastTs > stalenessMs) {
+          t.status = 'interrupted';
+          t.interrupted = true;
+        }
+      }
     }
   }
 

@@ -78,6 +78,10 @@ export const api = {
       body: JSON.stringify({ projectDir, taskFile }),
     }),
   getDiscovered: () => request<DiscoveredLoop[]>('/discovered'),
+  getFileTasks: (projectDir: string, taskFile: string) =>
+    request<{ id: string; title: string; completed: boolean }[]>(
+      `/file-tasks?projectDir=${encodeURIComponent(projectDir)}&taskFile=${encodeURIComponent(taskFile)}`
+    ),
   getProjects: () =>
     request<{ name: string; repoPath: string; trackedAt: string }[]>('/projects'),
   getServerStatus: () =>

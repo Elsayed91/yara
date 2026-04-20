@@ -73,6 +73,7 @@ export const useLoopStore = create<LoopStore>((set) => ({
             costUSD: 0,
             taskFile: p.taskFile,
             fileState: 'exists',
+            registeredAt: event.timestamp,
           };
           break;
         }
@@ -210,29 +211,41 @@ export function deriveProjectName(loop: LoopSummary): string {
   return loop.projectName;
 }
 
+// Loop states that represent "not yet finished work" — any one of these
+// dominates rollup status, so a project with a running loop is never shown
+// as complete.
+const ACTIVE_LOOP_STATES = new Set(['running', 'waiting_human']);
+const NON_TERMINAL_LOOP_STATES = new Set(['running', 'waiting_human', 'paused']);
+
 export function getProjectStatus(project: Project): Project['status'] {
-  // running and waiting_human are both "active" states.
-  if (project.running > 0) return 'active';
+  if (project.loops.length === 0) return 'idle';
 
-  const allTerminal = project.loops.length > 0 && project.loops.every(
-    (l) => l.state === 'completed' || l.state === 'failed' || l.state === 'stopped',
+  // Any loop actively doing work → project is active.
+  if (project.loops.some((l) => ACTIVE_LOOP_STATES.has(l.state))) return 'active';
+
+  // A paused loop is still in-flight; don't call the project "complete".
+  if (project.loops.some((l) => l.state === 'paused')) return 'stopped';
+
+  const allTerminal = project.loops.every((l) => !NON_TERMINAL_LOOP_STATES.has(l.state));
+  if (!allTerminal) return 'idle';
+
+  // Only call the project "complete" when EVERY loop genuinely finished its
+  // work. A single stopped/failed loop means there's unfinished business.
+  const everyLoopDone = project.loops.every(
+    (l) => l.state === 'completed' && l.tasksTotal > 0 && l.tasksDone >= l.tasksTotal,
   );
-
-  if (allTerminal) {
-    const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
-    const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
-    if (total > 0 && done >= total) return 'completed';
-    return 'stopped';
-  }
-
-  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'paused')) return 'stopped';
+  if (everyLoopDone) return 'completed';
+  if (project.loops.some((l) => l.state === 'stopped' || l.state === 'failed')) return 'stopped';
   return 'idle';
 }
 
 export function getProjectProgress(project: Project): number {
-  const total = project.loops.reduce((sum, l) => sum + l.tasksTotal, 0);
+  // Clamp denominator by max(tasksTotal, tasksDone) per loop so a legacy row
+  // where done > total (pre-repair) can't produce a > 100% progress bar.
+  const total = project.loops.reduce((sum, l) => sum + Math.max(l.tasksTotal, l.tasksDone), 0);
   const done = project.loops.reduce((sum, l) => sum + l.tasksDone, 0);
-  return total > 0 ? Math.round((done / total) * 100) : 0;
+  if (total <= 0) return 0;
+  return Math.min(100, Math.round((done / total) * 100));
 }
 
 let _cachedLoops: Record<string, LoopSummary> = {};

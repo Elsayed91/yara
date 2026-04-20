@@ -112,6 +112,9 @@ type RuntimeOptions struct {
 	MaxIterations  int         `json:"maxIterations"`
 	MaxRetries     int         `json:"maxRetries"`
 	RetryDelay     int         `json:"retryDelay"`
+	// QuotaWait makes WithRetry loop indefinitely on quota/rate-limit errors.
+	QuotaWait          bool    `json:"quotaWait"`
+	QuotaCheckInterval float64 `json:"quotaCheckInterval"`
 	Verbose        bool        `json:"verbose"`
 	BranchPerTask  bool        `json:"branchPerTask"`
 	BaseBranch     string      `json:"baseBranch"`
@@ -142,6 +145,8 @@ func DefaultRuntimeOptions() RuntimeOptions {
 		MaxIterations:  0,
 		MaxRetries:     3,
 		RetryDelay:     5,
+		QuotaWait:          false,
+		QuotaCheckInterval: 1800, // 30 minutes
 		Verbose:        false,
 		BranchPerTask:  false,
 		BaseBranch:     "",

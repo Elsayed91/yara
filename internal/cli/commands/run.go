@@ -99,6 +99,16 @@ func applyFileConfig(opts *config.RuntimeOptions, cfg tasks.LoopConfig, changedF
 		opts.RetryDelay = int(*cfg.RetryDelay)
 	}
 
+	// Quota wait: file config only if CLI didn't explicitly set --quota-wait.
+	if cfg.QuotaWait != nil && !changedFlags["quota-wait"] {
+		opts.QuotaWait = *cfg.QuotaWait
+	}
+
+	// Quota check interval: file config only if CLI didn't explicitly set it.
+	if cfg.QuotaCheckInterval != nil && !changedFlags["quota-check-interval"] {
+		opts.QuotaCheckInterval = *cfg.QuotaCheckInterval
+	}
+
 	// Max iterations: file config only if CLI didn't set a limit.
 	if cfg.MaxIterations != nil && opts.MaxIterations == 0 {
 		opts.MaxIterations = *cfg.MaxIterations
@@ -363,6 +373,8 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		MaxIterations:  options.MaxIterations,
 		MaxRetries:     options.MaxRetries,
 		RetryDelay:     float64(options.RetryDelay),
+		QuotaWait:          options.QuotaWait,
+		QuotaCheckInterval: options.QuotaCheckInterval,
 		BranchPerTask:  options.BranchPerTask,
 		BaseBranch:     baseBranch,
 		CreatePR:       options.CreatePR,

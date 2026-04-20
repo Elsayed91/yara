@@ -75,17 +75,148 @@ func TestRegistry_Deregister(t *testing.T) {
 	}
 }
 
-func TestRegistry_DeregisterPhantomLoop(t *testing.T) {
+func TestRegistry_DeregisterZeroTaskLoopPreservesHistory(t *testing.T) {
+	// Regression: a loop that deregisters with 0/0 counters MUST NOT be
+	// auto-deleted. 0/0 can occur transiently (scanner parse error during
+	// a user's file save, bridge reconnect blip, brownfield run) and
+	// wiping event history on that signal destroys unrelated past runs
+	// that share the same derived loop_id.
 	reg := NewRegistry()
-	// Register a loop with 0 tasks (phantom loop scenario).
-	reg.Register(&LoopSession{ID: "loop-phantom", State: LoopStateRunning, TasksTotal: 0, TasksDone: 0})
+	reg.Register(&LoopSession{ID: "loop-zero", State: LoopStateRunning, TasksTotal: 0, TasksDone: 0})
 
-	reg.UpdateFromEvent(makeEvent(events.EventLoopDeregistered, "loop-phantom", nil))
+	reg.UpdateFromEvent(makeEvent(events.EventLoopDeregistered, "loop-zero", nil))
 
-	// Phantom loop should be fully removed, not marked completed.
-	_, ok := reg.Get("loop-phantom")
-	if ok {
-		t.Fatal("expected phantom loop (0 tasks) to be removed on deregister")
+	s, ok := reg.Get("loop-zero")
+	if !ok {
+		t.Fatal("expected 0/0 loop to be preserved after deregister, not deleted")
+	}
+	if s.State != LoopStateStopped {
+		t.Fatalf("expected state stopped, got %s", s.State)
+	}
+	if s.DisconnectedAt.IsZero() {
+		t.Fatal("expected DisconnectedAt to be set")
+	}
+}
+
+func TestRegistry_SyncFileTaskCounts_IgnoresZeroZero(t *testing.T) {
+	// A zero/zero read from the scanner is treated as "no information"
+	// (parse error, editor save race, missing file). It must never
+	// overwrite a running loop's known counts.
+	reg := NewRegistry()
+	reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning, TasksTotal: 10, TasksDone: 3})
+
+	changed := reg.SyncFileTaskCounts("loop-1", 0, 0)
+	if changed {
+		t.Fatal("expected zero/zero sync to be a no-op")
+	}
+
+	s, _ := reg.Get("loop-1")
+	if s.TasksTotal != 10 || s.TasksDone != 3 {
+		t.Fatalf("expected counts preserved, got total=%d done=%d", s.TasksTotal, s.TasksDone)
+	}
+}
+
+func TestRegistry_SyncFileTaskCounts_ClampsTotalToDone(t *testing.T) {
+	// User removes pending tasks from the file: fileTotal drops below what
+	// we've already completed. TasksTotal must be clamped so we never
+	// report "completed > total".
+	reg := NewRegistry()
+	reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning, TasksTotal: 10, TasksDone: 7})
+
+	reg.SyncFileTaskCounts("loop-1", 5, 7)
+
+	s, _ := reg.Get("loop-1")
+	if s.TasksDone != 7 {
+		t.Errorf("expected TasksDone=7 (unchanged), got %d", s.TasksDone)
+	}
+	if s.TasksTotal < s.TasksDone {
+		t.Errorf("invariant violated: TasksTotal=%d < TasksDone=%d", s.TasksTotal, s.TasksDone)
+	}
+	if s.TasksTotal != 7 {
+		t.Errorf("expected TasksTotal clamped to 7, got %d", s.TasksTotal)
+	}
+}
+
+func TestRegistry_SyncFileTaskCounts_ActiveLoopNeverRegressesDone(t *testing.T) {
+	// User unchecks completed tasks in the file while the loop is running
+	// (or the file is re-read mid-save). TasksDone is authoritative from
+	// events for active loops and must not regress.
+	reg := NewRegistry()
+	reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning, TasksTotal: 10, TasksDone: 5})
+
+	reg.SyncFileTaskCounts("loop-1", 10, 2)
+
+	s, _ := reg.Get("loop-1")
+	if s.TasksDone != 5 {
+		t.Errorf("expected TasksDone=5 (max of 5,2), got %d", s.TasksDone)
+	}
+	if s.TasksTotal != 10 {
+		t.Errorf("expected TasksTotal=10, got %d", s.TasksTotal)
+	}
+}
+
+func TestRegistry_SyncFileTaskCounts_PendingLoopSyncsExact(t *testing.T) {
+	// Pending loops have no events yet; they mirror the file exactly
+	// (no max-guard). Sync must propagate file changes, but still respect
+	// the TasksTotal ≥ TasksDone invariant.
+	reg := NewRegistry()
+	reg.Register(&LoopSession{ID: "loop-1", State: LoopStatePending, TasksTotal: 10, TasksDone: 3})
+
+	reg.SyncFileTaskCounts("loop-1", 8, 2)
+
+	s, _ := reg.Get("loop-1")
+	if s.TasksDone != 2 {
+		t.Errorf("expected TasksDone=2 for pending loop, got %d", s.TasksDone)
+	}
+	if s.TasksTotal != 8 {
+		t.Errorf("expected TasksTotal=8, got %d", s.TasksTotal)
+	}
+}
+
+func TestRegistry_SyncFileTaskCounts_TerminalLoopImmutable(t *testing.T) {
+	// Terminal loops (completed/stopped/failed) are historical facts.
+	// Scanner sync after a re-edit must not change their counters.
+	for _, state := range []LoopState{LoopStateCompleted, LoopStateStopped, LoopStateFailed} {
+		reg := NewRegistry()
+		reg.Register(&LoopSession{ID: "loop-1", State: state, TasksTotal: 10, TasksDone: 10})
+
+		changed := reg.SyncFileTaskCounts("loop-1", 0, 0)
+		if changed {
+			t.Errorf("state=%s: terminal loop must not accept sync", state)
+		}
+		changed = reg.SyncFileTaskCounts("loop-1", 20, 5)
+		if changed {
+			t.Errorf("state=%s: terminal loop must not accept sync", state)
+		}
+
+		s, _ := reg.Get("loop-1")
+		if s.TasksTotal != 10 || s.TasksDone != 10 {
+			t.Errorf("state=%s: counters mutated (total=%d done=%d)", state, s.TasksTotal, s.TasksDone)
+		}
+	}
+}
+
+func TestRegistry_TokenUpdateNeverRegresses(t *testing.T) {
+	// A token.update event with stale or zeroed cumulative totals must not
+	// roll back counters established by task.completed events.
+	reg := NewRegistry()
+	reg.Register(&LoopSession{
+		ID: "loop-1", State: LoopStateRunning,
+		TasksTotal: 10, TasksDone: 5, TasksFailed: 1,
+		InputTokens: 1000, OutputTokens: 500,
+	})
+
+	reg.UpdateFromEvent(makeEvent(events.EventTokenUpdate, "loop-1", events.TokenUpdatePayload{
+		TotalInputTokens:  0,
+		TotalOutputTokens: 0,
+		TasksCompleted:    0,
+		TasksFailed:       0,
+	}))
+
+	s, _ := reg.Get("loop-1")
+	if s.TasksDone != 5 || s.TasksFailed != 1 || s.InputTokens != 1000 || s.OutputTokens != 500 {
+		t.Errorf("counters regressed: done=%d failed=%d in=%d out=%d",
+			s.TasksDone, s.TasksFailed, s.InputTokens, s.OutputTokens)
 	}
 }
 

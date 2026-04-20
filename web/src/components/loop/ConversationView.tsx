@@ -271,6 +271,21 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
     );
   }
 
+  if (event.type === 'human.guidance') {
+    const text = String(p.text ?? '');
+    const source = String(p.source ?? 'user');
+    return (
+      <div className="flex gap-3 py-1 leading-relaxed bg-warning/5 rounded px-1 -mx-1">
+        <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
+        <span className="text-on-surface/80">
+          <span className="text-warning/70 font-medium mr-1">guidance</span>
+          <span className="text-on-surface-variant/50 mr-1">({source})</span>
+          {text}
+        </span>
+      </div>
+    );
+  }
+
   if (event.type === 'human.timeout') {
     return (
       <div className="flex gap-3 py-0.5 leading-relaxed">
@@ -399,7 +414,12 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
     return () => cancelAnimationFrame(raf);
   }, [globalExpanded, localExpanded, virtualizer]);
 
-  const statusLabel = task.status === 'pending' ? 'pending' : task.status === 'running' ? 'running' : task.status === 'completed' ? 'completed' : 'failed';
+  const statusLabel =
+    task.status === 'pending' ? 'pending' :
+    task.status === 'running' ? 'running' :
+    task.status === 'completed' ? 'completed' :
+    task.status === 'interrupted' ? 'interrupted' :
+    'failed';
 
   // File-only tasks (no events): show compact header-only card
   if (task.events.length === 0 && (task.status === 'completed' || task.status === 'pending')) {
@@ -434,12 +454,18 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             {task.title}
           </span>
           <span className={`text-[10px] font-mono ${
-            task.status === 'running' ? 'text-primary/60' : task.status === 'completed' ? 'text-on-surface-variant/50' : 'text-error/60'
-          }`}>
+            task.status === 'running' ? 'text-primary/60' :
+            task.status === 'completed' ? 'text-on-surface-variant/50' :
+            task.status === 'interrupted' ? 'text-warning/70' :
+            'text-error/60'
+          }`} title={task.status === 'interrupted' ? 'Loop ended without a task.completed event — task was interrupted or the completion signal was lost' : undefined}>
             {statusLabel}
           </span>
           {task.status === 'running' && (
             <span className="w-1.5 h-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+          )}
+          {task.status === 'interrupted' && (
+            <span className="w-1.5 h-1.5 rounded-full bg-warning/60" />
           )}
           {/* Sort toggle */}
           <button

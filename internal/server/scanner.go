@@ -120,8 +120,11 @@ func (s *Scanner) scan() {
 				continue
 			}
 
-			// Parse the task file to get counts.
-			total, done, remaining := parseTaskFileCounts(absPath, ext)
+			// Parse the task file to get counts. A parse error (missing file,
+			// mid-save truncation, invalid YAML) must never propagate into
+			// registry state — we leave counters untouched and fall back to
+			// any previously-known discovered entry for this file.
+			total, done, remaining, parseErr := parseTaskFileCounts(absPath, ext)
 
 			key := proj.RepoPath + "::" + relPath
 
@@ -147,12 +150,34 @@ func (s *Scanner) scan() {
 				}
 			}
 
+			// When we couldn't parse the file, preserve the prior discovered
+			// snapshot (if any) so the dashboard doesn't flicker to zero
+			// counts while the user is editing, and skip all registry
+			// mutations tied to file state.
+			if parseErr != nil {
+				slog.Debug("scanner: skipping sync due to parse error", "file", absPath, "error", parseErr)
+				s.mu.RLock()
+				if prev, ok := s.discovered[key]; ok {
+					cp := *prev
+					cp.FileModTime = info.ModTime()
+					cp.ActiveLoopID = activeLoopID
+					cp.LastLoopID = lastLoopID
+					cp.LastLoopState = lastLoopState
+					newDiscovered[key] = &cp
+				}
+				s.mu.RUnlock()
+				continue
+			}
+
 			hasNewTasks := false
 			if (lastLoopState == "completed" || lastLoopState == "stopped" || lastLoopState == "failed") && remaining > 0 {
 				hasNewTasks = true
 			}
 
 			// Sync file-derived task counts to matching loop sessions.
+			// SyncFileTaskCounts internally enforces invariants (zero/zero
+			// no-op, TasksTotal ≥ TasksDone, no regression for active loops)
+			// so a legitimately-empty file here still cannot corrupt state.
 			if activeLoopID != "" {
 				if s.registry.SyncFileTaskCounts(activeLoopID, total, done) {
 					changed = true
@@ -161,6 +186,32 @@ func (s *Scanner) scan() {
 			if lastLoopID != "" {
 				if s.registry.SyncFileTaskCounts(lastLoopID, total, done) {
 					changed = true
+				}
+			}
+
+			// If no loop exists for this file, register it as a pending loop
+			// so the dashboard treats it identically to started loops. Only
+			// auto-materialize when the file actually has tasks — an empty
+			// or task-less file shouldn't manifest a phantom loop entry.
+			if activeLoopID == "" && lastLoopID == "" && total > 0 {
+				pendingID := s.findOrCreatePendingID(name, proj.RepoPath)
+				if existing, exists := s.registry.Get(pendingID); !exists {
+					s.registry.Register(&daemon.LoopSession{
+						ID:           pendingID,
+						ProjectDir:   proj.RepoPath,
+						ProjectName:  proj.Name,
+						TaskFile:     relPath,
+						State:        daemon.LoopStatePending,
+						TasksTotal:   total,
+						TasksDone:    done,
+						RegisteredAt: info.ModTime(),
+					})
+					changed = true
+				} else if existing.ProjectDir == proj.RepoPath {
+					// Update counts on existing pending session for this project.
+					if s.registry.SyncFileTaskCounts(pendingID, total, done) {
+						changed = true
+					}
 				}
 			}
 
@@ -278,6 +329,37 @@ func (s *Scanner) broadcastDiscovered() {
 	s.hub.BroadcastRaw(data)
 }
 
+// findOrCreatePendingID returns an available loop ID for a pending loop.
+// If the base slug is taken by a loop from a different project, it appends
+// a numeric suffix to avoid cross-project collisions.
+func (s *Scanner) findOrCreatePendingID(fileName, projectDir string) string {
+	base := deriveLoopIDFromFile(fileName)
+	existing, exists := s.registry.Get(base)
+	if !exists || existing.ProjectDir == projectDir {
+		return base
+	}
+	// Collision with a different project — find a unique suffix.
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("%s-%d", base, i)
+		ex, exists := s.registry.Get(candidate)
+		if !exists || ex.ProjectDir == projectDir {
+			return candidate
+		}
+	}
+}
+
+// deriveLoopIDFromFile produces a slug from a task filename, matching the
+// logic in deriveLoopID so that when a real loop starts it reuses the same ID.
+func deriveLoopIDFromFile(fileName string) string {
+	ext := filepath.Ext(fileName)
+	base := strings.TrimSuffix(fileName, ext)
+	base = strings.Trim(slugRe.ReplaceAllString(strings.ToLower(base), "-"), "-")
+	if base == "" {
+		base = "loop"
+	}
+	return base
+}
+
 // normalizeTaskFile converts an absolute or relative task file path to a
 // consistent relative form for matching.
 func normalizeTaskFile(taskFile, projectDir string) string {
@@ -289,18 +371,22 @@ func normalizeTaskFile(taskFile, projectDir string) string {
 	return filepath.Clean(taskFile)
 }
 
-// parseTaskFileCounts parses a task file and returns (total, done, remaining).
-func parseTaskFileCounts(absPath, ext string) (total, done, remaining int) {
+// parseTaskFileCounts parses a task file and returns (total, done, remaining, err).
+// On parse error — including a missing file, mid-save truncation, or invalid
+// YAML/JSON — an error is returned so callers can skip syncing counts to the
+// registry. Overwriting in-memory state from a transient bad read can corrupt
+// session counters and trip downstream safety checks; callers MUST check err.
+func parseTaskFileCounts(absPath, ext string) (total, done, remaining int, err error) {
 	switch ext {
 	case ".yaml", ".yml":
 		src := tasks.NewYamlTaskSource(absPath)
-		allTasks, err := src.GetAllTasks()
-		if err != nil {
-			return 0, 0, 0
+		allTasks, e := src.GetAllTasks()
+		if e != nil {
+			return 0, 0, 0, e
 		}
-		completed, err := src.CountCompleted()
-		if err != nil {
-			return 0, 0, 0
+		completed, e := src.CountCompleted()
+		if e != nil {
+			return 0, 0, 0, e
 		}
 		remaining = len(allTasks)
 		done = completed
@@ -308,13 +394,13 @@ func parseTaskFileCounts(absPath, ext string) (total, done, remaining int) {
 		return
 	case ".json":
 		src := tasks.NewJsonTaskSource(absPath)
-		allTasks, err := src.GetAllTasks()
-		if err != nil {
-			return 0, 0, 0
+		allTasks, e := src.GetAllTasks()
+		if e != nil {
+			return 0, 0, 0, e
 		}
-		completed, err := src.CountCompleted()
-		if err != nil {
-			return 0, 0, 0
+		completed, e := src.CountCompleted()
+		if e != nil {
+			return 0, 0, 0, e
 		}
 		remaining = len(allTasks)
 		done = completed
@@ -322,20 +408,20 @@ func parseTaskFileCounts(absPath, ext string) (total, done, remaining int) {
 		return
 	case ".md":
 		src := tasks.NewMarkdownTaskSource(absPath)
-		allTasks, err := src.GetAllTasks()
-		if err != nil {
-			return 0, 0, 0
+		allTasks, e := src.GetAllTasks()
+		if e != nil {
+			return 0, 0, 0, e
 		}
-		completed, err := src.CountCompleted()
-		if err != nil {
-			return 0, 0, 0
+		completed, e := src.CountCompleted()
+		if e != nil {
+			return 0, 0, 0, e
 		}
 		remaining = len(allTasks)
 		done = completed
 		total = done + remaining
 		return
 	}
-	return 0, 0, 0
+	return 0, 0, 0, fmt.Errorf("unsupported task file extension: %q", ext)
 }
 
 // parseAllTasksFromFile reads a task file and returns ALL tasks including completed ones.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { fmtDur } from '../components/loop/MetricsTab';
 import { useHotkeys } from '../hooks/useHotkeys';
 // SPA: loopId and onBack passed as props instead of router
 import { useLoopSubscription } from '../api/websocket';
@@ -8,7 +9,6 @@ import type { YaraEvent, ConflictInfo, StreamUsagePayload, TaskStartedPayload } 
 import { eventPayload } from '../types/events';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
-import { FilesModified } from '../components/loop/FilesModified';
 import { groupEventsByTask, type TaskGroup } from '../components/loop/TaskCard';
 import { DiffViewer } from '../components/loop/DiffViewer';
 import { ConversationView } from '../components/loop/ConversationView';
@@ -19,10 +19,12 @@ import { toast } from '../stores/toastStore';
 import { ResolutionPanel } from '../components/conflict/ResolutionPanel';
 import { MetricsTab } from '../components/loop/MetricsTab';
 import { ConfigTab } from '../components/loop/ConfigTab';
+import { OverviewV2Tab } from '../components/loop/OverviewV2Tab';
+import { OverviewV3Tab } from '../components/loop/OverviewV3Tab';
 
 const EMPTY_EVENTS: YaraEvent[] = [];
 
-type Tab = 'overview' | 'tasks-view' | 'conflicts' | 'changes' | 'metrics' | 'config';
+type Tab = 'overview' | 'tasks-view' | 'conflicts' | 'changes' | 'metrics' | 'config' | 'overview-v2' | 'overview-v3';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'overview', label: 'Overview' },
@@ -31,6 +33,8 @@ const TABS: { value: Tab; label: string }[] = [
   { value: 'changes', label: 'Changes' },
   { value: 'metrics', label: 'Metrics' },
   { value: 'config', label: 'Config' },
+  { value: 'overview-v2', label: 'Overview v2' },
+  { value: 'overview-v3', label: 'Overview v3' },
 ];
 
 export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack: () => void }) {
@@ -139,8 +143,16 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     return { totalInput: input, totalOutput: output, estimatedCost: cost };
   }, [eventList]);
 
-  // Group events into per-task sections.
-  const eventTaskGroups = useMemo(() => groupEventsByTask(eventList), [eventList]);
+  // Group events into per-task sections. Pass loop context so stale
+  // "running" tasks (lost task.completed, engine hang) are reclassified as
+  // "interrupted" rather than rendered as eternally live.
+  const eventTaskGroups = useMemo(
+    () => groupEventsByTask(eventList, {
+      loopState: loop?.state,
+      loopDisconnectedAt: loop?.disconnectedAt,
+    }),
+    [eventList, loop?.state, loop?.disconnectedAt],
+  );
 
   // Merge file tasks (source of truth) with event-derived task groups.
   // File order determines iteration numbers; pre-completed tasks get synthetic entries.
@@ -173,19 +185,6 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
 
     return { tasks: merged, preamble: eventTaskGroups.preamble };
   }, [fileTasks, eventTaskGroups]);
-
-  // Derive pipeline count from events (for pipeline mode sidebar).
-  const pipelineCount = useMemo(() => {
-    const pipelines = new Set<string>();
-    for (const evt of eventList) {
-      if (evt.type === 'task.started') {
-        const p = (evt.payload ?? {}) as Record<string, unknown>;
-        const pipeline = String(p.pipeline ?? '');
-        if (pipeline) pipelines.add(pipeline);
-      }
-    }
-    return pipelines.size;
-  }, [eventList]);
 
   // Aggregate diff stats for Changes tab.
   const changeSummary = useMemo(() => {
@@ -247,6 +246,26 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     }
   }, [id]);
 
+  const handleNavigateToTasks = useCallback((filter?: string) => {
+    if (filter) setTvTaskFilter(filter);
+    setActiveTab('tasks-view');
+  }, []);
+
+  // Wall-clock elapsed duration (live-ticking for active loops).
+  const loopIsActive = loop?.state === 'running' || loop?.state === 'paused' || loop?.state === 'waiting_human';
+  const [nowTick, setNowTick] = useState(Date.now());
+  useEffect(() => {
+    if (!loopIsActive) return;
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [loopIsActive]);
+  const elapsedMs = useMemo(() => {
+    const start = loop?.registeredAt ? new Date(loop.registeredAt).getTime() : 0;
+    if (!start) return 0;
+    const end = loopIsActive ? nowTick : (loop?.disconnectedAt ? new Date(loop.disconnectedAt).getTime() : nowTick);
+    return end - start;
+  }, [loop?.registeredAt, loop?.disconnectedAt, loopIsActive, nowTick]);
+
   // Keyboard shortcuts for tab switching and loop controls
   const loopState = loop?.state;
   useHotkeys(useMemo(() => ({
@@ -256,6 +275,8 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     '4': () => setActiveTab('changes'),
     '5': () => setActiveTab('metrics'),
     '6': () => setActiveTab('config'),
+    '7': () => setActiveTab('overview-v2'),
+    '8': () => setActiveTab('overview-v3'),
     'p': () => {
       if (loopState === 'running') api.pauseLoop(id).then(() => toast.success('Loop paused')).catch(() => toast.error('Failed to pause loop'));
       else if (loopState === 'paused') api.resumeLoop(id).then(() => toast.success('Loop resumed')).catch(() => toast.error('Failed to resume loop'));
@@ -304,7 +325,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
               <span className="material-symbols-outlined text-xs" aria-hidden="true">cancel</span>Kill
             </button>
           )}
-          {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && loop?.taskFile && loop?.fileState === 'exists' && (
+          {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && loop?.taskFile && loop?.fileState !== 'deleted' && (
             <button onClick={handleContinue} disabled={continuing} aria-label="Continue" className="px-2.5 py-1 text-[0.625rem] font-mono uppercase tracking-widest border border-outline-variant/20 text-on-surface-variant/60 hover:text-on-surface-variant hover:border-outline-variant/30 hover:bg-surface-bright/10 transition-colors rounded-sm flex items-center gap-1.5 disabled:opacity-50">
               <span className="material-symbols-outlined text-[0.75rem]" aria-hidden="true">{continuing ? 'hourglass_empty' : 'play_arrow'}</span>Continue
               <kbd className="ml-1 text-[0.5625rem] font-mono border border-outline-variant/30 text-on-surface-variant/40 px-1 rounded-sm">⏎</kbd>
@@ -316,16 +337,26 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
       {/* Tab Content */}
       {activeTab === 'overview' && (
         <div className="flex-1 animate-entrance" role="tabpanel" id="tabpanel-overview" aria-labelledby="tab-overview">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Summary + Progress */}
-            <div className="lg:col-span-8 space-y-4">
+          <div className="space-y-4">
               {/* Progress */}
               <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Progress</span>
-                  <span className="text-[10px] font-mono text-on-surface-variant/50">
-                    {progressStats.done + progressStats.failed}/{progressStats.effectiveTotal} tasks
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] font-mono text-on-surface-variant/50">
+                      {progressStats.done + progressStats.failed}/{progressStats.effectiveTotal} tasks
+                    </span>
+                    {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed' || loop?.state === 'pending') && !!loop?.taskFile && loop?.fileState !== 'deleted' && (
+                      <button
+                        onClick={loop?.state === 'pending' ? () => { api.startLoop(loop.projectDir ?? '', loop.taskFile ?? '').then(() => toast.success('Loop started')).catch((e) => toast.error(e.message)); } : handleContinue}
+                        disabled={continuing}
+                        title={loop?.state === 'pending' ? 'Start loop' : 'Continue loop'}
+                        className="text-on-surface-variant/60 hover:text-primary transition-colors disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-base">{continuing ? 'hourglass_empty' : 'play_arrow'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div
                   className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden mb-3 flex"
@@ -354,62 +385,67 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                     {progressStats.running > 0 && <span className="text-primary">{progressStats.running} running</span>}
                     {progressStats.failed > 0 && <span className="text-error">{progressStats.failed} failed</span>}
                     {progressStats.remaining > 0 && <span className="text-on-surface-variant/50">{progressStats.remaining} remaining</span>}
-                    {(loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed') && !!loop?.taskFile && loop?.fileState === 'exists' && (
-                      <button onClick={handleContinue} disabled={continuing} className="ml-auto text-on-surface-variant/30 hover:text-on-surface-variant/60 transition-colors disabled:opacity-50 text-[0.6875rem] font-mono uppercase tracking-wider">
-                        {continuing ? 'continuing…' : 'continue'}
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
 
-              {/* Failed tasks — compact footer under progress bar */}
+              {/* Failed tasks — integrated into progress stats */}
               {failedTasks.length > 0 && (
-                <div className="mt-1 -mb-1">
-                  <div className="flex items-center gap-1 text-[10px] font-mono text-error/60">
-                    <span className="w-1 h-1 rounded-full bg-error/50 shrink-0" />
-                    {failedTasks.map((t, i) => (
-                      <span key={t.id} className="truncate">
-                        {t.failedError?.split(':')[0]}{i < failedTasks.length - 1 ? ' · ' : ''}
-                      </span>
-                    ))}
-                    <button onClick={() => setActiveTab('tasks-view')} className="shrink-0 text-on-surface-variant/30 hover:text-primary transition-colors ml-1">
-                      view
-                    </button>
-                  </div>
+                <div className="flex items-center gap-2 text-[10px] font-mono text-on-surface-variant/40">
+                  <span className="w-1.5 h-1.5 rounded-full bg-error/50 shrink-0" />
+                  <span className="text-error/50 truncate">
+                    {failedTasks[0].failedError?.split('\n')[0] ?? 'Task failed'}
+                  </span>
+                  {failedTasks.length > 1 && <span className="text-on-surface-variant/25 shrink-0">+{failedTasks.length - 1}</span>}
+                  <button
+                    onClick={() => { setTvTaskFilter('failed'); setActiveTab('tasks-view'); }}
+                    className="text-on-surface-variant/30 hover:text-primary transition-colors shrink-0"
+                  >→</button>
                 </div>
               )}
 
               {/* Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total input tokens sent to the AI engine">
+              <div className="flex flex-wrap gap-3">
+                {elapsedMs > 0 && (
+                  <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Wall-clock elapsed time">
+                    <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Elapsed</div>
+                    <div className="text-sm font-mono text-on-surface">{fmtDur(elapsedMs)}</div>
+                  </div>
+                )}
+                <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total input tokens sent to the AI engine">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Input</div>
                   <div className="text-sm font-mono text-on-surface">{totalInput > 0 ? (totalInput >= 1000 ? `${(totalInput / 1000).toFixed(1)}k` : totalInput) : '—'}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total output tokens generated by the AI engine">
+                <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total output tokens generated by the AI engine">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Output</div>
                   <div className="text-sm font-mono text-on-surface">{totalOutput > 0 ? (totalOutput >= 1000 ? `${(totalOutput / 1000).toFixed(1)}k` : totalOutput) : '—'}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Estimated API cost based on token usage">
+                <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Estimated API cost based on token usage">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Cost</div>
                   <div className="text-sm font-mono text-on-surface">{estimatedCost}</div>
                 </div>
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total WebSocket events received for this loop">
+                <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Total WebSocket events received for this loop">
                   <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Events</div>
                   <div className="text-sm font-mono text-on-surface">{eventList.length}</div>
                 </div>
+                {changeSummary.filesChanged > 0 && (
+                  <div className="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-4 py-3" title="Files changed across all tasks">
+                    <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-1">Files</div>
+                    <div className="text-sm font-mono text-on-surface">
+                      {changeSummary.filesChanged}
+                      <span className="text-[10px] ml-2 text-on-surface-variant/50">
+                        <span className="text-success">+{changeSummary.insertions}</span>{' '}
+                        <span className="text-error">-{changeSummary.deletions}</span>
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Changes summary */}
-              {changeSummary.tasksWithDiffs > 0 && (
-                <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-                  <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-2">Changes</div>
-                  <div className="text-xs font-mono text-on-surface-variant">
-                    {changeSummary.filesChanged} file{changeSummary.filesChanged !== 1 ? 's' : ''} changed across {changeSummary.tasksWithDiffs} task{changeSummary.tasksWithDiffs !== 1 ? 's' : ''}{' · '}
-                    <span className="text-success">+{changeSummary.insertions}</span>{' '}
-                    <span className="text-error">-{changeSummary.deletions}</span>
-                  </div>
-                </div>
+              {/* Guidance + HITL */}
+              <GuidanceInput loopId={id} events={eventList} loopState={loop?.state} />
+              {loop?.state === 'waiting_human' && (
+                <HumanInteractionPanel events={eventList} />
               )}
 
               {/* Recent tasks — last 5 */}
@@ -442,66 +478,12 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
                         onClick={() => setActiveTab('tasks-view')}
                         className="text-[10px] font-mono text-on-surface-variant/50 hover:text-primary transition-colors"
                       >
-                        View all {taskGroups.tasks.length} tasks →
+                        View all {progressStats.effectiveTotal || taskGroups.tasks.length} tasks →
                       </button>
                     </div>
                   )}
                 </div>
               )}
-            </div>
-
-            {/* Right: Configuration */}
-            <div className="lg:col-span-4 space-y-4">
-              {/* Loop info */}
-              <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-5 py-4">
-                <div className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest mb-3">Configuration</div>
-                <div className="space-y-2.5">
-                  <div className="flex justify-between text-xs" title="AI coding tool used to execute tasks">
-                    <span className="text-on-surface-variant/50 font-mono">Engine</span>
-                    <span className="text-on-surface font-mono">{loop?.engine ?? '—'}</span>
-                  </div>
-                  <div className="flex justify-between text-xs" title="Sequential runs tasks one at a time; Parallel uses worktrees/sandboxes">
-                    <span className="text-on-surface-variant/50 font-mono">Mode</span>
-                    <span className="text-on-surface font-mono">{loop?.mode ?? '—'}</span>
-                  </div>
-                  {(loop?.mode === 'parallel' || loop?.mode === 'pipeline') && loop?.maxParallel && (
-                    <div className="flex justify-between text-xs" title="Maximum concurrent tasks">
-                      <span className="text-on-surface-variant/50 font-mono">Max Parallel</span>
-                      <span className="text-on-surface font-mono">{loop.maxParallel}</span>
-                    </div>
-                  )}
-                  {pipelineCount > 0 && (
-                    <div className="flex justify-between text-xs" title="Number of distinct pipeline stages">
-                      <span className="text-on-surface-variant/50 font-mono">Pipelines</span>
-                      <span className="text-on-surface font-mono">{pipelineCount}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-xs">
-                    <span className="text-on-surface-variant/50 font-mono">State</span>
-                    <span className="text-on-surface font-mono">{loop?.state ?? '—'}</span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-on-surface-variant/50 font-mono">Loop ID</span>
-                    <span className="text-on-surface font-mono text-[10px] truncate max-w-[160px]" title={id}>{id}</span>
-                  </div>
-                  {loop?.taskFile && (
-                    <div className="flex justify-between text-xs">
-                      <span className="text-on-surface-variant/50 font-mono">Task File</span>
-                      <span className="text-on-surface font-mono text-[10px] truncate max-w-[160px]" title={loop.taskFile}>{loop.taskFile.split('/').pop()}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Human-in-the-loop panel */}
-              {loop?.state === 'waiting_human' && (
-                <HumanInteractionPanel events={eventList} />
-              )}
-              <GuidanceInput loopId={id} events={eventList} loopState={loop?.state} />
-
-              {/* Files modified */}
-              <FilesModified events={eventList} />
-            </div>
           </div>
         </div>
       )}
@@ -716,6 +698,34 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
         </div>
       )}
 
+      {activeTab === 'overview-v2' && (
+        <div role="tabpanel" id="tabpanel-overview-v2" aria-labelledby="tab-overview-v2">
+          <OverviewV2Tab
+            id={id}
+            loop={loop}
+            events={eventList}
+            taskGroups={taskGroups}
+            progressStats={progressStats}
+            changeSummary={changeSummary}
+            onNavigateToTasks={handleNavigateToTasks}
+          />
+        </div>
+      )}
+
+      {activeTab === 'overview-v3' && (
+        <div role="tabpanel" id="tabpanel-overview-v3" aria-labelledby="tab-overview-v3">
+          <OverviewV3Tab
+            id={id}
+            loop={loop}
+            events={eventList}
+            taskGroups={taskGroups}
+            progressStats={progressStats}
+            changeSummary={changeSummary}
+            onNavigateToTasks={handleNavigateToTasks}
+          />
+        </div>
+      )}
+
       <ConfirmDialog
         open={confirmTerminate}
         title="Terminate Loop"
@@ -729,4 +739,5 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
     </div>
   );
 }
+
 

@@ -320,12 +320,14 @@ func TestRunSequential_NonRetryableFailure(t *testing.T) {
 	if result.TasksFailed != 1 {
 		t.Errorf("TasksFailed = %d, want 1", result.TasksFailed)
 	}
-	if result.TasksCompleted != 1 {
-		t.Errorf("TasksCompleted = %d, want 1", result.TasksCompleted)
+	// Non-retryable, non-fatal errors abort the loop. The failing task is NOT
+	// marked complete so a subsequent continue can retry it; the next task is
+	// not executed because the loop aborted.
+	if result.TasksCompleted != 0 {
+		t.Errorf("TasksCompleted = %d, want 0", result.TasksCompleted)
 	}
-	// The failing task should be marked complete to prevent infinite retry
-	if len(ts.completed) != 2 {
-		t.Errorf("completed (marked) = %d, want 2", len(ts.completed))
+	if len(ts.completed) != 0 {
+		t.Errorf("completed (marked) = %d, want 0 (failed tasks must not be marked complete)", len(ts.completed))
 	}
 }
 
@@ -770,14 +772,17 @@ func TestHandleTaskError_NonRetryableNonFatal(t *testing.T) {
 		MaxRetries: 3,
 	}, &tasks.Task{ID: "1", Title: "T"}, &result, spinner, "some random error")
 
-	if action != actionContinue {
-		t.Errorf("expected actionContinue, got %d", action)
+	// Non-retryable, non-fatal errors must abort the loop rather than silently
+	// marking the task complete — marking complete would corrupt the task file
+	// by claiming a failed task succeeded.
+	if action != actionAbortLoop {
+		t.Errorf("expected actionAbortLoop, got %d", action)
 	}
 	if result.TasksFailed != 1 {
 		t.Errorf("TasksFailed = %d, want 1", result.TasksFailed)
 	}
-	if len(ts.completed) != 1 {
-		t.Errorf("completed = %d, want 1", len(ts.completed))
+	if len(ts.completed) != 0 {
+		t.Errorf("completed = %d, want 0 (failed tasks must not be marked complete)", len(ts.completed))
 	}
 }
 

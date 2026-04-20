@@ -273,3 +273,76 @@ func TestRetryOptionsOverrides(t *testing.T) {
 		t.Error("jitter should be false")
 	}
 }
+
+// TestWithRetry_QuotaWait_LoopsBeyondMaxRetries verifies that quota errors do
+// NOT consume retry attempts when QuotaWait is enabled — the loop must keep
+// retrying until the quota clears, even when MaxRetries would otherwise have
+// been exhausted. Guards the "wait for Opus quota to reset" use case.
+func TestWithRetry_QuotaWait_LoopsBeyondMaxRetries(t *testing.T) {
+	sleepFunc = func(d time.Duration) {} // no-op
+	defer func() { sleepFunc = time.Sleep }()
+
+	calls := 0
+	// Succeeds on the 10th call — far beyond MaxRetries=2.
+	fn := func() (string, error) {
+		calls++
+		if calls < 10 {
+			return "", errors.New("rate limit exceeded")
+		}
+		return "ok", nil
+	}
+
+	result, err := WithRetry(fn, RetryOptions{
+		MaxRetries:         2,
+		RetryDelay:         0.001,
+		QuotaWait:          true,
+		QuotaCheckInterval: 0.001,
+		IsQuotaError:       func(msg string) bool { return msg == "rate limit exceeded" },
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != "ok" {
+		t.Errorf("result = %q, want %q", result, "ok")
+	}
+	if calls != 10 {
+		t.Errorf("fn called %d times, want 10 (quota waits should not consume retry slots)", calls)
+	}
+}
+
+// TestWithRetry_QuotaWait_TransientErrorsStillBounded verifies that non-quota
+// retryable errors (network, timeout) remain bounded by MaxRetries even when
+// QuotaWait is enabled. QuotaWait only affects quota-classified errors.
+func TestWithRetry_QuotaWait_TransientErrorsStillBounded(t *testing.T) {
+	sleepFunc = func(d time.Duration) {} // no-op
+	defer func() { sleepFunc = time.Sleep }()
+
+	calls := 0
+	fn := func() (string, error) {
+		calls++
+		return "", errors.New("connection refused")
+	}
+
+	_, err := WithRetry(fn, RetryOptions{
+		MaxRetries:         3,
+		RetryDelay:         0.001,
+		QuotaWait:          true,
+		QuotaCheckInterval: 0.001,
+		IsQuotaError:       func(msg string) bool { return msg == "rate limit exceeded" },
+	})
+	if err == nil {
+		t.Fatal("expected error after MaxRetries, got nil")
+	}
+	if calls != 3 {
+		t.Errorf("fn called %d times, want 3 (transient errors must remain bounded)", calls)
+	}
+}
+
+func TestRetryOptQuotaCheckInterval(t *testing.T) {
+	if got := retryOptQuotaCheckInterval(RetryOptions{}); got != 1800 {
+		t.Errorf("default quotaCheckInterval = %f, want 1800", got)
+	}
+	if got := retryOptQuotaCheckInterval(RetryOptions{QuotaCheckInterval: 60}); got != 60 {
+		t.Errorf("override quotaCheckInterval = %f, want 60", got)
+	}
+}
