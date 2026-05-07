@@ -60,6 +60,9 @@ func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
 		if !l.DisconnectedAt.IsZero() {
 			ls.DisconnectedAt = l.DisconnectedAt.Format(time.RFC3339)
 		}
+		if !l.DeletedAt.IsZero() {
+			ls.DeletedAt = l.DeletedAt.Format(time.RFC3339)
+		}
 		summaries[i] = ls
 	}
 

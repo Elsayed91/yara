@@ -283,6 +283,7 @@ func ExecCommandStreaming(
 
 	// Idle watchdog: kill the process if no output for IdleTimeout.
 	var idleKilled atomic.Bool
+	stopWatchdog := make(chan struct{})
 	if IdleTimeout > 0 {
 		go func() {
 			ticker := time.NewTicker(30 * time.Second)
@@ -297,12 +298,13 @@ func ExecCommandStreaming(
 						slog.Error("engine idle watchdog triggered", "error", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
 						safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
 						idleKilled.Store(true)
-						// Kill the process group.
 						if cmd.Process != nil {
 							syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 						}
 						return
 					}
+				case <-stopWatchdog:
+					return
 				case <-ctx.Done():
 					return
 				}
@@ -312,6 +314,8 @@ func ExecCommandStreaming(
 
 	<-done
 	<-done
+
+	close(stopWatchdog)
 
 	if err := cmd.Wait(); err != nil {
 		// Check if context was cancelled (signal received)

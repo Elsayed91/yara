@@ -297,6 +297,13 @@ func (s *Scanner) updateLoopFileState(loops []*daemon.LoopSession, discovered ma
 		}
 
 		s.registry.SetFileState(loop.ID, newState)
+
+		// Auto-soft-delete pending/completed loops whose task file no longer
+		// exists — they're zombie entries that clutter the dashboard.
+		if newState == daemon.FileStateDeleted && loop.DeletedAt.IsZero() &&
+			(loop.State == daemon.LoopStatePending || loop.State == daemon.LoopStateCompleted || loop.State == daemon.LoopStateStopped) {
+			s.registry.DeleteLoop(loop.ID)
+		}
 	}
 
 	// Prune prevFileState for loops that no longer exist.

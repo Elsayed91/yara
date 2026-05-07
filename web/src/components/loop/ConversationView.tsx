@@ -590,12 +590,18 @@ export function ConversationView({
   rich,
   loopId, loopState, taskFile, fileState,
 }: ConversationViewProps) {
-  // Filter tasks
+  // Filter tasks — hide pending tasks (no events) to avoid clutter
+  const activeTasks = useMemo(
+    () => taskGroups.tasks.filter((t) => t.status !== 'pending'),
+    [taskGroups.tasks],
+  );
+  const pendingCount = taskGroups.tasks.length - activeTasks.length;
+
   const displayTasks = useMemo(() => {
-    if (taskFilter === 'all') return [...taskGroups.tasks].reverse();
+    if (taskFilter === 'all') return [...activeTasks].reverse();
     const task = taskGroups.tasks.find((t) => t.id === taskFilter);
     return task ? [task] : [];
-  }, [taskGroups.tasks, taskFilter]);
+  }, [activeTasks, taskGroups.tasks, taskFilter]);
 
   return (
     <div className="flex-1">
@@ -606,8 +612,8 @@ export function ConversationView({
             Conversation
           </span>
 
-          {/* Task filter — same pattern as monitor tab */}
-          {taskGroups.tasks.length > 0 && taskGroups.tasks.length <= 20 && (
+          {/* Task filter — only non-pending tasks */}
+          {activeTasks.length > 0 && activeTasks.length <= 20 && (
             <div className="flex items-center gap-1 bg-surface-dim rounded p-0.5">
               <button
                 onClick={() => onTaskFilterChange('all')}
@@ -615,7 +621,7 @@ export function ConversationView({
                   taskFilter === 'all' ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/50 hover:text-on-surface-variant'
                 }`}
               >All</button>
-              {[...taskGroups.tasks].reverse().map((t) => (
+              {[...activeTasks].reverse().map((t) => (
                 <button
                   key={t.id}
                   onClick={() => onTaskFilterChange(t.id)}
@@ -626,7 +632,7 @@ export function ConversationView({
               ))}
             </div>
           )}
-          {taskGroups.tasks.length > 20 && (
+          {activeTasks.length > 20 && (
             <select
               value={taskFilter}
               onChange={(e) => onTaskFilterChange(e.target.value)}
@@ -634,10 +640,15 @@ export function ConversationView({
               className="bg-surface-container-high border border-outline-variant/20 rounded px-2 py-0.5 text-[10px] font-mono text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="all">All tasks</option>
-              {[...taskGroups.tasks].reverse().map((t) => (
+              {[...activeTasks].reverse().map((t) => (
                 <option key={t.id} value={t.id}>#{t.iteration} — {t.title.slice(0, 50)}</option>
               ))}
             </select>
+          )}
+          {pendingCount > 0 && (
+            <span className="text-[10px] font-mono text-on-surface-variant/30">
+              +{pendingCount} pending
+            </span>
           )}
         </div>
 

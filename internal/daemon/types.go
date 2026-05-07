@@ -45,6 +45,7 @@ type LoopSession struct {
 	ActiveAgents   []AgentInfo    `json:"activeAgents,omitempty"`
 	Conflicts      []ConflictInfo `json:"conflicts,omitempty"`
 	DisconnectedAt time.Time      `json:"disconnectedAt,omitempty"`
+	DeletedAt      time.Time      `json:"deletedAt,omitempty"`
 }
 
 // TrackedProject is a pointer to a project tracked in dashboard.db.

@@ -67,11 +67,14 @@ func TestRegistry_Deregister(t *testing.T) {
 		t.Fatal("expected DisconnectedAt to be set")
 	}
 
-	// DeleteLoop should permanently remove it.
+	// DeleteLoop should soft-delete (set DeletedAt, keep in registry).
 	reg.DeleteLoop("loop-1")
-	_, ok = reg.Get("loop-1")
-	if ok {
-		t.Fatal("expected session to be removed after DeleteLoop")
+	session, ok = reg.Get("loop-1")
+	if !ok {
+		t.Fatal("expected session to still exist after soft-delete")
+	}
+	if session.DeletedAt.IsZero() {
+		t.Fatal("expected DeletedAt to be set after soft-delete")
 	}
 }
 

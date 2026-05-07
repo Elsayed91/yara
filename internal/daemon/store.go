@@ -89,7 +89,14 @@ func (s *Store) migrate() error {
 			tracked_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Add deleted_at column if missing (soft-delete support).
+	s.db.Exec(`ALTER TABLE loops ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`)
+
+	return nil
 }
 
 // SaveLoop inserts or updates a loop session.
@@ -145,7 +152,7 @@ func (s *Store) SaveEvent(evt events.Event) error {
 
 // LoadAllLoops loads all loop sessions from the database.
 func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
-	rows, err := s.db.Query(`SELECT id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file FROM loops ORDER BY registered_at DESC`)
+	rows, err := s.db.Query(`SELECT id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file, deleted_at FROM loops ORDER BY registered_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -154,10 +161,10 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 	var sessions []*LoopSession
 	for rows.Next() {
 		var (
-			id, projectDir, projectName, engine, mode, state, registeredAt, disconnectedAt, taskFile string
-			maxParallel, tasksTotal, tasksDone, tasksFailed, inputTokens, outputTokens                int
+			id, projectDir, projectName, engine, mode, state, registeredAt, disconnectedAt, taskFile, deletedAt string
+			maxParallel, tasksTotal, tasksDone, tasksFailed, inputTokens, outputTokens                          int
 		)
-		if err := rows.Scan(&id, &projectDir, &projectName, &engine, &mode, &maxParallel, &state, &registeredAt, &tasksTotal, &tasksDone, &tasksFailed, &inputTokens, &outputTokens, &disconnectedAt, &taskFile); err != nil {
+		if err := rows.Scan(&id, &projectDir, &projectName, &engine, &mode, &maxParallel, &state, &registeredAt, &tasksTotal, &tasksDone, &tasksFailed, &inputTokens, &outputTokens, &disconnectedAt, &taskFile, &deletedAt); err != nil {
 			continue
 		}
 
@@ -182,6 +189,11 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 		if disconnectedAt != "" {
 			if t, err := time.Parse(time.RFC3339, disconnectedAt); err == nil {
 				session.DisconnectedAt = t
+			}
+		}
+		if deletedAt != "" {
+			if t, err := time.Parse(time.RFC3339, deletedAt); err == nil {
+				session.DeletedAt = t
 			}
 		}
 		sessions = append(sessions, session)
@@ -226,15 +238,18 @@ func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	return evts, nil
 }
 
-// DeleteLoop removes a loop and all its events. DESTRUCTIVE — this is the
-// only path (along with UntrackProject) that erases persisted event history,
-// and should only be invoked from explicit user actions (REST DELETE or
-// project untrack). Never call this from event handlers, counter-based
-// heuristics, or scanner logic: once events are gone there is no recovery.
+// DeleteLoop soft-deletes a loop by setting deleted_at. Events are preserved.
 func (s *Store) DeleteLoop(loopID string) error {
+	_, err := s.db.Exec(`UPDATE loops SET deleted_at = ? WHERE id = ?`,
+		time.Now().Format(time.RFC3339), loopID)
+	return err
+}
+
+// HardDeleteLoop removes a loop and all its events permanently.
+func (s *Store) HardDeleteLoop(loopID string) error {
 	var eventCount int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE loop_id = ?`, loopID).Scan(&eventCount)
-	slog.Warn("store: deleting loop and all its events (destructive)", "loopId", loopID, "eventCount", eventCount)
+	slog.Warn("store: hard-deleting loop and all its events", "loopId", loopID, "eventCount", eventCount)
 
 	tx, err := s.db.Begin()
 	if err != nil {

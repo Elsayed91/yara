@@ -178,7 +178,9 @@ func (c *Client) Emit(evt events.Event) {
 	}
 
 	c.mu.Lock()
+	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	err := c.conn.WriteJSON(msg)
+	c.conn.SetWriteDeadline(time.Time{})
 	c.mu.Unlock()
 
 	if err != nil {

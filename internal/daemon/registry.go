@@ -185,16 +185,14 @@ func (r *Registry) Deregister(loopID string) {
 // DeleteLoop permanently removes a loop session and its events.
 func (r *Registry) DeleteLoop(loopID string) {
 	r.mu.Lock()
-	delete(r.sessions, loopID)
+	if s, ok := r.sessions[loopID]; ok {
+		s.DeletedAt = time.Now()
+	}
 	if ch, ok := r.commands[loopID]; ok {
 		close(ch)
 		delete(r.commands, loopID)
 	}
 	r.mu.Unlock()
-
-	r.recentEventsMu.Lock()
-	delete(r.recentEvents, loopID)
-	r.recentEventsMu.Unlock()
 
 	if r.store != nil {
 		r.store.DeleteLoop(loopID)

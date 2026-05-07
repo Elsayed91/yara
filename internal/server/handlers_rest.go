@@ -114,8 +114,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func (s *Server) handleGetLoops(w http.ResponseWriter, r *http.Request) {
-	loops := s.registry.GetAll()
-	writeJSON(w, http.StatusOK, loops)
+	all := s.registry.GetAll()
+	if r.URL.Query().Get("include_deleted") == "true" {
+		writeJSON(w, http.StatusOK, all)
+		return
+	}
+	filtered := make([]*daemon.LoopSession, 0, len(all))
+	for _, l := range all {
+		if l.DeletedAt.IsZero() {
+			filtered = append(filtered, l)
+		}
+	}
+	writeJSON(w, http.StatusOK, filtered)
 }
 
 func (s *Server) handleGetProjects(w http.ResponseWriter, r *http.Request) {

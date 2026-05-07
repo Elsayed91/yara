@@ -34,16 +34,15 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
   projectName: string;
   onSelectLoop?: (loopId: string, projectName?: string) => void;
 }) {
-  // Clamp: legacy rows may have tasksDone > tasksTotal (repaired on server
-  // load, but client-side defense keeps the progress bar bounded).
   const denom = Math.max(loop.tasksTotal, loop.tasksDone);
   const progress = denom > 0 ? Math.min(100, Math.round((loop.tasksDone / denom) * 100)) : 0;
   const stateIcon = loopStateIcons[loop.state] ?? loopStateIcons.pending;
+  const isDeleted = !!(loop as LoopSummary & { deletedAt?: string }).deletedAt;
 
   return (
     <button
       onClick={() => onSelectLoop?.(loop.id, projectName)}
-      className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+      className={`w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${isDeleted ? 'opacity-40' : ''}`}
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
         <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={loop.state}>{stateIcon.icon}</span>
@@ -234,6 +233,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [showDeleted, setShowDeleted] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -269,8 +269,22 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
     }
   }, [expandProject, projects]);
 
+  const deletedCount = useMemo(
+    () => projects.reduce((n, p) => n + p.loops.filter((l) => !!(l as LoopSummary & { deletedAt?: string }).deletedAt).length, 0),
+    [projects],
+  );
+
+  const visibleProjects = useMemo(() => {
+    if (showDeleted) return projects;
+    return projects.map((p) => {
+      const live = p.loops.filter((l) => !(l as LoopSummary & { deletedAt?: string }).deletedAt);
+      if (live.length === p.loops.length) return p;
+      return { ...p, loops: live };
+    }).filter((p) => p.loops.length > 0 || p.discoveredFiles.length > 0);
+  }, [projects, showDeleted]);
+
   const filtered = useMemo(() => {
-    return projects.filter((p) => {
+    return visibleProjects.filter((p) => {
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (debouncedSearch) {
         const q = debouncedSearch.toLowerCase();
@@ -278,7 +292,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
       }
       return true;
     });
-  }, [projects, debouncedSearch, statusFilter]);
+  }, [visibleProjects, debouncedSearch, statusFilter]);
 
   const toggleExpand = useCallback((dir: string) => {
     setExpanded((prev) => {
@@ -375,7 +389,7 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0">
+          <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0 flex items-center justify-between">
             {(() => {
               const lc = filtered.reduce((s, p) => s + p.loops.length + p.discoveredFiles.length, 0);
               return (
@@ -384,6 +398,20 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                 </span>
               );
             })()}
+            {deletedCount > 0 && (
+              <button
+                onClick={() => setShowDeleted((v) => !v)}
+                className="group relative text-on-surface-variant/30 hover:text-on-surface-variant/60 transition-colors"
+                aria-label={showDeleted ? 'Hide deleted loops' : 'Show deleted loops'}
+              >
+                <span className="material-symbols-outlined text-sm">
+                  {showDeleted ? 'visibility' : 'visibility_off'}
+                </span>
+                <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 text-[10px] font-mono whitespace-nowrap rounded bg-inverse-surface text-inverse-on-surface opacity-0 group-hover:opacity-100 transition-opacity">
+                  {showDeleted ? 'Hide' : 'Show'} {deletedCount} deleted loop{deletedCount !== 1 ? 's' : ''}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}

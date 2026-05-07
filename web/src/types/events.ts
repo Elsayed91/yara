@@ -228,6 +228,7 @@ export interface LoopSummary {
   fileState?: 'exists' | 'deleted' | '';
   registeredAt?: string;
   disconnectedAt?: string;
+  deletedAt?: string;
 }
 
 export interface DiscoveredLoop {

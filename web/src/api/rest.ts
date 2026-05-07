@@ -48,7 +48,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getLoops: () => request<LoopSession[]>('/loops'),
+  getLoops: (includeDeleted?: boolean) =>
+    request<LoopSession[]>(includeDeleted ? '/loops?include_deleted=true' : '/loops'),
   getLoop: (id: string) => request<LoopSession>(`/loops/${id}`),
   getLoopEvents: (id: string) => request<YaraEvent[]>(`/loops/${id}/events`),
   getFileTasksForLoop: (id: string) => request<{ id: string; title: string; completed: boolean }[]>(`/loops/${id}/file-tasks`),

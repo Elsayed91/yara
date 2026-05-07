@@ -164,11 +164,16 @@ func TestStore_ExplicitDeleteStillWorks(t *testing.T) {
 
 	reg.DeleteLoop(loopID)
 
-	if _, ok := reg.Get(loopID); ok {
-		t.Fatal("expected session to be gone after explicit DeleteLoop")
+	session, ok := reg.Get(loopID)
+	if !ok {
+		t.Fatal("expected session to still exist after soft-delete")
 	}
+	if session.DeletedAt.IsZero() {
+		t.Fatal("expected DeletedAt to be set after soft-delete")
+	}
+	// Events are preserved with soft-delete.
 	evts, _ := store.LoadEvents(loopID, 0)
-	if len(evts) != 0 {
-		t.Fatalf("expected 0 events after explicit DeleteLoop, got %d", len(evts))
+	if len(evts) != 1 {
+		t.Fatalf("expected 1 event after soft-delete, got %d", len(evts))
 	}
 }

@@ -120,6 +120,7 @@ type loopSummary struct {
 	CostUSD        float64 `json:"costUSD,omitempty"`
 	RegisteredAt   string  `json:"registeredAt,omitempty"`
 	DisconnectedAt string  `json:"disconnectedAt,omitempty"`
+	DeletedAt      string  `json:"deletedAt,omitempty"`
 }
 
 // wsClientMessage is the wire format for dashboard-client-to-server messages.
