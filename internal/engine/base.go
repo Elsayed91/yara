@@ -124,6 +124,13 @@ func ExecCommand(
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
 	}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	cmd.WaitDelay = 5 * time.Second
 
 	if stdinContent != "" {
 		cmd.Stdin = strings.NewReader(stdinContent)
@@ -210,6 +217,18 @@ func ExecCommandStreaming(
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
 	}
+
+	// Kill the entire process group (not just the direct child) on context cancel.
+	// Without this, Claude's child processes (MCP servers, tool subprocesses) survive.
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	// Give pipe readers time to drain after kill before forcibly closing them.
+	// Prevents cmd.Wait() from blocking forever on orphaned grandchild stdout.
+	cmd.WaitDelay = 5 * time.Second
 
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), mapToEnvSlice(env)...)
