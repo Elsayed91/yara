@@ -189,6 +189,11 @@ func ExecCommand(
 // Zero means use the default (15 minutes). Negative means no timeout.
 var IdleTimeout = 15 * time.Minute
 
+// MaxTaskDuration is the maximum wall-clock time a single engine invocation may
+// run. When exceeded the process is killed regardless of activity. Set via
+// profile.max_task_duration (seconds). Zero means no limit (default).
+var MaxTaskDuration time.Duration
+
 func ExecCommandStreaming(
 	command string,
 	args []string,
@@ -300,27 +305,43 @@ func ExecCommandStreaming(
 	go readLines(stdoutPipe)
 	go readLines(stderrPipe)
 
-	// Idle watchdog: kill the process if no output for IdleTimeout.
+	// Watchdog: kill the process on idle timeout or max wall-clock duration.
 	var idleKilled atomic.Bool
+	var durationKilled atomic.Bool
 	stopWatchdog := make(chan struct{})
-	if IdleTimeout > 0 {
+	startTime := time.Now()
+	if IdleTimeout > 0 || MaxTaskDuration > 0 {
 		go func() {
 			ticker := time.NewTicker(30 * time.Second)
 			defer ticker.Stop()
 			for {
 				select {
 				case <-ticker.C:
-					lastActivity.Lock()
-					idle := time.Since(lastActivityTime)
-					lastActivity.Unlock()
-					if idle > IdleTimeout {
-						slog.Error("engine idle watchdog triggered", "error", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
-						safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
-						idleKilled.Store(true)
+					// Check wall-clock duration first
+					if MaxTaskDuration > 0 && time.Since(startTime) > MaxTaskDuration {
+						elapsed := time.Since(startTime).Round(time.Second)
+						slog.Error("engine max task duration exceeded", "error", fmt.Errorf("running for %s (limit %s)", elapsed, MaxTaskDuration), "command", command, "pid", cmd.Process.Pid)
+						safeOnLine(fmt.Sprintf("[yara] engine running for %s — exceeded max_task_duration of %s, killing process", elapsed, MaxTaskDuration))
+						durationKilled.Store(true)
 						if cmd.Process != nil {
 							syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 						}
 						return
+					}
+					// Check idle timeout
+					if IdleTimeout > 0 {
+						lastActivity.Lock()
+						idle := time.Since(lastActivityTime)
+						lastActivity.Unlock()
+						if idle > IdleTimeout {
+							slog.Error("engine idle watchdog triggered", "error", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
+							safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
+							idleKilled.Store(true)
+							if cmd.Process != nil {
+								syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+							}
+							return
+						}
 					}
 				case <-stopWatchdog:
 					return
@@ -331,25 +352,57 @@ func ExecCommandStreaming(
 		}()
 	}
 
+	// Run cmd.Wait() concurrently so its WaitDelay can force-close pipes
+	// when the main process exits but child processes (MCP servers, etc.)
+	// keep the file descriptors open. Without this, <-done blocks forever
+	// because the pipe readers never see EOF.
+	var waitErr error
+	waitDone := make(chan struct{})
+	go func() {
+		waitErr = cmd.Wait()
+		close(waitDone)
+	}()
+
 	<-done
 	<-done
+	<-waitDone
 
 	close(stopWatchdog)
 
-	if err := cmd.Wait(); err != nil {
-		// Check if context was cancelled (signal received)
+	if waitErr != nil {
 		if ctx.Err() != nil {
-			return 130 // Standard exit code for SIGINT
+			return 130
 		}
-		if idleKilled.Load() {
-			return 124 // Timeout exit code (same as GNU timeout)
+		if idleKilled.Load() || durationKilled.Load() {
+			return 124
 		}
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		if exitErr, ok := waitErr.(*exec.ExitError); ok {
+			cleanupProcessGroup(cmd)
 			return exitErr.ExitCode()
 		}
 		return 1
 	}
+	cleanupProcessGroup(cmd)
 	return 0
+}
+
+// cleanupProcessGroup sends SIGTERM then SIGKILL to any surviving members of
+// the process group that was created for the engine subprocess. This catches
+// orphaned MCP servers, language servers, and tool processes that Claude spawned
+// but didn't clean up on exit.
+func cleanupProcessGroup(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	pgid := cmd.Process.Pid
+	if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
+		return
+	}
+	slog.Debug("sent SIGTERM to process group", "pgid", pgid)
+	time.Sleep(500 * time.Millisecond)
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err == nil {
+		slog.Debug("sent SIGKILL to remaining processes", "pgid", pgid)
+	}
 }
 
 // ParseStreamJsonResult parses stream-json NDJSON output for the result message
@@ -676,6 +729,7 @@ var retryablePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`ENOTFOUND`),
 	regexp.MustCompile(`(?i)overloaded`),
 	regexp.MustCompile(`(?i)idle.*killing stuck process`),
+	regexp.MustCompile(`(?i)exceeded max_task_duration`),
 	regexp.MustCompile(`exit code 124`),
 }
 

@@ -204,6 +204,11 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		}
 	}
 
+	// Apply max task duration from profile.
+	if profile != nil && profile.MaxTaskDuration > 0 {
+		engine.MaxTaskDuration = time.Duration(profile.MaxTaskDuration) * time.Second
+	}
+
 	ui.SetVerbose(options.Verbose)
 
 	// Determine task source type
