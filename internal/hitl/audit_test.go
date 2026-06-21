@@ -21,8 +21,8 @@ func setupTestDB(t *testing.T) *sqlx.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
-		db.Close()
-		os.RemoveAll(tmpDir)
+		_ = db.Close()
+		_ = os.RemoveAll(tmpDir)
 	})
 	return db
 }

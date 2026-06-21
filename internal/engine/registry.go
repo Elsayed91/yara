@@ -24,7 +24,7 @@ func CreateEngine(name AIEngineName) (AIEngine, error) {
 	case EngineNameGemini:
 		return NewGeminiEngine(), nil
 	default:
-		return nil, fmt.Errorf("Unknown AI engine: %s", name)
+		return nil, fmt.Errorf("unknown AI engine: %s", name)
 	}
 }
 

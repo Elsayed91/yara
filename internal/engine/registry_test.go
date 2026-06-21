@@ -42,8 +42,8 @@ func TestCreateEngine_UnknownName(t *testing.T) {
 	if err == nil {
 		t.Fatal("CreateEngine(\"unknown-engine\") should return error")
 	}
-	if !strings.Contains(err.Error(), "Unknown AI engine: unknown-engine") {
-		t.Errorf("error message = %q, want it to contain %q", err.Error(), "Unknown AI engine: unknown-engine")
+	if !strings.Contains(err.Error(), "unknown AI engine: unknown-engine") {
+		t.Errorf("error message = %q, want it to contain %q", err.Error(), "unknown AI engine: unknown-engine")
 	}
 }
 

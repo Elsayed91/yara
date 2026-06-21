@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/Elsayed91/yara/internal/logging"
 	"github.com/Elsayed91/yara/internal/server"
 	"github.com/Elsayed91/yara/web"
 )
@@ -17,12 +18,15 @@ import (
 func RunServer(port int) error {
 	if port == 0 {
 		if p := os.Getenv("YARA_SERVER_PORT"); p != "" {
-			fmt.Sscanf(p, "%d", &port)
+			_, _ = fmt.Sscanf(p, "%d", &port)
 		}
 	}
 	if port == 0 {
 		port = 9876
 	}
+
+	logging.Init()
+	defer logging.Close()
 
 	addr := fmt.Sprintf(":%d", port)
 	srv := server.New(addr)
@@ -41,7 +45,7 @@ func RunServer(port int) error {
 	go func() {
 		<-ctx.Done()
 		slog.Info("shutting down yara server")
-		srv.Shutdown(context.Background())
+		_ = srv.Shutdown(context.Background())
 	}()
 
 	fmt.Printf("Yara dashboard: http://localhost%s\n", addr)

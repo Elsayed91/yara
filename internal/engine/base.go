@@ -10,7 +10,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
+
+	"log/slog"
 
 	"github.com/Elsayed91/yara/internal/signals"
 )
@@ -61,7 +65,7 @@ func KillAllProcesses() {
 		if cmd.Process != nil {
 			// Kill the entire process group (negative PID)
 			// This ensures child processes spawned by the AI engine are also killed
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
 	}
 	// Clear the registry
@@ -120,6 +124,13 @@ func ExecCommand(
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
 	}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	cmd.WaitDelay = 5 * time.Second
 
 	if stdinContent != "" {
 		cmd.Stdin = strings.NewReader(stdinContent)
@@ -143,7 +154,7 @@ func ExecCommand(
 				Stderr:   stderrBuf.String() + "\nProcess interrupted",
 				ExitCode: 130, // Standard exit code for SIGINT
 			}
-			writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
+
 			return result
 		}
 
@@ -156,7 +167,7 @@ func ExecCommand(
 				Stderr:   stderrBuf.String() + "\nSpawn error: " + err.Error(),
 				ExitCode: 1,
 			}
-			writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
+
 			return result
 		}
 	}
@@ -166,7 +177,6 @@ func ExecCommand(
 		Stderr:   stderrBuf.String(),
 		ExitCode: exitCode,
 	}
-	writeMonitorOutput(monitorAgentID, result.Stdout+result.Stderr)
 	return result
 }
 
@@ -174,6 +184,16 @@ func ExecCommand(
 // line of combined stdout/stderr as they arrive. Returns the process exit code.
 // Spawn errors are reported via onLine (matches TS reference).
 // monitorAgentID, when non-empty, appends each line to the monitor JSONL file.
+// IdleTimeout is the duration after which a streaming engine process is killed
+// if it produces no output. Set via profile.idle_timeout (seconds).
+// Zero means use the default (15 minutes). Negative means no timeout.
+var IdleTimeout = 15 * time.Minute
+
+// MaxTaskDuration is the maximum wall-clock time a single engine invocation may
+// run. When exceeded the process is killed regardless of activity. Set via
+// profile.max_task_duration (seconds). Zero means no limit (default).
+var MaxTaskDuration time.Duration
+
 func ExecCommandStreaming(
 	command string,
 	args []string,
@@ -186,11 +206,11 @@ func ExecCommandStreaming(
 	// Use global signal context for cancellation
 	ctx := signals.Context()
 
-	// Wrap onLine to also write to monitor (matches TS wrappedOnLine pattern)
+	// Wrap onLine to forward streaming lines to dashboard callback.
 	wrappedOnLine := onLine
 	if monitorAgentID != "" {
 		wrappedOnLine = func(line string) {
-			appendMonitorLine(monitorAgentID, line)
+			notifyStreamLine(monitorAgentID, line)
 			onLine(line)
 		}
 	}
@@ -203,20 +223,43 @@ func ExecCommandStreaming(
 		Setpgid: true,
 	}
 
+	// Kill the entire process group (not just the direct child) on context cancel.
+	// Without this, Claude's child processes (MCP servers, tool subprocesses) survive.
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	// Give pipe readers time to drain after kill before forcibly closing them.
+	// Prevents cmd.Wait() from blocking forever on orphaned grandchild stdout.
+	cmd.WaitDelay = 5 * time.Second
+
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), mapToEnvSlice(env)...)
 	}
 
-	stdoutPipe, err := cmd.StdoutPipe()
+	// Own the output pipes via os.Pipe rather than cmd.StdoutPipe/StderrPipe:
+	// cmd.Wait() closes the pipes returned by those helpers as soon as the
+	// process exits, which races the scanners below and can drop buffered
+	// output (it manifests as empty streams on Linux, where the timing differs
+	// from macOS). With pipes we own, Wait never touches them — the child holds
+	// the write ends and the readers see EOF once it (and its process group)
+	// exit.
+	outR, outW, err := os.Pipe()
 	if err != nil {
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
-	stderrPipe, err := cmd.StderrPipe()
+	errR, errW, err := os.Pipe()
 	if err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
 
 	if stdinContent != "" {
 		stdinPipe, err := cmd.StdinPipe()
@@ -225,8 +268,8 @@ func ExecCommandStreaming(
 			return 1
 		}
 		go func() {
-			defer stdinPipe.Close()
-			io.WriteString(stdinPipe, stdinContent)
+			defer func() { _ = stdinPipe.Close() }()
+			_, _ = io.WriteString(stdinPipe, stdinContent)
 		}()
 	}
 
@@ -235,14 +278,31 @@ func ExecCommandStreaming(
 	defer unregisterProcess(cmd)
 
 	if err := cmd.Start(); err != nil {
+		_ = outW.Close()
+		_ = errW.Close()
+		_ = outR.Close()
+		_ = errR.Close()
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
 
+	// Close our copies of the write ends; the child (and any descendants in its
+	// process group) hold their own. The readers see EOF once those exit.
+	_ = outW.Close()
+	_ = errW.Close()
+
 	// Serialize onLine calls — Go has real concurrency unlike JS's single-threaded
 	// event loop, so we must protect the callback from concurrent goroutine access.
 	var mu sync.Mutex
+	var lastActivity sync.Mutex
+	lastActivityTime := time.Now()
+	updateActivity := func() {
+		lastActivity.Lock()
+		lastActivityTime = time.Now()
+		lastActivity.Unlock()
+	}
 	safeOnLine := func(line string) {
+		updateActivity()
 		mu.Lock()
 		defer mu.Unlock()
 		wrappedOnLine(line)
@@ -262,23 +322,107 @@ func ExecCommandStreaming(
 		}
 	}
 
-	go readLines(stdoutPipe)
-	go readLines(stderrPipe)
+	go readLines(outR)
+	go readLines(errR)
 
+	// Watchdog: kill the process on idle timeout or max wall-clock duration.
+	var idleKilled atomic.Bool
+	var durationKilled atomic.Bool
+	stopWatchdog := make(chan struct{})
+	startTime := time.Now()
+	if IdleTimeout > 0 || MaxTaskDuration > 0 {
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					// Check wall-clock duration first
+					if MaxTaskDuration > 0 && time.Since(startTime) > MaxTaskDuration {
+						elapsed := time.Since(startTime).Round(time.Second)
+						slog.Error("engine max task duration exceeded", "error", fmt.Errorf("running for %s (limit %s)", elapsed, MaxTaskDuration), "command", command, "pid", cmd.Process.Pid)
+						safeOnLine(fmt.Sprintf("[yara] engine running for %s — exceeded max_task_duration of %s, killing process", elapsed, MaxTaskDuration))
+						durationKilled.Store(true)
+						if cmd.Process != nil {
+							_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+						}
+						return
+					}
+					// Check idle timeout
+					if IdleTimeout > 0 {
+						lastActivity.Lock()
+						idle := time.Since(lastActivityTime)
+						lastActivity.Unlock()
+						if idle > IdleTimeout {
+							slog.Error("engine idle watchdog triggered", "error", fmt.Errorf("no output for %s", idle.Round(time.Second)), "command", command, "pid", cmd.Process.Pid)
+							safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
+							idleKilled.Store(true)
+							if cmd.Process != nil {
+								_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+							}
+							return
+						}
+					}
+				case <-stopWatchdog:
+					return
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
+	// Wait for the main process, then reap its process group BEFORE draining the
+	// readers. Child processes (MCP servers, tool subprocesses) can inherit the
+	// pipe write ends and outlive the main process; killing the group makes them
+	// release those ends so the readers see EOF instead of blocking forever. For
+	// a clean exit the group is already empty and cleanupProcessGroup is a no-op.
+	var waitErr error
+	waitDone := make(chan struct{})
+	go func() {
+		waitErr = cmd.Wait()
+		close(waitDone)
+	}()
+
+	<-waitDone
+	cleanupProcessGroup(cmd)
 	<-done
 	<-done
 
-	if err := cmd.Wait(); err != nil {
-		// Check if context was cancelled (signal received)
+	close(stopWatchdog)
+
+	if waitErr != nil {
 		if ctx.Err() != nil {
-			return 130 // Standard exit code for SIGINT
+			return 130
 		}
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		if idleKilled.Load() || durationKilled.Load() {
+			return 124
+		}
+		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
 		return 1
 	}
 	return 0
+}
+
+// cleanupProcessGroup sends SIGTERM then SIGKILL to any surviving members of
+// the process group that was created for the engine subprocess. This catches
+// orphaned MCP servers, language servers, and tool processes that Claude spawned
+// but didn't clean up on exit.
+func cleanupProcessGroup(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	pgid := cmd.Process.Pid
+	if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
+		return
+	}
+	slog.Debug("sent SIGTERM to process group", "pgid", pgid)
+	time.Sleep(500 * time.Millisecond)
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err == nil {
+		slog.Debug("sent SIGKILL to remaining processes", "pgid", pgid)
+	}
 }
 
 // ParseStreamJsonResult parses stream-json NDJSON output for the result message
@@ -295,7 +439,7 @@ func ParseStreamJsonResult(output string) StreamJsonResult {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 		if typeStr != "result" {
 			continue
@@ -308,7 +452,7 @@ func ParseStreamJsonResult(output string) StreamJsonResult {
 		// Extract result text
 		var resultText string
 		if raw, ok := parsed["result"]; ok {
-			json.Unmarshal(raw, &resultText)
+			_ = json.Unmarshal(raw, &resultText)
 		}
 		if resultText != "" {
 			result.Response = resultText
@@ -490,7 +634,24 @@ func FormatCommandError(exitCode int, output string) string {
 				}
 			}
 		}
-		return fmt.Sprintf("Command failed with exit code %d", exitCode)
+		// No structured error/result found — fall through to plain-text handling
+		// so provider messages printed outside the stream-json envelope
+		// (e.g. "You've hit your limit") survive into the error, which the
+		// quota/retryable classifiers depend on.
+		var plain []string
+		for _, l := range lines {
+			if strings.HasPrefix(strings.TrimSpace(l), "{") {
+				continue
+			}
+			plain = append(plain, l)
+		}
+		if len(plain) == 0 {
+			return fmt.Sprintf("Command failed with exit code %d", exitCode)
+		}
+		if len(plain) > 5 {
+			plain = plain[len(plain)-5:]
+		}
+		return fmt.Sprintf("Command failed with exit code %d. Output:\n%s", exitCode, strings.Join(plain, "\n"))
 	}
 
 	// Plain text — show last 5 lines
@@ -558,10 +719,25 @@ func DetectStepFromOutput(line string) string {
 
 // --- Error classification ---
 
+// quotaPatterns match provider-side quota/rate-limit conditions that clear on
+// their own once the provider's reset window elapses. Kept as a strict subset
+// of retryablePatterns so transient errors (network, timeout, overloaded) keep
+// their bounded retry behavior.
+var quotaPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)rate limit`),
+	regexp.MustCompile(`(?i)rate_limit`),
+	regexp.MustCompile(`(?i)hit your limit`),
+	regexp.MustCompile(`(?i)usage limit`),
+	regexp.MustCompile(`(?i)quota`),
+	regexp.MustCompile(`(?i)too many requests`),
+	regexp.MustCompile(`429`),
+}
+
 var retryablePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)rate limit`),
 	regexp.MustCompile(`(?i)rate_limit`),
 	regexp.MustCompile(`(?i)hit your limit`),
+	regexp.MustCompile(`(?i)usage limit`),
 	regexp.MustCompile(`(?i)quota`),
 	regexp.MustCompile(`(?i)too many requests`),
 	regexp.MustCompile(`429`),
@@ -572,6 +748,9 @@ var retryablePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`ETIMEDOUT`),
 	regexp.MustCompile(`ENOTFOUND`),
 	regexp.MustCompile(`(?i)overloaded`),
+	regexp.MustCompile(`(?i)idle.*killing stuck process`),
+	regexp.MustCompile(`(?i)exceeded max_task_duration`),
+	regexp.MustCompile(`exit code 124`),
 }
 
 var fatalPatterns = []*regexp.Regexp{
@@ -592,6 +771,19 @@ var fatalPatterns = []*regexp.Regexp{
 // (rate limit, network error, timeout, etc.).
 func IsRetryableError(errMsg string) bool {
 	for _, p := range retryablePatterns {
+		if p.MatchString(errMsg) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsQuotaError checks if an error message indicates a provider quota or
+// rate-limit condition that will clear once the reset window elapses.
+// Strict subset of IsRetryableError — excludes transient network/timeout
+// errors so callers can apply unbounded waits only to quota exhaustion.
+func IsQuotaError(errMsg string) bool {
+	for _, p := range quotaPatterns {
 		if p.MatchString(errMsg) {
 			return true
 		}

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -35,11 +36,13 @@ func NewStore(dbPath string) (*Store, error) {
 
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	// Add task_file column if missing (safe migration for existing DBs).
-	s.db.Exec(`ALTER TABLE loops ADD COLUMN task_file TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE loops ADD COLUMN task_file TEXT NOT NULL DEFAULT ''`)
+	// Backfill the dedupe index for existing DBs that predate it.
+	_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id)`)
 
 	return s, nil
 }
@@ -75,6 +78,10 @@ func (s *Store) migrate() error {
 
 		CREATE INDEX IF NOT EXISTS idx_events_loop_id ON events(loop_id);
 		CREATE INDEX IF NOT EXISTS idx_events_loop_timestamp ON events(loop_id, timestamp);
+		-- Dedupe guard: INSERT OR IGNORE in SaveEvent relies on this. Needed
+		-- because events are persisted from two paths (bus.Persister and the
+		-- registry subscriber) for resilience.
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id);
 
 		CREATE TABLE IF NOT EXISTS projects (
 			name       TEXT PRIMARY KEY,
@@ -82,7 +89,14 @@ func (s *Store) migrate() error {
 			tracked_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Add deleted_at column if missing (soft-delete support).
+	_, _ = s.db.Exec(`ALTER TABLE loops ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`)
+
+	return nil
 }
 
 // SaveLoop inserts or updates a loop session.
@@ -92,11 +106,18 @@ func (s *Store) SaveLoop(session *LoopSession) error {
 		disconnected = session.DisconnectedAt.Format(time.RFC3339)
 	}
 
+	// tasks_total is updated on conflict too — earlier versions omitted it to
+	// avoid file-sync races overwriting an authoritative total, but the
+	// in-memory invariant (TasksTotal ≥ TasksDone, enforced in
+	// SyncFileTaskCounts) now makes that unnecessary. Additionally clamp at
+	// the SQL level with MAX(…) so any legacy caller that persists an
+	// inconsistent pair cannot produce a "done > total" row on disk.
 	_, err := s.db.Exec(`
 		INSERT INTO loops (id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			state = excluded.state,
+			tasks_total = MAX(excluded.tasks_total, excluded.tasks_done),
 			tasks_done = excluded.tasks_done,
 			tasks_failed = excluded.tasks_failed,
 			input_tokens = excluded.input_tokens,
@@ -113,7 +134,10 @@ func (s *Store) SaveLoop(session *LoopSession) error {
 	return err
 }
 
-// SaveEvent persists a single event.
+// SaveEvent persists a single event. Idempotent: duplicate (id, loop_id) pairs
+// are silently dropped via INSERT OR IGNORE and the unique index on those
+// columns. This lets multiple persistence paths (bus persister, registry
+// subscriber, replay on reconnect) coexist without creating duplicates.
 func (s *Store) SaveEvent(evt events.Event) error {
 	payload, err := json.Marshal(evt.Payload)
 	if err != nil {
@@ -121,26 +145,26 @@ func (s *Store) SaveEvent(evt events.Event) error {
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO events (id, loop_id, type, timestamp, payload) VALUES (?, ?, ?, ?, ?)
+		INSERT OR IGNORE INTO events (id, loop_id, type, timestamp, payload) VALUES (?, ?, ?, ?, ?)
 	`, evt.ID, evt.LoopID, string(evt.Type), evt.Timestamp.Format(time.RFC3339Nano), string(payload))
 	return err
 }
 
 // LoadAllLoops loads all loop sessions from the database.
 func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
-	rows, err := s.db.Query(`SELECT id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file FROM loops ORDER BY registered_at DESC`)
+	rows, err := s.db.Query(`SELECT id, project_dir, project_name, engine, mode, max_parallel, state, registered_at, tasks_total, tasks_done, tasks_failed, input_tokens, output_tokens, disconnected_at, task_file, deleted_at FROM loops ORDER BY registered_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var sessions []*LoopSession
 	for rows.Next() {
 		var (
-			id, projectDir, projectName, engine, mode, state, registeredAt, disconnectedAt, taskFile string
-			maxParallel, tasksTotal, tasksDone, tasksFailed, inputTokens, outputTokens                int
+			id, projectDir, projectName, engine, mode, state, registeredAt, disconnectedAt, taskFile, deletedAt string
+			maxParallel, tasksTotal, tasksDone, tasksFailed, inputTokens, outputTokens                          int
 		)
-		if err := rows.Scan(&id, &projectDir, &projectName, &engine, &mode, &maxParallel, &state, &registeredAt, &tasksTotal, &tasksDone, &tasksFailed, &inputTokens, &outputTokens, &disconnectedAt, &taskFile); err != nil {
+		if err := rows.Scan(&id, &projectDir, &projectName, &engine, &mode, &maxParallel, &state, &registeredAt, &tasksTotal, &tasksDone, &tasksFailed, &inputTokens, &outputTokens, &disconnectedAt, &taskFile, &deletedAt); err != nil {
 			continue
 		}
 
@@ -167,6 +191,11 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 				session.DisconnectedAt = t
 			}
 		}
+		if deletedAt != "" {
+			if t, err := time.Parse(time.RFC3339, deletedAt); err == nil {
+				session.DeletedAt = t
+			}
+		}
 		sessions = append(sessions, session)
 	}
 	return sessions, nil
@@ -175,14 +204,14 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 // LoadEvents loads events for a specific loop.
 func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	if limit <= 0 {
-		limit = 500
+		limit = 5000000
 	}
 
 	rows, err := s.db.Query(`SELECT id, loop_id, type, timestamp, payload FROM events WHERE loop_id = ? ORDER BY timestamp ASC LIMIT ?`, loopID, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var evts []events.Event
 	for rows.Next() {
@@ -209,14 +238,25 @@ func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	return evts, nil
 }
 
-// DeleteLoop removes a loop and all its events.
+// DeleteLoop soft-deletes a loop by setting deleted_at. Events are preserved.
 func (s *Store) DeleteLoop(loopID string) error {
+	_, err := s.db.Exec(`UPDATE loops SET deleted_at = ? WHERE id = ?`,
+		time.Now().Format(time.RFC3339), loopID)
+	return err
+}
+
+// HardDeleteLoop removes a loop and all its events permanently.
+func (s *Store) HardDeleteLoop(loopID string) error {
+	var eventCount int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM events WHERE loop_id = ?`, loopID).Scan(&eventCount)
+	slog.Warn("store: hard-deleting loop and all its events", "loopId", loopID, "eventCount", eventCount)
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	tx.Exec(`DELETE FROM events WHERE loop_id = ?`, loopID)
-	tx.Exec(`DELETE FROM loops WHERE id = ?`, loopID)
+	_, _ = tx.Exec(`DELETE FROM events WHERE loop_id = ?`, loopID)
+	_, _ = tx.Exec(`DELETE FROM loops WHERE id = ?`, loopID)
 	return tx.Commit()
 }
 
@@ -228,7 +268,7 @@ func (s *Store) PruneOld(maxAge time.Duration) (int, error) {
 		return 0, err
 	}
 	// Clean orphaned events.
-	s.db.Exec(`DELETE FROM events WHERE loop_id NOT IN (SELECT id FROM loops)`)
+	_, _ = s.db.Exec(`DELETE FROM events WHERE loop_id NOT IN (SELECT id FROM loops)`)
 
 	n, _ := result.RowsAffected()
 	return int(n), nil
@@ -243,9 +283,20 @@ func (s *Store) TrackProject(name, repoPath string) error {
 	return err
 }
 
-// UntrackProject removes a project from the database.
-func (s *Store) UntrackProject(name string) error {
-	_, err := s.db.Exec(`DELETE FROM projects WHERE name = ?`, name)
+// UntrackProject removes a project and its associated loops/events from the database.
+func (s *Store) UntrackProject(name string, repoPath string) error {
+	// Delete events belonging to loops for this project.
+	_, err := s.db.Exec(`DELETE FROM events WHERE loop_id IN (SELECT id FROM loops WHERE project_dir = ? OR project_name = ?)`, repoPath, name)
+	if err != nil {
+		return err
+	}
+	// Delete loops for this project.
+	_, err = s.db.Exec(`DELETE FROM loops WHERE project_dir = ? OR project_name = ?`, repoPath, name)
+	if err != nil {
+		return err
+	}
+	// Delete the project tracking entry.
+	_, err = s.db.Exec(`DELETE FROM projects WHERE name = ?`, name)
 	return err
 }
 
@@ -255,7 +306,7 @@ func (s *Store) ListProjects() ([]TrackedProject, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var projects []TrackedProject
 	for rows.Next() {

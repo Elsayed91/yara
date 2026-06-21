@@ -5,13 +5,15 @@ import "time"
 // LoopState represents the lifecycle state of a loop.
 type LoopState string
 
+// Loop lifecycle states.
 const (
-	LoopStateRunning   LoopState = "running"
-	LoopStatePaused    LoopState = "paused"
-	LoopStateStopped   LoopState = "stopped"
-	LoopStateCompleted LoopState = "completed"
+	LoopStateRunning      LoopState = "running"
+	LoopStatePaused       LoopState = "paused"
+	LoopStateStopped      LoopState = "stopped"
+	LoopStateCompleted    LoopState = "completed"
 	LoopStateFailed       LoopState = "failed"
 	LoopStateWaitingHuman LoopState = "waiting_human"
+	LoopStatePending      LoopState = "pending" // discovered from file, never started
 )
 
 // LoopCommand is a control command sent to a running loop.
@@ -25,25 +27,26 @@ const (
 
 // LoopSession represents a registered yara loop in the daemon.
 type LoopSession struct {
-	ID           string        `json:"id"`
-	ProjectDir   string        `json:"projectDir"`
-	ProjectName  string        `json:"projectName"`
-	Engine       string        `json:"engine"`
-	Mode         string        `json:"mode"` // "sequential", "parallel", or "pipeline"
-	MaxParallel  int           `json:"maxParallel,omitempty"`
-	State        LoopState     `json:"state"`
-	RegisteredAt time.Time     `json:"registeredAt"`
-	TasksTotal   int           `json:"tasksTotal"`
-	TasksDone    int           `json:"tasksDone"`
-	TasksFailed  int           `json:"tasksFailed"`
-	InputTokens  int           `json:"inputTokens"`
-	OutputTokens int           `json:"outputTokens"`
-	CostUSD      float64       `json:"costUSD"`
+	ID             string         `json:"id"`
+	ProjectDir     string         `json:"projectDir"`
+	ProjectName    string         `json:"projectName"`
+	Engine         string         `json:"engine"`
+	Mode           string         `json:"mode"` // "sequential", "parallel", or "pipeline"
+	MaxParallel    int            `json:"maxParallel,omitempty"`
+	State          LoopState      `json:"state"`
+	RegisteredAt   time.Time      `json:"registeredAt"`
+	TasksTotal     int            `json:"tasksTotal"`
+	TasksDone      int            `json:"tasksDone"`
+	TasksFailed    int            `json:"tasksFailed"`
+	InputTokens    int            `json:"inputTokens"`
+	OutputTokens   int            `json:"outputTokens"`
+	CostUSD        float64        `json:"costUSD"`
 	TaskFile       string         `json:"taskFile,omitempty"`
 	FileState      LoopFileState  `json:"fileState,omitempty"`
 	ActiveAgents   []AgentInfo    `json:"activeAgents,omitempty"`
 	Conflicts      []ConflictInfo `json:"conflicts,omitempty"`
 	DisconnectedAt time.Time      `json:"disconnectedAt,omitempty"`
+	DeletedAt      time.Time      `json:"deletedAt,omitempty"`
 }
 
 // TrackedProject is a pointer to a project tracked in dashboard.db.
@@ -115,12 +118,12 @@ type HumanResponse struct {
 
 // PendingQuestion describes an unanswered human question.
 type PendingQuestion struct {
-	QuestionID string `json:"questionId"`
-	LoopID     string `json:"loopId"`
-	TaskID     string `json:"taskId,omitempty"`
-	TaskTitle  string `json:"taskTitle,omitempty"`
-	Question   string `json:"question"`
-	Urgency    string `json:"urgency,omitempty"`
+	QuestionID string    `json:"questionId"`
+	LoopID     string    `json:"loopId"`
+	TaskID     string    `json:"taskId,omitempty"`
+	TaskTitle  string    `json:"taskTitle,omitempty"`
+	Question   string    `json:"question"`
+	Urgency    string    `json:"urgency,omitempty"`
 	AskedAt    time.Time `json:"askedAt"`
 }
 

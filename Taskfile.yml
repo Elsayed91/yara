@@ -51,6 +51,14 @@ tasks:
         echo "Version: {{.VERSION}}"
         echo "Package: {{.PKG}}"
 
+  refresh:
+    desc: Rebuild binary and update global symlink
+    cmds:
+      - cd web && npx vite build
+      - go build -ldflags "{{.LDFLAGS}}" -o bin/{{.BINARY}} {{.PKG}}
+      - ln -sf {{.ROOT_DIR}}/bin/{{.BINARY}} ~/.local/bin/{{.BINARY}}
+      - echo "{{.BINARY}} $(./bin/{{.BINARY}} --version) → ~/.local/bin/{{.BINARY}}"
+
   # --- Dev server ---
 
   rerun:

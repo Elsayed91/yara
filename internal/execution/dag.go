@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/Elsayed91/yara/internal/dag"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/git"
+	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
@@ -17,6 +19,12 @@ import (
 // and as each completes, newly-ready tasks are dispatched.
 func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
+
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
 
 	// The task source must support DAG mode.
 	dagSource, ok := opts.TaskSource.(tasks.DAGTaskSource)
@@ -68,21 +76,13 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 		return result, nil
 	}
 
-	// Determine isolation mode (worktree vs sandbox).
-	effectiveUseSandbox := opts.UseSandbox
-	if !effectiveUseSandbox && !git.CanUseWorktrees(opts.WorkDir) {
-		ui.LogWarn("Worktrees unavailable in this repo; falling back to sandbox mode.")
-		effectiveUseSandbox = true
+	if !git.CanUseWorktrees(opts.WorkDir) {
+		return result, fmt.Errorf("DAG mode requires git worktrees, but they are unavailable in this repo")
 	}
 
-	var isolationBase string
-	if effectiveUseSandbox {
-		isolationBase, err = GetSandboxBase(opts.WorkDir)
-	} else {
-		isolationBase, err = git.GetWorktreeBase(opts.WorkDir)
-	}
+	isolationBase, err := git.GetWorktreeBase(opts.WorkDir)
 	if err != nil {
-		return result, fmt.Errorf("get isolation base: %w", err)
+		return result, fmt.Errorf("get worktree base: %w", err)
 	}
 
 	// Save starting branch for merge phase.
@@ -201,42 +201,74 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 			inFlight[id] = true
 		}
 
-		// Run agents in parallel via result channel.
-		resultCh := make(chan ParallelAgentResult, len(assignments))
+		// Run pre_task hooks for each assignment; skip tasks whose hooks fail.
+		ctx := context.Background()
+		var launchable []agentAssignment
 		for _, a := range assignments {
-			go func(assign agentAssignment) {
-				runInSandbox := func() ParallelAgentResult {
-					sandboxBase, sbErr := GetSandboxBase(opts.WorkDir)
-					if sbErr != nil {
-						return ParallelAgentResult{
-							Task:     assign.task,
-							AgentNum: assign.agentNum,
-							Error:    sbErr.Error(),
+			hookCfg := hooks.ResolveConfig(opts.Hooks, opts.LoopHooks, a.task.Hooks, a.task.SkipHooks)
+			if !hookCfg.SkipHooks && len(hookCfg.PreTask) > 0 {
+				hookEnv := hooks.HookEnv{
+					TaskID:    a.task.ID,
+					TaskTitle: a.task.Title,
+					WorkDir:   opts.WorkDir,
+					Engine:    a.engine.Name(),
+					LoopID:    eventLoopID,
+				}
+				if a.model != "" {
+					hookEnv.Model = a.model
+				}
+				emitEvent("hook.started", map[string]any{
+					"hookType": string(hooks.HookPreTask),
+					"taskId":   a.task.ID,
+				})
+				preResult := hooks.Run(ctx, hooks.HookPreTask, hookCfg.PreTask, opts.WorkDir, hookEnv, hookCfg.Timeout)
+				if !preResult.Passed {
+					failedCmd := preResult.FailedCommand()
+					failOutput := ""
+					if failedCmd != nil {
+						failOutput = failedCmd.Output
+					}
+					emitEvent("hook.failed", map[string]any{
+						"hookType": string(hooks.HookPreTask),
+						"taskId":   a.task.ID,
+						"output":   truncateOutput(failOutput, 1000),
+					})
+					ui.LogWarn(fmt.Sprintf("Pre-task hook failed for %q, marking as failed", a.task.Title))
+					delete(inFlight, a.task.ID)
+					failed[a.task.ID] = true
+					result.TasksFailed++
+					if markErr := opts.TaskSource.MarkComplete(a.task.ID); markErr != nil {
+						ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
+					}
+					// Block descendants.
+					for _, descID := range graph.Descendants(a.task.ID) {
+						if !completed[descID] && !blocked[descID] {
+							blocked[descID] = true
+							result.TasksFailed++
+							ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q hook failed", taskByID[descID].Title, a.task.Title))
+							emitEvent("task.blocked", map[string]any{
+								"taskId":         descID,
+								"taskTitle":      taskByID[descID].Title,
+								"blockedBy":      a.task.ID,
+								"blockedByTitle": a.task.Title,
+							})
 						}
 					}
-					return runAgentInSandbox(agentSandboxOptions{
-						Engine:         assign.engine,
-						Task:           assign.task,
-						AgentNum:       assign.agentNum,
-						SandboxBase:    sandboxBase,
-						OriginalDir:    opts.WorkDir,
-						TaskSourceType: opts.TaskSourceType,
-						TaskFile:       opts.TaskFile,
-						TaskIsFolder:   opts.TaskIsFolder,
-						MaxRetries:     opts.MaxRetries,
-						RetryDelay:     opts.RetryDelay,
-						BrowserEnabled: opts.BrowserEnabled,
-						ModelOverride:  assign.model,
-						EngineArgs:     opts.EngineArgs,
-					})
+					continue
 				}
+				emitEvent("hook.passed", map[string]any{
+					"hookType": string(hooks.HookPreTask),
+					"taskId":   a.task.ID,
+				})
+			}
+			launchable = append(launchable, a)
+		}
 
-				if effectiveUseSandbox {
-					resultCh <- runInSandbox()
-					return
-				}
-
-				res := runAgentInWorktree(agentWorktreeOptions{
+		// Run agents in parallel via result channel.
+		resultCh := make(chan ParallelAgentResult, len(launchable))
+		for _, a := range launchable {
+			go func(assign agentAssignment) {
+				resultCh <- runAgentInWorktree(agentWorktreeOptions{
 					Engine:         assign.engine,
 					Task:           assign.task,
 					AgentNum:       assign.agentNum,
@@ -252,56 +284,18 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 					ModelOverride:  assign.model,
 					EngineArgs:     opts.EngineArgs,
 				})
-
-				if shouldFallbackToSandbox(res.Error) {
-					ui.LogWarn(fmt.Sprintf("Agent %d: Worktree unavailable, retrying in sandbox mode.", assign.agentNum))
-					if res.WorktreeDir != "" {
-						git.CleanupAgentWorktree(res.WorktreeDir, res.BranchName, opts.WorkDir)
-					}
-					resultCh <- runInSandbox()
-					return
-				}
-
-				resultCh <- res
 			}(a)
 		}
 
 		// Collect results for this wave.
-		for range assignments {
+		for range launchable {
 			agentResult := <-resultCh
 
 			task := agentResult.Task
-			agentNum := agentResult.AgentNum
 			worktreeDir := agentResult.WorktreeDir
 			aiResult := agentResult.Result
 			branchName := agentResult.BranchName
 			failureReason := agentResult.Error
-			agentUsedSandbox := agentResult.UsedSandbox
-
-			// Sandbox commit phase.
-			if failureReason == "" && aiResult != nil && aiResult.Success && agentUsedSandbox && worktreeDir != "" {
-				modifiedFiles, modErr := GetModifiedFiles(worktreeDir, opts.WorkDir, nil)
-				if modErr != nil {
-					failureReason = modErr.Error()
-				} else if len(modifiedFiles) > 0 {
-					commitResult := CommitSandboxChanges(
-						opts.WorkDir,
-						modifiedFiles,
-						worktreeDir,
-						task.Title,
-						agentNum,
-						originalBaseBranch,
-					)
-					if commitResult.Success {
-						branchName = commitResult.BranchName
-					} else {
-						failureReason = commitResult.Error
-						if failureReason == "" {
-							failureReason = "Failed to commit sandbox changes"
-						}
-					}
-				}
-			}
 
 			// Remove from in-flight.
 			delete(inFlight, task.ID)
@@ -332,9 +326,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 						descTask := taskByID[descID]
 						ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q failed", descTask.Title, task.Title))
 						emitEvent("task.blocked", map[string]any{
-							"taskId":       descID,
-							"taskTitle":    descTask.Title,
-							"blockedBy":    task.ID,
+							"taskId":         descID,
+							"taskTitle":      descTask.Title,
+							"blockedBy":      task.ID,
 							"blockedByTitle": task.Title,
 						})
 					}
@@ -346,18 +340,25 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TotalInputTokens += aiResult.InputTokens
 				result.TotalOutputTokens += aiResult.OutputTokens
 
-				// Compute diff.
+				// Compute diff. The branch lives in the worktree directory.
 				var diffContent string
 				var diffStatsMap map[string]any
 				if branchName != "" && originalBaseBranch != "" {
-					diffContent, _ = git.GetDiffBetween(opts.WorkDir, originalBaseBranch, branchName)
-					filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, originalBaseBranch, branchName)
+					diffDir := opts.WorkDir
+					if worktreeDir != "" {
+						diffDir = worktreeDir
+					}
+					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
+					filesChanged, insertions, deletions, _ := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
 					diffStatsMap = map[string]any{
 						"filesChanged": filesChanged,
 						"insertions":   insertions,
 						"deletions":    deletions,
 					}
 				}
+
+				// Check HITL approval gates.
+				CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
 
 				emitEvent("task.completed", map[string]any{
 					"taskId":       task.ID,
@@ -414,9 +415,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 						descTask := taskByID[descID]
 						ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q failed", descTask.Title, task.Title))
 						emitEvent("task.blocked", map[string]any{
-							"taskId":       descID,
-							"taskTitle":    descTask.Title,
-							"blockedBy":    task.ID,
+							"taskId":         descID,
+							"taskTitle":      descTask.Title,
+							"blockedBy":      task.ID,
 							"blockedByTitle": task.Title,
 						})
 					}
@@ -424,19 +425,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TasksFailed += newlyBlocked
 			}
 
-			// Cleanup worktree/sandbox.
+			// Cleanup worktree.
 			if worktreeDir != "" && !opts.SkipCleanup {
-				if agentUsedSandbox {
-					if failureReason != "" {
-						ui.LogWarn(fmt.Sprintf("Sandbox preserved for manual review: %s", worktreeDir))
-					} else {
-						if cleanErr := CleanupSandbox(worktreeDir); cleanErr != nil {
-							ui.LogDebug(fmt.Sprintf("Failed to cleanup sandbox: %s", cleanErr))
-						}
-					}
-				} else {
-					git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
-				}
+				_, _ = git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
 			}
 		}
 

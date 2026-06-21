@@ -12,8 +12,8 @@ import (
 func TestRunWithInit(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
-	defer os.Chdir(oldWd)
-	os.Chdir(tempDir)
+	defer func() { _ = os.Chdir(oldWd) }()
+	_ = os.Chdir(tempDir)
 
 	result := &cli.ParseResult{
 		InitMode: true,
@@ -35,8 +35,8 @@ func TestRunWithInit(t *testing.T) {
 func TestRunWithShowConfig(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
-	defer os.Chdir(oldWd)
-	os.Chdir(tempDir)
+	defer func() { _ = os.Chdir(oldWd) }()
+	_ = os.Chdir(tempDir)
 
 	// Initialize first
 	_ = os.MkdirAll(".yara", 0o755)
@@ -73,8 +73,8 @@ notifications:
 func TestRunWithAddRule(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
-	defer os.Chdir(oldWd)
-	os.Chdir(tempDir)
+	defer func() { _ = os.Chdir(oldWd) }()
+	_ = os.Chdir(tempDir)
 
 	// Initialize first
 	_ = os.MkdirAll(".yara", 0o755)
@@ -126,7 +126,7 @@ func TestRunWithInvalidDirectory(t *testing.T) {
 
 	// Save original working directory
 	oldWd, _ := os.Getwd()
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	// Try to change to a non-existent directory
 	// This test validates that run() properly handles os.Getwd() errors
@@ -139,7 +139,7 @@ func TestRunWithInvalidDirectory(t *testing.T) {
 
 	// Create a temp directory, change to it, then delete it
 	tempDir := t.TempDir()
-	os.Chdir(tempDir)
+	_ = os.Chdir(tempDir)
 	// The temp directory will be cleaned up automatically,
 	// but we're already in it, so os.Getwd() should still work
 	// This test just verifies the structure is correct

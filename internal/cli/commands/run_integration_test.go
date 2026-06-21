@@ -36,13 +36,13 @@ func TestRunLoopIntegration_MarkdownTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
 	options.AIEngine = "claude"
-	options.TaskFile =prdPath
+	options.TaskFile = prdPath
 	options.AutoCommit = false
 	options.Verbose = false
 	options.MaxRetries = 1
@@ -95,8 +95,8 @@ func TestRunLoopIntegration_JSONTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -179,8 +179,8 @@ exit 1
 	}
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", tmpDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", tmpDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -235,13 +235,13 @@ func TestRunLoopIntegration_InvalidConfig(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
 	options.AIEngine = "claude"
-	options.TaskFile =prdPath
+	options.TaskFile = prdPath
 	options.AutoCommit = false
 	options.Verbose = false
 
@@ -281,13 +281,13 @@ func TestRunLoopIntegration_NoTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
 	options.AIEngine = "claude"
-	options.TaskFile =prdPath
+	options.TaskFile = prdPath
 	options.AutoCommit = false
 	options.Verbose = false
 
@@ -314,7 +314,7 @@ func TestRunLoopIntegration_MissingPRDFile(t *testing.T) {
 	// Setup runtime options with nonexistent PRD file
 	options := config.DefaultRuntimeOptions()
 	options.AIEngine = "claude"
-	options.TaskFile =filepath.Join(workDir, "nonexistent.md")
+	options.TaskFile = filepath.Join(workDir, "nonexistent.md")
 	options.AutoCommit = false
 	options.Verbose = false
 
@@ -346,7 +346,7 @@ func TestRunLoopIntegration_EngineNotAvailable(t *testing.T) {
 	// Setup runtime options with non-existent engine
 	options := config.DefaultRuntimeOptions()
 	options.AIEngine = "nonexistent-engine-xyz"
-	options.TaskFile =prdPath
+	options.TaskFile = prdPath
 	options.AutoCommit = false
 	options.Verbose = false
 

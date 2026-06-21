@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
@@ -51,8 +54,14 @@ func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
 			FileState:   string(l.FileState),
 			CostUSD:     l.CostUSD,
 		}
+		if !l.RegisteredAt.IsZero() {
+			ls.RegisteredAt = l.RegisteredAt.Format(time.RFC3339)
+		}
 		if !l.DisconnectedAt.IsZero() {
 			ls.DisconnectedAt = l.DisconnectedAt.Format(time.RFC3339)
+		}
+		if !l.DeletedAt.IsZero() {
+			ls.DeletedAt = l.DeletedAt.Format(time.RFC3339)
 		}
 		summaries[i] = ls
 	}
@@ -67,6 +76,21 @@ func (s *Server) handleDashboardWS(w http.ResponseWriter, r *http.Request) {
 	select {
 	case client.send <- data:
 	default:
+	}
+
+	// Send current discovered task files so the client doesn't have to wait
+	// for the next scanner tick (up to 5 s) to see them.
+	if discovered := s.scanner.GetDiscovered(); len(discovered) > 0 {
+		discoveredMsg := map[string]any{
+			"type":       "discovered",
+			"discovered": discovered,
+		}
+		if dData, err := json.Marshal(discoveredMsg); err == nil {
+			select {
+			case client.send <- dData:
+			default:
+			}
+		}
 	}
 
 	go client.writePump()
@@ -89,7 +113,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		slog.Debug("internal ws upgrade failed", "error", err)
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// Wait for registration message.
 	var regMsg internalWSMessage
@@ -117,22 +141,38 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Assign loop ID and pre-register in the registry so the command channel
-	// exists before the async event bus processes the registration event.
-	loopID := fmt.Sprintf("loop-%d", time.Now().UnixNano())
+	// Assign loop ID. If this is a continuation of a stopped loop, reuse
+	// the original ID so the dashboard shows a single unified loop.
+	loopID := regPayload.ContinueLoopID
+	if loopID == "" {
+		loopID = deriveLoopID(regPayload.TaskFile, regPayload.ProjectDir, s.registry)
+	}
 
-	s.registry.Register(&daemon.LoopSession{
-		ID:           loopID,
-		ProjectDir:   regPayload.ProjectDir,
-		ProjectName:  regPayload.ProjectName,
-		Engine:       regPayload.Engine,
-		Mode:         regPayload.Mode,
-		MaxParallel:  regPayload.MaxParallel,
-		TasksTotal:   regPayload.TaskCount,
-		TaskFile:     regPayload.TaskFile,
-		State:        daemon.LoopStateRunning,
-		RegisteredAt: time.Now(),
-	})
+	// For continued or pending loops, update the existing session.
+	// For new loops, register a fresh session.
+	if existing, ok := s.registry.Get(loopID); ok && (regPayload.ContinueLoopID != "" || existing.State == daemon.LoopStatePending) {
+		existing.State = daemon.LoopStateRunning
+		existing.Engine = regPayload.Engine
+		existing.Mode = regPayload.Mode
+		existing.MaxParallel = regPayload.MaxParallel
+		existing.TasksTotal = regPayload.TaskCount
+		existing.TaskFile = regPayload.TaskFile
+		existing.RegisteredAt = time.Now()
+		s.registry.Register(existing)
+	} else {
+		s.registry.Register(&daemon.LoopSession{
+			ID:           loopID,
+			ProjectDir:   regPayload.ProjectDir,
+			ProjectName:  regPayload.ProjectName,
+			Engine:       regPayload.Engine,
+			Mode:         regPayload.Mode,
+			MaxParallel:  regPayload.MaxParallel,
+			TasksTotal:   regPayload.TaskCount,
+			TaskFile:     regPayload.TaskFile,
+			State:        daemon.LoopStateRunning,
+			RegisteredAt: time.Now(),
+		})
+	}
 
 	// Get command channel (guaranteed to exist after Register).
 	cmdCh := s.registry.CommandChan(loopID)
@@ -159,7 +199,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName)
+	slog.Info("loop registered", "loopId", loopID, "project", regPayload.ProjectName, "tasks", regPayload.TaskCount)
 
 	// Forward commands to the loop in a goroutine.
 	done := make(chan struct{})
@@ -202,10 +242,13 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 			// Parse the event — payload comes as raw JSON.
 			var evt events.Event
 			if err := json.Unmarshal(msg.Event, &evt); err != nil {
-				slog.Debug("internal ws: bad event", "error", err)
+				slog.Error("server unmarshal event failed", "error", err, "loopId", loopID)
 				continue
 			}
 			evt.LoopID = loopID
+			if evt.Type.IsSummaryEvent() {
+				slog.Debug("server received", "event", string(evt.Type), "loop", loopID, "id", evt.ID)
+			}
 			s.bus.Publish(evt)
 		}
 	}
@@ -231,11 +274,6 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 	slog.Info("loop deregistered", "loopId", loopID)
 }
 
-// handleGetLoopEventsEmpty is used when events are nil (empty array response).
-func emptySlice[T any]() []T {
-	return []T{}
-}
-
 // handleResolveConflictAI triggers AI-based conflict resolution.
 func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request) {
 	conflictID := r.PathValue("id")
@@ -250,4 +288,46 @@ func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// deriveLoopID builds a human-readable loop ID from the task file name
+// (e.g. "features/auth.yaml" → "auth"). Reuses an existing ID if it belongs
+// to the same project (pending or stopped). Appends a suffix on cross-project collision.
+func deriveLoopID(taskFile, projectDir string, registry *daemon.Registry) string {
+	base := ""
+	if taskFile != "" {
+		base = filepath.Base(taskFile)
+		ext := filepath.Ext(base)
+		if ext != "" {
+			base = strings.TrimSuffix(base, ext)
+		}
+		base = strings.Trim(slugRe.ReplaceAllString(strings.ToLower(base), "-"), "-")
+	}
+	if base == "" {
+		base = "loop"
+	}
+
+	// No collision → use as-is.
+	existing, exists := registry.Get(base)
+	if !exists {
+		return base
+	}
+	// Reuse if existing session belongs to the same project (pending or restarting).
+	if existing.ProjectDir == projectDir {
+		return base
+	}
+
+	// Cross-project collision — find a unique suffix, preferring same-project reuse.
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("%s-%d", base, i)
+		ex, exists := registry.Get(candidate)
+		if !exists {
+			return candidate
+		}
+		if ex.ProjectDir == projectDir {
+			return candidate
+		}
+	}
 }

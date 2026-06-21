@@ -10,6 +10,11 @@ type Noop struct{}
 
 var _ EventSink = (*Noop)(nil)
 
-func (n *Noop) Emit(_ events.Event)                  {}
+// Emit discards the event.
+func (n *Noop) Emit(_ events.Event) {}
+
+// CommandChan returns nil — a no-op sink receives no commands.
 func (n *Noop) CommandChan() <-chan daemon.LoopCommand { return nil }
-func (n *Noop) Close()                                {}
+
+// Close is a no-op.
+func (n *Noop) Close() {}

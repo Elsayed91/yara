@@ -68,7 +68,6 @@ func ShowConfig(workDir string) error {
 	}
 	fmt.Println()
 
-
 	fmt.Println(bold.Sprint("Rules:"))
 	if len(profile.Rules) > 0 {
 		for _, rule := range profile.Rules {

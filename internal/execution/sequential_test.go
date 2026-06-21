@@ -112,7 +112,7 @@ func (m *seqMockEngine) Execute(prompt string, workDir string, options *engine.E
 }
 
 func (m *seqMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // seqCaptureOptsEngine captures engine options for verification.
@@ -138,7 +138,7 @@ func (e *seqCaptureOptsEngine) Execute(prompt string, workDir string, options *e
 }
 
 func (e *seqCaptureOptsEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // setupSeqTestWorkDir creates a temp dir with .yar directory and progress file.
@@ -256,8 +256,8 @@ func TestRunSequential_DryRun(t *testing.T) {
 	if eng.callCount != 0 {
 		t.Errorf("engine called %d times, want 0", eng.callCount)
 	}
-	if result.TasksCompleted != 0 {
-		t.Errorf("TasksCompleted = %d, want 0 (dry run)", result.TasksCompleted)
+	if result.TasksCompleted != 1 {
+		t.Errorf("TasksCompleted = %d, want 1 (dry run still counts completions)", result.TasksCompleted)
 	}
 }
 
@@ -320,12 +320,14 @@ func TestRunSequential_NonRetryableFailure(t *testing.T) {
 	if result.TasksFailed != 1 {
 		t.Errorf("TasksFailed = %d, want 1", result.TasksFailed)
 	}
-	if result.TasksCompleted != 1 {
-		t.Errorf("TasksCompleted = %d, want 1", result.TasksCompleted)
+	// Non-retryable, non-fatal errors abort the loop. The failing task is NOT
+	// marked complete so a subsequent continue can retry it; the next task is
+	// not executed because the loop aborted.
+	if result.TasksCompleted != 0 {
+		t.Errorf("TasksCompleted = %d, want 0", result.TasksCompleted)
 	}
-	// The failing task should be marked complete to prevent infinite retry
-	if len(ts.completed) != 2 {
-		t.Errorf("completed (marked) = %d, want 2", len(ts.completed))
+	if len(ts.completed) != 0 {
+		t.Errorf("completed (marked) = %d, want 0 (failed tasks must not be marked complete)", len(ts.completed))
 	}
 }
 
@@ -637,21 +639,6 @@ func TestRunSequential_MonitorCallbacks(t *testing.T) {
 	disableSeqSleep(t)
 	workDir := setupSeqTestWorkDir(t)
 
-	var metaCalls []string
-	var statusCalls []string
-	origMeta := writeAgentMetaFn
-	origStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {
-		metaCalls = append(metaCalls, fmt.Sprintf("%s:%s:%s:%d", agentID, task, status, agentNum))
-	}
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	t.Cleanup(func() {
-		writeAgentMetaFn = origMeta
-		updateAgentStatusFn = origStatus
-	})
-
 	ts := newSeqMockTaskSource([]tasks.Task{
 		{ID: "1", Title: "Monitor task"},
 	})
@@ -669,12 +656,6 @@ func TestRunSequential_MonitorCallbacks(t *testing.T) {
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(metaCalls) != 1 || metaCalls[0] != "seq:Monitor task:running:1" {
-		t.Errorf("metaCalls = %v, want [seq:Monitor task:running:1]", metaCalls)
-	}
-	if len(statusCalls) != 1 || statusCalls[0] != "seq:done" {
-		t.Errorf("statusCalls = %v, want [seq:done]", statusCalls)
 	}
 }
 
@@ -734,7 +715,7 @@ func TestHandleTaskError_RetryableExceedsMax(t *testing.T) {
 
 	// Record deferrals to exceed max
 	for i := 0; i < 3; i++ {
-		RecordDeferredTask(tasks.TaskSourceYAML, task, workDir, "")
+		_, _ = RecordDeferredTask(tasks.TaskSourceYAML, task, workDir, "")
 	}
 
 	result := ExecutionResult{}
@@ -791,14 +772,17 @@ func TestHandleTaskError_NonRetryableNonFatal(t *testing.T) {
 		MaxRetries: 3,
 	}, &tasks.Task{ID: "1", Title: "T"}, &result, spinner, "some random error")
 
-	if action != actionContinue {
-		t.Errorf("expected actionContinue, got %d", action)
+	// Non-retryable, non-fatal errors must abort the loop rather than silently
+	// marking the task complete — marking complete would corrupt the task file
+	// by claiming a failed task succeeded.
+	if action != actionAbortLoop {
+		t.Errorf("expected actionAbortLoop, got %d", action)
 	}
 	if result.TasksFailed != 1 {
 		t.Errorf("TasksFailed = %d, want 1", result.TasksFailed)
 	}
-	if len(ts.completed) != 1 {
-		t.Errorf("completed = %d, want 1", len(ts.completed))
+	if len(ts.completed) != 0 {
+		t.Errorf("completed = %d, want 0 (failed tasks must not be marked complete)", len(ts.completed))
 	}
 }
 
@@ -916,5 +900,5 @@ func (e *seqIntegrationEngine) Execute(prompt string, workDir string, options *e
 }
 
 func (e *seqIntegrationEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }

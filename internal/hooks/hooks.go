@@ -72,7 +72,7 @@ type HookEnv struct {
 	TaskID       string
 	TaskTitle    string
 	WorkDir      string
-	DiffFile     string   // path to diff file (post_task only)
+	DiffFile     string // path to diff file (post_task only)
 	FilesChanged []string
 	Attempt      int
 	FixAttempt   int

@@ -6,7 +6,6 @@ import (
 	"math/rand"
 	"time"
 
-	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
@@ -24,6 +23,24 @@ type RetryOptions struct {
 	MaxDelay *float64
 	// Jitter adds random jitter to delay (default: true).
 	Jitter *bool
+	// QuotaWait, when true, makes WithRetry loop indefinitely on quota/rate-limit
+	// errors (classified by IsQuotaError) using a fixed QuotaCheckInterval instead
+	// of consuming attempts against MaxRetries. Transient errors keep bounded retry
+	// behavior. IsQuotaError must be non-nil when QuotaWait is true, otherwise the
+	// quota path is skipped and errors fall through to standard retry.
+	QuotaWait bool
+	// QuotaCheckInterval is the seconds between quota-wait retries (default 1800 = 30min).
+	QuotaCheckInterval float64
+	// IsQuotaError classifies errors as quota-specific. Injected by the caller
+	// (engine.IsQuotaError) to keep this package free of engine imports.
+	IsQuotaError func(errMsg string) bool
+}
+
+func retryOptQuotaCheckInterval(opts RetryOptions) float64 {
+	if opts.QuotaCheckInterval > 0 {
+		return opts.QuotaCheckInterval
+	}
+	return 1800 // 30 minutes
 }
 
 func retryOptExponentialBackoff(opts RetryOptions) bool {
@@ -84,6 +101,9 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 	maxDelayMs := maxDelay * 1000
 	var lastErr error
 
+	quotaWaitEnabled := opts.QuotaWait && opts.IsQuotaError != nil
+	quotaIntervalMs := int(retryOptQuotaCheckInterval(opts) * 1000)
+
 	for attempt := 1; attempt <= opts.MaxRetries; attempt++ {
 		result, err := fn()
 		if err == nil {
@@ -91,10 +111,22 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 		}
 
 		lastErr = err
+		errorMsg := lastErr.Error()
+
+		// Quota-wait path: don't count against MaxRetries — wait the fixed
+		// interval and retry indefinitely until the provider quota clears.
+		if quotaWaitEnabled && opts.IsQuotaError(errorMsg) {
+			ui.LogWarn(fmt.Sprintf("Provider quota hit, waiting %.0fs before retry: %s",
+				float64(quotaIntervalMs)/1000, errorMsg))
+			if opts.OnRetry != nil {
+				opts.OnRetry(attempt, errorMsg, quotaIntervalMs)
+			}
+			Sleep(time.Duration(quotaIntervalMs) * time.Millisecond)
+			attempt-- // don't consume a retry slot for quota waits
+			continue
+		}
 
 		if attempt < opts.MaxRetries {
-			errorMsg := lastErr.Error()
-
 			// Calculate delay with exponential backoff
 			var delayMs int
 			if exponentialBackoff {
@@ -117,15 +149,5 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 	if lastErr != nil {
 		return *new(T), lastErr
 	}
-	return *new(T), fmt.Errorf("All retry attempts failed")
-}
-
-// IsRetryableError delegates to engine.IsRetryableError to avoid pattern duplication.
-func IsRetryableError(errStr string) bool {
-	return engine.IsRetryableError(errStr)
-}
-
-// IsFatalError delegates to engine.IsFatalError to avoid pattern duplication.
-func IsFatalError(errStr string) bool {
-	return engine.IsFatalError(errStr)
+	return *new(T), fmt.Errorf("all retry attempts failed")
 }

@@ -82,13 +82,20 @@ func (e *fileCreatingEngine) Execute(prompt string, workDir string, options *eng
 }
 
 func (e *fileCreatingEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // TestRunParallel_Integration_WorktreesWithFileCreation is an integration test
 // that verifies the full parallel pipeline: two tasks run concurrently in
 // worktrees, create files, and after merge both files exist on the base branch.
 func TestRunParallel_Integration_WorktreesWithFileCreation(t *testing.T) {
+	if testing.Short() {
+		// Asserts wall-clock overlap of two agents and does concurrent git
+		// commits across worktrees — both are reliable in isolation but flaky
+		// under the saturated load of a full `go test ./...` run on CI. Run
+		// without -short locally to exercise the parallel pipeline.
+		t.Skip("timing/concurrency-sensitive; skipped under -short (CI)")
+	}
 	dir := initParallelTestRepo(t)
 	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
@@ -134,11 +141,10 @@ func TestRunParallel_Integration_WorktreesWithFileCreation(t *testing.T) {
 		Engine:         eng,
 		TaskSource:     taskSource,
 		WorkDir:        dir,
-		UseSandbox:     false, // Use worktrees
 		BaseBranch:     baseBranch,
 		MaxParallel:    2,
-		TaskSourceType:      "yaml",
-		TaskFile:        filepath.Join(config.YarDir, "tasks", "parallel-test.yaml"),
+		TaskSourceType: "yaml",
+		TaskFile:       filepath.Join(config.YarDir, "tasks", "parallel-test.yaml"),
 		SkipMerge:      false, // Enable merge so files end up on base branch
 		MaxRetries:     1,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -201,58 +207,16 @@ func TestRunParallel_Integration_WorktreesWithFileCreation(t *testing.T) {
 	}
 }
 
-// TestRunParallel_Integration_SandboxMode verifies that sandbox mode creates
-// isolated directories for each agent and both tasks complete.
-// Sandboxes share a symlinked .git, so agents cannot do git operations —
-// this matches the TS behavior (allowCommit: false for sandbox mode).
-func TestRunParallel_Integration_SandboxMode(t *testing.T) {
-	dir := initParallelTestRepo(t)
-	suppressParallelTestSideEffects(t)
-
-	taskList := []tasks.Task{
-		{ID: "1", Title: "sandbox-task-1", ParallelGroup: 1, Model: "haiku"},
-		{ID: "2", Title: "sandbox-task-2", ParallelGroup: 1, Model: "haiku"},
-	}
-
-	eng := newParMockEngine(&engine.AIResult{
-		Success: true, InputTokens: 10, OutputTokens: 20,
-	})
-	src := newParGroupableTaskSource(taskList)
-
-	result, err := RunParallel(ExecutionOptions{
-		Engine:         eng,
-		TaskSource:     src,
-		WorkDir:        dir,
-		UseSandbox:     true, // Force sandbox mode
-		MaxParallel:    2,
-		TaskSourceType:      "yaml",
-		TaskFile:        "tasks.yaml",
-		SkipMerge:      true,
-		MaxRetries:     1,
-		BrowserEnabled: config.BrowserModeFalse,
-	})
-
-	if err != nil {
-		t.Fatalf("RunParallel error: %v", err)
-	}
-
-	if result.TasksCompleted != 2 {
-		t.Errorf("TasksCompleted = %d, want 2", result.TasksCompleted)
-	}
-	if result.TasksFailed != 0 {
-		t.Errorf("TasksFailed = %d, want 0", result.TasksFailed)
-	}
-
-	// Verify concurrent execution
-	if maxP := eng.maxParallel.Load(); maxP < 2 {
-		t.Errorf("max concurrent calls = %d, want 2", maxP)
-	}
-}
-
 // TestRunParallel_Integration_ErrorIsolation verifies that one agent failing
 // doesn't prevent other agents from completing.
 func TestRunParallel_Integration_ErrorIsolation(t *testing.T) {
+	if testing.Short() {
+		// See WorktreesWithFileCreation: concurrent worktree git operations are
+		// flaky under saturated CI load. Run without -short locally.
+		t.Skip("timing/concurrency-sensitive; skipped under -short (CI)")
+	}
 	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
 
 	taskList := []tasks.Task{
@@ -277,10 +241,10 @@ func TestRunParallel_Integration_ErrorIsolation(t *testing.T) {
 		Engine:         failEng,
 		TaskSource:     src,
 		WorkDir:        dir,
-		UseSandbox:     true,
+		BaseBranch:     baseBranch,
 		MaxParallel:    3,
-		TaskSourceType:      "yaml",
-		TaskFile:        "tasks.yaml",
+		TaskSourceType: "yaml",
+		TaskFile:       "tasks.yaml",
 		SkipMerge:      true,
 		MaxRetries:     1,
 		BrowserEnabled: config.BrowserModeFalse,

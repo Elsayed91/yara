@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import type { YaraEvent } from '../../types/events';
+import { RichEditDiff, RichWriteContent } from './RichContent';
 
-function formatTimestamp(ts: string) {
-  const d = new Date(ts);
-  return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export function formatTimestamp(ts: string): string {
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 /** Format tool input for display — extract the key field, not raw JSON */
-function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string } {
+export function formatToolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; filePath: string; oldStr: string; newStr: string; content: string } {
   const tool = String(payload.tool ?? '');
   let input = payload.input;
 
@@ -17,7 +23,7 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
   }
 
   if (!input || typeof input !== 'object') {
-    return { tool, summary: String(input ?? ''), detail: '' };
+    return { tool, summary: String(input ?? ''), detail: '', filePath: '', oldStr: '', newStr: '', content: '' };
   }
 
   const obj = input as Record<string, unknown>;
@@ -50,6 +56,17 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
   } else if (tool === 'Grep' && pattern) {
     detail = `pattern: ${pattern}`;
     if (filePath) detail += `\npath: ${filePath}`;
+  } else if (tool === 'TodoWrite' && Array.isArray(obj.todos)) {
+    const todos = obj.todos as Array<Record<string, unknown>>;
+    summary = `${todos.length} item${todos.length === 1 ? '' : 's'}`;
+    const statusIcon = (s: unknown) => {
+      if (s === 'completed') return '✓';
+      if (s === 'in_progress') return '▸';
+      return '○';
+    };
+    detail = todos
+      .map((t) => `${statusIcon(t.status)} ${t.content ?? t.title ?? ''}`)
+      .join('\n');
   } else {
     // Fallback: format each key cleanly
     detail = Object.entries(obj)
@@ -58,7 +75,7 @@ function formatToolDisplay(payload: Record<string, unknown>): { tool: string; su
       .join('\n');
   }
 
-  return { tool, summary, detail: detail !== summary ? detail : '' };
+  return { tool, summary, detail: detail !== summary ? detail : '', filePath, oldStr: old_string, newStr: new_string, content };
 }
 
 const ExpandBtn = ({ expanded, onClick, className }: { expanded: boolean; onClick: () => void; className?: string }) => (
@@ -102,7 +119,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
 
   // --- Tool use (color-coded by tool type) ---
   if (event.type === 'stream.tool_use') {
-    const { tool, summary, detail } = formatToolDisplay(p);
+    const { tool, summary, detail, filePath, oldStr, newStr, content } = formatToolDisplay(p);
     const hasMore = detail.length > 0;
 
     // Color coding: read=blue, write/edit=green, search=purple, exec=amber
@@ -122,9 +139,15 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
         <div className="min-w-0 flex-1 pr-8">
           <span className={`${colors.text} font-bold`}>{tool}</span>{' '}
           {expanded && hasMore ? (
-            <pre className="text-on-surface whitespace-pre-wrap break-all mt-1 text-xs bg-surface-container-lowest/50 p-2 rounded border border-outline-variant/10">
-              {detail}
-            </pre>
+            tool === 'Edit' && filePath && (oldStr || newStr) ? (
+              <RichEditDiff filePath={filePath} oldStr={oldStr} newStr={newStr} className="mt-1" />
+            ) : tool === 'Write' && filePath && content ? (
+              <RichWriteContent filePath={filePath} content={content} className="mt-1" />
+            ) : (
+              <pre className="text-on-surface whitespace-pre-wrap break-all mt-1 text-xs bg-surface-container-lowest/50 p-2 rounded border border-outline-variant/10">
+                {detail}
+              </pre>
+            )
           ) : (
             <span className="text-on-surface">{summary}</span>
           )}
@@ -169,7 +192,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.started') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-primary-dim font-bold text-xs">[STARTED]</span>
         <span className="text-on-surface text-sm">{String(p.taskTitle ?? '')}</span>
       </div>
@@ -180,7 +203,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.completed') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-success font-bold text-xs">[COMPLETED]</span>
         <span className="text-on-surface text-sm">
           {String(p.taskTitle ?? '')} — {String(p.inputTokens ?? 0)}/{String(p.outputTokens ?? 0)} tokens
@@ -193,7 +216,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'task.failed') {
     return (
       <div className="py-2 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-error font-bold text-xs">[FAILED]</span>
         <span className="text-error-dim text-sm">{String(p.error ?? '')}</span>
       </div>
@@ -204,7 +227,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.spawned') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-tertiary-fixed font-bold text-xs">[SPAWNED]</span>
         <span className="text-on-surface text-sm">Agent #{String(p.agentNum ?? '')} — {String(p.taskTitle ?? '')}</span>
       </div>
@@ -215,7 +238,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.done') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-success font-bold text-xs">[DONE]</span>
         <span className="text-on-surface text-sm">Agent #{String(p.agentNum ?? p.agentId ?? '')}</span>
       </div>
@@ -226,9 +249,42 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   if (event.type === 'agent.failed') {
     return (
       <div className="py-1.5 flex items-center gap-3">
-        <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
         <span className="text-error font-bold text-xs">[FAILED]</span>
         <span className="text-error-dim text-sm">Agent #{String(p.agentNum ?? '')}: {String(p.error ?? '')}</span>
+      </div>
+    );
+  }
+
+  // --- Human Question ---
+  if (event.type === 'human.question') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-amber-400 font-bold text-xs">[QUESTION]</span>
+        <span className="text-on-surface text-sm">{String(p.question ?? '')}</span>
+      </div>
+    );
+  }
+
+  // --- Human Response ---
+  if (event.type === 'human.response') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-green-400 font-bold text-xs">[ANSWER]</span>
+        <span className="text-on-surface text-sm">{String(p.response ?? '')}</span>
+      </div>
+    );
+  }
+
+  // --- Human Timeout ---
+  if (event.type === 'human.timeout') {
+    return (
+      <div className="py-2 flex items-start gap-3">
+        <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
+        <span className="text-orange-400 font-bold text-xs">[TIMEOUT]</span>
+        <span className="text-on-surface-variant text-sm">No response received for: {String(p.question ?? '')}</span>
       </div>
     );
   }
@@ -236,7 +292,7 @@ export function EventRow({ event, globalExpanded }: { event: YaraEvent; globalEx
   // --- Default ---
   return (
     <div className="py-1.5 flex items-center gap-3">
-      <span className="shrink-0 w-16 text-on-surface-variant/40 text-xs">{formatTimestamp(event.timestamp)}</span>
+      <span className="shrink-0 w-16 text-on-surface-variant/50 text-xs">{formatTimestamp(event.timestamp)}</span>
       <span className="text-on-surface-variant font-bold text-xs">[{event.type.split('.').pop()?.toUpperCase()}]</span>
       <span className="text-on-surface-variant text-sm">{event.type}</span>
     </div>

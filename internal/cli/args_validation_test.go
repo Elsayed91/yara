@@ -71,10 +71,7 @@ func TestParseArgs_InvalidNumericMaxParallel(t *testing.T) {
 func TestParseArgs_RejectsBlankTask(t *testing.T) {
 	result, err := ParseArgs([]string{"   "})
 	if err != nil {
-		// Error is the right behavior
-		if !strings.Contains(err.Error(), "empty") && !strings.Contains(err.Error(), "blank") {
-			// Any error is fine, but ideally mentions empty/blank
-		}
+		// Error is the right behavior; any error is fine, but ideally mentions empty/blank
 		return
 	}
 	// If parsed successfully, the task should have been trimmed/rejected

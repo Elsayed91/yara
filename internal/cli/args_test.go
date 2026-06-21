@@ -22,10 +22,10 @@ func TestCreateCommand(t *testing.T) {
 
 	// Verify key flags exist
 	flags := []string{
-		"init", "config", "add-rule", 		"claude", "ccs", "opencode",
+		"init", "config", "add-rule", "claude", "ccs", "opencode",
 		"cursor", "codex", "qwen", "droid", "copilot", "gemini",
 		"dry-run", "max-iterations", "max-retries", "retry-delay",
-		"parallel", "sandbox", "max-parallel", "branch-per-task",
+		"parallel", "max-parallel", "branch-per-task",
 		"base-branch", "create-pr", "draft-pr",
 		"github", "github-label", "sync-issue", "no-commit",
 		"browser", "no-browser", "model", "sonnet", "no-merge", "verbose", "tasks",
@@ -122,9 +122,6 @@ func TestParseArgs_AddRule(t *testing.T) {
 		t.Errorf("Expected AddRule to be 'always write tests', got %s", result.AddRule)
 	}
 }
-
-
-
 
 func TestParseArgs_EngineSelection(t *testing.T) {
 	tests := []struct {
@@ -350,20 +347,6 @@ func TestParseArgs_NoMerge(t *testing.T) {
 	}
 	if !*result.Options.SkipMerge {
 		t.Errorf("Expected SkipMerge to be true")
-	}
-}
-
-func TestParseArgs_Sandbox(t *testing.T) {
-	result, err := ParseArgs([]string{"--sandbox"})
-	if err != nil {
-		t.Fatalf("ParseArgs failed: %v", err)
-	}
-
-	if result.Options.UseSandbox == nil {
-		t.Fatalf("Expected UseSandbox to be set")
-	}
-	if !*result.Options.UseSandbox {
-		t.Errorf("Expected UseSandbox to be true")
 	}
 }
 

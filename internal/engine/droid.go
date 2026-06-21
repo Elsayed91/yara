@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"runtime"
 	"strings"
 )
 
@@ -34,12 +33,8 @@ func (d *DroidEngine) buildArgs(prompt string, options *EngineOptions) (args []s
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing issues.
-	if runtime.GOOS == "windows" {
-		stdinContent = prompt
-	} else {
-		args = append(args, prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	stdinContent = prompt
 
 	return args, stdinContent
 }
@@ -57,13 +52,13 @@ func parseDroidOutput(output string) (response string, durationMs int) {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 
 		if typeStr == "completion" {
 			var finalText string
 			if raw, ok := parsed["finalText"]; ok {
-				json.Unmarshal(raw, &finalText)
+				_ = json.Unmarshal(raw, &finalText)
 			}
 			if finalText != "" {
 				response = finalText

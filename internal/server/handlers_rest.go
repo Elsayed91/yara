@@ -7,18 +7,106 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/Elsayed91/yara/internal/config"
 	"github.com/Elsayed91/yara/internal/daemon"
 	"github.com/Elsayed91/yara/internal/events"
 )
+
+// extractLastTaskContext builds a text summary of the last interrupted task's
+// conversation from stored events.  Returns empty string if no useful context.
+func extractLastTaskContext(evts []events.Event) string {
+	// Find the last task.started that has no matching task.completed.
+	var lastTaskID, lastTaskTitle string
+	completed := map[string]bool{}
+	for _, evt := range evts {
+		p, _ := evt.Payload.(map[string]any)
+		if p == nil {
+			continue
+		}
+		switch evt.Type {
+		case events.EventTaskStarted:
+			tid, _ := p["taskId"].(string)
+			title, _ := p["taskTitle"].(string)
+			if tid != "" {
+				lastTaskID = tid
+				lastTaskTitle = title
+			}
+		case events.EventTaskCompleted:
+			tid, _ := p["taskId"].(string)
+			if tid != "" {
+				completed[tid] = true
+			}
+		}
+	}
+	if lastTaskID == "" || completed[lastTaskID] {
+		return "" // last task completed — no context needed
+	}
+
+	// Collect conversation fragments for that task (after its last task.started).
+	var parts []string
+	collecting := false
+	for _, evt := range evts {
+		p, _ := evt.Payload.(map[string]any)
+		if p == nil {
+			continue
+		}
+		if evt.Type == events.EventTaskStarted {
+			tid, _ := p["taskId"].(string)
+			if tid == lastTaskID {
+				collecting = true
+				parts = parts[:0] // reset — use the latest run
+			} else {
+				collecting = false
+			}
+			continue
+		}
+		if !collecting {
+			continue
+		}
+		switch evt.Type {
+		case events.EventStreamThinking:
+			if text, ok := p["text"].(string); ok && text != "" {
+				parts = append(parts, "thinking: "+text)
+			}
+		case events.EventStreamToolUse:
+			name, _ := p["name"].(string)
+			if name != "" {
+				parts = append(parts, "tool: "+name)
+			}
+		case events.EventStreamText:
+			if text, ok := p["text"].(string); ok && text != "" {
+				parts = append(parts, "output: "+text)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+
+	// Cap at ~4000 chars to avoid bloating the prompt.
+	context := strings.Join(parts, "\n")
+	if len(context) > 4000 {
+		context = context[:4000] + "\n... (truncated)"
+	}
+
+	return fmt.Sprintf(
+		"[CONTINUATION CONTEXT] This task was previously started but interrupted before completion.\n"+
+			"Task: %s\n"+
+			"Here is what the previous session accomplished:\n"+
+			"---\n%s\n---\n"+
+			"Continue from where the previous session left off. Do not repeat work that was already done.\n\n",
+		lastTaskTitle, context)
+}
 
 var serverStartTime = time.Now()
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
@@ -26,8 +114,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func (s *Server) handleGetLoops(w http.ResponseWriter, r *http.Request) {
-	loops := s.registry.GetAll()
-	writeJSON(w, http.StatusOK, loops)
+	all := s.registry.GetAll()
+	if r.URL.Query().Get("include_deleted") == "true" {
+		writeJSON(w, http.StatusOK, all)
+		return
+	}
+	filtered := make([]*daemon.LoopSession, 0, len(all))
+	for _, l := range all {
+		if l.DeletedAt.IsZero() {
+			filtered = append(filtered, l)
+		}
+	}
+	writeJSON(w, http.StatusOK, filtered)
 }
 
 func (s *Server) handleGetProjects(w http.ResponseWriter, r *http.Request) {
@@ -56,8 +154,79 @@ func (s *Server) handleGetLoop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, loop)
 }
 
+// handleGetFileTasksForLoop reads the loop's task file and returns ALL tasks
+// (including completed) so the frontend can show the full file-derived list.
+func (s *Server) handleGetFileTasksForLoop(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	loop, ok := s.registry.Get(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "loop not found")
+		return
+	}
+	if loop.TaskFile == "" {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	absPath := loop.TaskFile
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join(loop.ProjectDir, absPath)
+	}
+	if _, err := os.Stat(absPath); os.IsNotExist(err) {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(absPath))
+	allTasks, err := parseAllTasksFromFile(absPath, ext)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+	writeJSON(w, http.StatusOK, allTasks)
+}
+
+// handleGetFileTasks reads a task file directly by projectDir + taskFile path,
+// without requiring a registered loop. Used by the dashboard for unstarted files.
+func (s *Server) handleGetFileTasks(w http.ResponseWriter, r *http.Request) {
+	projectDir := r.URL.Query().Get("projectDir")
+	taskFile := r.URL.Query().Get("taskFile")
+	if projectDir == "" || taskFile == "" {
+		writeError(w, http.StatusBadRequest, "projectDir and taskFile are required")
+		return
+	}
+
+	absPath := taskFile
+	if !filepath.IsAbs(absPath) {
+		absPath = filepath.Join(projectDir, absPath)
+	}
+	if _, err := os.Stat(absPath); os.IsNotExist(err) {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(absPath))
+	allTasks, err := parseAllTasksFromFile(absPath, ext)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []struct{}{})
+		return
+	}
+	writeJSON(w, http.StatusOK, allTasks)
+}
+
 func (s *Server) handleGetLoopEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	// Prefer SQLite (has ALL events) over the in-memory ring buffer (capped).
+	if store := s.registry.Store(); store != nil {
+		evts, err := store.LoadEvents(id, 0)
+		if err == nil && len(evts) > 0 {
+			writeJSON(w, http.StatusOK, evts)
+			return
+		}
+	}
+
+	// Fallback to ring buffer when no store is available.
 	evts := s.registry.RecentEvents(id)
 	if evts == nil {
 		writeJSON(w, http.StatusOK, []struct{}{})
@@ -101,8 +270,12 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only stopped/completed loops can be continued.
-	if loop.State != daemon.LoopStateStopped && loop.State != daemon.LoopStateCompleted {
+	// Only terminal or paused loops can be continued. Failed loops count as
+	// terminal — continuing restarts them on the remaining incomplete tasks.
+	switch loop.State {
+	case daemon.LoopStateStopped, daemon.LoopStateCompleted, daemon.LoopStateFailed, daemon.LoopStatePaused:
+		// ok
+	default:
 		writeError(w, http.StatusBadRequest, "loop is still "+string(loop.State))
 		return
 	}
@@ -145,7 +318,8 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Spawn the process.
+	// Spawn the process, passing the original loop ID so the new process
+	// continues under the same loop rather than creating a new one.
 	cmd := exec.Command(yaraBin, args...)
 	cmd.Dir = loop.ProjectDir
 	// Normalize addr for the env var (":9876" → "localhost:9876").
@@ -153,7 +327,24 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	if len(serverAddr) > 0 && serverAddr[0] == ':' {
 		serverAddr = "localhost" + serverAddr
 	}
-	cmd.Env = append(os.Environ(), "YARA_SERVER_ADDR="+serverAddr)
+	env := []string{
+		"YARA_SERVER_ADDR=" + serverAddr,
+		"YARA_CONTINUE_LOOP_ID=" + id,
+		fmt.Sprintf("YARA_CONTINUE_TASKS_DONE=%d", loop.TasksDone),
+	}
+
+	// Extract conversation context from the last interrupted task and pass
+	// it via a temp file so the CLI can prepend it to the prompt.
+	if ctx := extractLastTaskContext(s.registry.AllEvents(id)); ctx != "" {
+		f, err := os.CreateTemp("", "yara-continue-ctx-*.txt")
+		if err == nil {
+			_, _ = f.WriteString(ctx)
+			_ = f.Close()
+			env = append(env, "YARA_CONTINUE_CONTEXT_FILE="+f.Name())
+		}
+	}
+
+	cmd.Env = append(os.Environ(), env...)
 
 	if err := cmd.Start(); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start loop: "+err.Error())
@@ -161,7 +352,7 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Don't wait — let it run detached.
-	go cmd.Wait()
+	go func() { _ = cmd.Wait() }()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pid": cmd.Process.Pid})
 }
@@ -227,7 +418,7 @@ func (s *Server) handleStartLoop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pid := cmd.Process.Pid
-	go cmd.Wait()
+	go func() { _ = cmd.Wait() }()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pid": pid})
 }
@@ -245,21 +436,27 @@ func (s *Server) handleTerminateLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Force-close the internal WebSocket connection, which causes the CLI process to exit.
+	// Send stop command first so the bridge receives it and marks itself
+	// dead (preventing auto-reconnect) before we tear down the connection.
+	cmdSent := s.registry.SendCommand(id, daemon.CmdStop) == nil
+
 	s.connMu.RLock()
 	conn, hasConn := s.connMap[id]
 	s.connMu.RUnlock()
 
-	terminated := false
-	if hasConn && conn != nil {
-		conn.Close()
-		terminated = true
-	}
-
-	// Also send stop command as fallback.
-	if err := s.registry.SendCommand(id, daemon.CmdStop); err != nil && !terminated {
+	if !cmdSent && (!hasConn || conn == nil) {
 		writeError(w, http.StatusConflict, "loop has no active connection to terminate")
 		return
+	}
+
+	// Brief delay so the stop command is delivered over the WS before we
+	// force-close the connection.
+	if cmdSent {
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	if hasConn && conn != nil {
+		_ = conn.Close()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -274,9 +471,7 @@ func (s *Server) handleDeleteLoop(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetConflicts(w http.ResponseWriter, r *http.Request) {
 	var conflicts []daemon.ConflictInfo
 	for _, loop := range s.registry.GetAll() {
-		for _, c := range loop.Conflicts {
-			conflicts = append(conflicts, c)
-		}
+		conflicts = append(conflicts, loop.Conflicts...)
 	}
 	if conflicts == nil {
 		conflicts = []daemon.ConflictInfo{}
@@ -348,6 +543,15 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Look up the loopID for this question before answering (answer deletes it).
+	loopID := ""
+	for _, pq := range s.registry.PendingQuestions() {
+		if pq.QuestionID == questionID {
+			loopID = pq.LoopID
+			break
+		}
+	}
+
 	if err := s.registry.AnswerQuestion(questionID, daemon.HumanResponse{
 		QuestionID:  questionID,
 		Response:    req.Response,
@@ -356,6 +560,27 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
+	}
+
+	// Forward the response to the CLI process via WebSocket.
+	if loopID != "" {
+		s.connMu.RLock()
+		conn := s.connMap[loopID]
+		s.connMu.RUnlock()
+		if conn != nil {
+			msg := map[string]any{
+				"type": "human_response",
+				"event": map[string]any{
+					"payload": map[string]any{
+						"questionId":  questionID,
+						"response":    req.Response,
+						"decision":    req.Decision,
+						"respondedBy": req.RespondedBy,
+					},
+				},
+			}
+			_ = conn.WriteJSON(msg)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -419,6 +644,23 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 
+	// Forward guidance to the CLI process via WebSocket.
+	s.connMu.RLock()
+	conn := s.connMap[loopID]
+	s.connMu.RUnlock()
+	if conn != nil {
+		msg := map[string]any{
+			"type": "human_guidance",
+			"event": map[string]any{
+				"payload": map[string]any{
+					"text":   req.Text,
+					"source": source,
+				},
+			},
+		}
+		_ = conn.WriteJSON(msg)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -438,4 +680,18 @@ func (s *Server) handleServerStatus(w http.ResponseWriter, r *http.Request) {
 		"totalLoops":   len(loops),
 		"runningLoops": running,
 	})
+}
+
+func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
+	projectDir := r.URL.Query().Get("projectDir")
+	if projectDir == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "projectDir query parameter is required"})
+		return
+	}
+	profile := config.LoadProfile(projectDir)
+	if profile == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no profile found for project"})
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
 }

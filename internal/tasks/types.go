@@ -84,6 +84,8 @@ type LoopConfig struct {
 	EngineArgs []string `json:"engine_args,omitempty" yaml:"engine_args,omitempty"`
 	// Merge controls conflict resolution behavior.
 	Merge MergeConfig `json:"merge,omitempty" yaml:"merge,omitempty"`
+	// Worktree runs sequential tasks in an isolated git worktree.
+	Worktree *bool `json:"worktree,omitempty" yaml:"worktree,omitempty"`
 	// BranchPerTask creates a git branch per task (sequential mode).
 	BranchPerTask *bool `json:"branch_per_task,omitempty" yaml:"branch_per_task,omitempty"`
 	// BaseBranch is the target branch for merges.
@@ -96,6 +98,13 @@ type LoopConfig struct {
 	MaxRetries *int `json:"max_retries,omitempty" yaml:"max_retries,omitempty"`
 	// RetryDelay is the delay in seconds between retries.
 	RetryDelay *float64 `json:"retry_delay,omitempty" yaml:"retry_delay,omitempty"`
+	// QuotaWait makes the loop wait indefinitely on provider quota/rate-limit
+	// errors instead of aborting after MaxRetries. Transient network/timeout
+	// errors keep their bounded retry behavior.
+	QuotaWait *bool `json:"quota_wait,omitempty" yaml:"quota_wait,omitempty"`
+	// QuotaCheckInterval is the delay in seconds between quota-wait retries
+	// (default 1800 = 30 minutes). Ignored when QuotaWait is false.
+	QuotaCheckInterval *float64 `json:"quota_check_interval,omitempty" yaml:"quota_check_interval,omitempty"`
 	// MaxIterations limits the total number of iterations (0 = unlimited).
 	MaxIterations *int `json:"max_iterations,omitempty" yaml:"max_iterations,omitempty"`
 	// Hooks holds validation hook configuration for the loop.
@@ -167,6 +176,9 @@ func ValidateLoopConfig(cfg LoopConfig) error {
 	}
 	if cfg.RetryDelay != nil && *cfg.RetryDelay < 0 {
 		return fmt.Errorf("retry_delay must be >= 0, got %f", *cfg.RetryDelay)
+	}
+	if cfg.QuotaCheckInterval != nil && *cfg.QuotaCheckInterval < 0 {
+		return fmt.Errorf("quota_check_interval must be >= 0, got %f", *cfg.QuotaCheckInterval)
 	}
 	if cfg.MaxIterations != nil && *cfg.MaxIterations < 0 {
 		return fmt.Errorf("max_iterations must be >= 0, got %d", *cfg.MaxIterations)

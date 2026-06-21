@@ -27,51 +27,15 @@ func TestGetGitHubToken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Set up env
 			if tt.envValue != "" {
-				os.Setenv("GITHUB_TOKEN", tt.envValue)
-				defer os.Unsetenv("GITHUB_TOKEN")
+				_ = os.Setenv("GITHUB_TOKEN", tt.envValue)
+				defer func() { _ = os.Unsetenv("GITHUB_TOKEN") }()
 			} else {
-				os.Unsetenv("GITHUB_TOKEN")
+				_ = os.Unsetenv("GITHUB_TOKEN")
 			}
 
 			got := GetGitHubToken()
 			if got != tt.want {
 				t.Errorf("GetGitHubToken() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestGetMonitorPort(t *testing.T) {
-	tests := []struct {
-		name     string
-		envValue string
-		want     string
-	}{
-		{
-			name:     "reads PORT from environment",
-			envValue: "8080",
-			want:     "8080",
-		},
-		{
-			name:     "returns default 3456 when not set",
-			envValue: "",
-			want:     "3456",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Set up env
-			if tt.envValue != "" {
-				os.Setenv("PORT", tt.envValue)
-				defer os.Unsetenv("PORT")
-			} else {
-				os.Unsetenv("PORT")
-			}
-
-			got := GetMonitorPort()
-			if got != tt.want {
-				t.Errorf("GetMonitorPort() = %q, want %q", got, tt.want)
 			}
 		})
 	}

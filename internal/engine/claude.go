@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"runtime"
 	"strings"
 )
 
@@ -32,14 +31,10 @@ func (c *ClaudeEngine) buildArgs(prompt string, options *EngineOptions) (args []
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing
-	// issues with multi-line content. On other platforms, pass as argument.
-	if runtime.GOOS == "windows" {
-		args = append(args, "-p")
-		stdinContent = prompt
-	} else {
-		args = append(args, "-p", prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	// Claude reads the prompt from stdin when -p is used without an argument.
+	args = append(args, "-p")
+	stdinContent = prompt
 
 	return args, stdinContent
 }

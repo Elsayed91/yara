@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Elsayed91/yara/internal/git"
 	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/notifications"
+	"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
@@ -62,6 +64,11 @@ func applyFileConfig(opts *config.RuntimeOptions, cfg tasks.LoopConfig, changedF
 		opts.MaxParallel = cfg.MaxParallel
 	}
 
+	// Worktree isolation.
+	if cfg.Worktree != nil && !opts.Worktree {
+		opts.Worktree = *cfg.Worktree
+	}
+
 	// Branch per task.
 	if cfg.BranchPerTask != nil && !opts.BranchPerTask {
 		opts.BranchPerTask = *cfg.BranchPerTask
@@ -90,6 +97,16 @@ func applyFileConfig(opts *config.RuntimeOptions, cfg tasks.LoopConfig, changedF
 	// Retry delay: file config only if CLI didn't explicitly set --retry-delay.
 	if cfg.RetryDelay != nil && !changedFlags["retry-delay"] {
 		opts.RetryDelay = int(*cfg.RetryDelay)
+	}
+
+	// Quota wait: file config only if CLI didn't explicitly set --quota-wait.
+	if cfg.QuotaWait != nil && !changedFlags["quota-wait"] {
+		opts.QuotaWait = *cfg.QuotaWait
+	}
+
+	// Quota check interval: file config only if CLI didn't explicitly set it.
+	if cfg.QuotaCheckInterval != nil && !changedFlags["quota-check-interval"] {
+		opts.QuotaCheckInterval = *cfg.QuotaCheckInterval
 	}
 
 	// Max iterations: file config only if CLI didn't set a limit.
@@ -178,6 +195,20 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		options.CostLimits.OnLimitReached = profile.CostLimits.OnLimitReached
 	}
 
+	// Apply idle timeout from profile.
+	if profile != nil && profile.IdleTimeout != 0 {
+		if profile.IdleTimeout < 0 {
+			engine.IdleTimeout = 0 // disabled
+		} else {
+			engine.IdleTimeout = time.Duration(profile.IdleTimeout) * time.Second
+		}
+	}
+
+	// Apply max task duration from profile.
+	if profile != nil && profile.MaxTaskDuration > 0 {
+		engine.MaxTaskDuration = time.Duration(profile.MaxTaskDuration) * time.Second
+	}
+
 	ui.SetVerbose(options.Verbose)
 
 	// Determine task source type
@@ -256,6 +287,7 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 
 	taskSource := tasks.NewCachedTaskSource(innerTaskSource, nil)
 	defer taskSource.Dispose()
+	signals.Register(func() error { return taskSource.Flush() })
 
 	remaining, err := taskSource.CountRemaining()
 	if err != nil {
@@ -299,7 +331,7 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 
 	// Get base branch if needed
 	baseBranch := options.BaseBranch
-	needsBaseBranch := options.BranchPerTask || options.CreatePR || effectiveMode == tasks.ModeParallel || effectiveMode == tasks.ModePipeline || effectiveMode == tasks.ModeDAG
+	needsBaseBranch := options.Worktree || options.BranchPerTask || options.CreatePR || effectiveMode == tasks.ModeParallel || effectiveMode == tasks.ModePipeline || effectiveMode == tasks.ModeDAG
 	if needsBaseBranch && baseBranch == "" {
 		baseBranch, err = git.GetDefaultBaseBranch(workDir)
 		if err != nil {
@@ -339,31 +371,39 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 	}
 
 	execOpts := execution.ExecutionOptions{
-		Engine:         eng,
-		TaskSource:     taskSource,
-		WorkDir:        workDir,
-		DryRun:         options.DryRun,
-		MaxIterations:  options.MaxIterations,
-		MaxRetries:     options.MaxRetries,
-		RetryDelay:     float64(options.RetryDelay),
-		BranchPerTask:  options.BranchPerTask,
-		BaseBranch:     baseBranch,
-		CreatePR:       options.CreatePR,
-		DraftPR:        options.DraftPR,
-		AutoCommit:     options.AutoCommit,
-		BrowserEnabled: options.BrowserEnabled,
-		MaxParallel:    options.MaxParallel,
-		TaskSourceType: string(taskSourceType),
-		TaskFile:       taskFile,
-		TaskIsFolder:   options.TaskIsFolder,
-		ActiveSettings: activeSettings,
-		ModelOverride:  modelOverride,
-		SkipMerge:      options.SkipMerge != nil && *options.SkipMerge,
-		UseSandbox:     options.UseSandbox != nil && *options.UseSandbox,
-		EngineArgs:     options.EngineArgs,
-		SyncIssue:      0,
-		Hooks:          resolvedHooks,
-		LoopHooks:      loopConfig.Hooks,
+		Engine:             eng,
+		TaskSource:         taskSource,
+		WorkDir:            workDir,
+		DryRun:             options.DryRun,
+		MaxIterations:      options.MaxIterations,
+		MaxRetries:         options.MaxRetries,
+		RetryDelay:         float64(options.RetryDelay),
+		QuotaWait:          options.QuotaWait,
+		QuotaCheckInterval: options.QuotaCheckInterval,
+		BranchPerTask:      options.BranchPerTask,
+		BaseBranch:         baseBranch,
+		CreatePR:           options.CreatePR,
+		DraftPR:            options.DraftPR,
+		AutoCommit:         options.AutoCommit,
+		BrowserEnabled:     options.BrowserEnabled,
+		MaxParallel:        options.MaxParallel,
+		TaskSourceType:     string(taskSourceType),
+		TaskFile:           taskFile,
+		TaskIsFolder:       options.TaskIsFolder,
+		ActiveSettings:     activeSettings,
+		ModelOverride:      modelOverride,
+		SkipMerge:          options.SkipMerge != nil && *options.SkipMerge,
+		EngineArgs:         options.EngineArgs,
+		SyncIssue:          0,
+		Hooks:              resolvedHooks,
+		LoopHooks:          loopConfig.Hooks,
+		ContinueLoop:       os.Getenv("YARA_CONTINUE_LOOP_ID") != "",
+		ContinueTasksDone:  func() int { n, _ := strconv.Atoi(os.Getenv("YARA_CONTINUE_TASKS_DONE")); return n }(),
+	}
+
+	// Pass HITL config from profile.
+	if profile != nil {
+		execOpts.HITLConfig = profile.HITL
 	}
 
 	if options.SyncIssue != nil {
@@ -439,6 +479,35 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		ui.LogSuccess("Pre-loop hooks passed")
 	}
 
+	// Set up worktree isolation for sequential mode.
+	var worktreeDir, worktreeBranch string
+	if options.Worktree && effectiveMode == tasks.ModeSequential {
+		if !git.CanUseWorktrees(workDir) {
+			return fmt.Errorf("--worktree requires a git repository that supports worktrees")
+		}
+		worktreeBase, wtErr := git.GetWorktreeBase(workDir)
+		if wtErr != nil {
+			return fmt.Errorf("get worktree base: %w", wtErr)
+		}
+		// Use task file path as deterministic key so continue/resume reuses the same worktree.
+		wDir, wBranch, reused, wtErr := git.FindOrCreateWorktree(taskFile, "loop", baseBranch, worktreeBase, workDir)
+		if wtErr != nil {
+			return fmt.Errorf("create worktree: %w", wtErr)
+		}
+		if lockErr := git.LockWorktree(wDir); lockErr != nil {
+			return fmt.Errorf("lock worktree: %w", lockErr)
+		}
+		defer git.UnlockWorktree(wDir)
+		worktreeDir = wDir
+		worktreeBranch = wBranch
+		execOpts.WorkDir = worktreeDir
+		verb := "Running in"
+		if reused {
+			verb = "Resuming in existing"
+		}
+		ui.LogInfo(fmt.Sprintf("%s worktree: %s (branch: %s)", verb, worktreeDir, worktreeBranch))
+	}
+
 	var result execution.ExecutionResult
 	switch effectiveMode {
 	case tasks.ModeDAG:
@@ -449,6 +518,18 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 		result, err = execution.RunParallel(execOpts)
 	default:
 		result, err = execution.RunSequential(execOpts)
+	}
+
+	// Clean up worktree if we created one.
+	if worktreeDir != "" {
+		leftInPlace, cleanErr := git.CleanupAgentWorktree(worktreeDir, worktreeBranch, workDir)
+		if cleanErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to clean up worktree: %v", cleanErr))
+		} else if leftInPlace {
+			ui.LogWarn(fmt.Sprintf("Worktree left in place (uncommitted changes): %s", worktreeDir))
+		} else {
+			ui.LogDebug("Worktree cleaned up")
+		}
 	}
 
 	if err != nil {

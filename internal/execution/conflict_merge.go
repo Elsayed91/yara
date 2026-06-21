@@ -8,7 +8,6 @@ import (
 
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/git"
-	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
@@ -286,14 +285,3 @@ const (
 	EventConflictDetected = "merge.conflict_detected"
 	EventConflictResolved = "merge.conflict_resolved"
 )
-
-// BuildBranchMeta creates BranchMeta from a task and branch name.
-// Convenience helper for callers constructing MergeOptions.
-func BuildBranchMeta(branch string, task tasks.Task) BranchMeta {
-	return BranchMeta{
-		Branch:    branch,
-		TaskTitle: task.Title,
-		TaskID:    task.ID,
-		Pipeline:  task.Pipeline,
-	}
-}

@@ -31,6 +31,7 @@ function connectGlobal(url: string) {
 
   ws.onopen = () => {
     globalReconnectAttempt = 0;
+    useLoopStore.getState().setWsConnected(true);
     // Re-subscribe to all active subscriptions after reconnect.
     for (const loopId of activeSubscriptions) {
       ws.send(JSON.stringify({ type: 'subscribe', loopId }));
@@ -80,6 +81,7 @@ function connectGlobal(url: string) {
 
   ws.onclose = () => {
     globalSocket = null;
+    useLoopStore.getState().setWsConnected(false);
     if (globalUnmounted) return;
     const idx = Math.min(globalReconnectAttempt, RECONNECT_DELAYS.length - 1);
     const delay = RECONNECT_DELAYS[idx];

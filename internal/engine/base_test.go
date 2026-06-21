@@ -2,8 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -491,6 +489,42 @@ func TestIsRetryableError(t *testing.T) {
 	}
 }
 
+func TestIsQuotaError(t *testing.T) {
+	quota := []string{
+		"Rate limit exceeded",
+		"rate_limit_error: too many requests",
+		"You've hit your limit",
+		"5-hour usage limit reached",
+		"Quota exceeded",
+		"Too many requests",
+		"HTTP 429 error",
+	}
+	for _, msg := range quota {
+		if !IsQuotaError(msg) {
+			t.Errorf("IsQuotaError(%q) = false, want true", msg)
+		}
+	}
+
+	// Transient errors are retryable but NOT quota errors — they must keep
+	// bounded retry semantics even when quota-wait is enabled.
+	nonQuota := []string{
+		"Request timeout",
+		"Network error occurred",
+		"Connection refused",
+		"ECONNRESET",
+		"ETIMEDOUT",
+		"ENOTFOUND",
+		"Server overloaded",
+		"Invalid API key",
+		"Command not found",
+	}
+	for _, msg := range nonQuota {
+		if IsQuotaError(msg) {
+			t.Errorf("IsQuotaError(%q) = true, want false", msg)
+		}
+	}
+}
+
 func TestIsFatalError(t *testing.T) {
 	fatal := []string{
 		"Not authenticated",
@@ -771,70 +805,20 @@ func TestFormatCommandErrorMultipleStreamLines(t *testing.T) {
 	}
 }
 
-func TestExecCommandMonitorOutput(t *testing.T) {
-	// Set up a temporary monitor directory
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	result := ExecCommand("echo", []string{"hello from monitor"}, ".", nil, "", "test-agent-1")
-	if result.ExitCode != 0 {
-		t.Fatalf("ExitCode = %d, want 0", result.ExitCode)
-	}
-
-	// Verify the monitor file was written
-	data, err := os.ReadFile(filepath.Join(tmpDir, "agent-test-agent-1.jsonl"))
-	if err != nil {
-		t.Fatalf("failed to read monitor file: %v", err)
-	}
-	if !strings.Contains(string(data), "hello from monitor") {
-		t.Errorf("monitor output = %q, want to contain %q", string(data), "hello from monitor")
-	}
-}
-
-func TestExecCommandStreamingMonitorOutput(t *testing.T) {
-	// Set up a temporary monitor directory
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	var lines []string
-	exitCode := ExecCommandStreaming(
-		"sh", []string{"-c", "echo line1; echo line2"},
-		".",
-		func(line string) { lines = append(lines, line) },
-		nil, "", "test-agent-2",
+// Regression: when stream-json init line is present but the provider prints
+// the quota message as plain text (no type=error/type=result envelope), the
+// plain-text output must survive so IsQuotaError can match "hit your limit".
+func TestFormatCommandErrorStreamJsonWithPlainTextQuota(t *testing.T) {
+	input := fmt.Sprintf("%s\n%s",
+		`{"type":"system","subtype":"init","session_id":"abc"}`,
+		`You've hit your limit · resets 2am (Africa/Cairo)`,
 	)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, want 0", exitCode)
+	got := FormatCommandError(1, input)
+	if !strings.Contains(got, "hit your limit") {
+		t.Errorf("expected error to preserve quota text, got %q", got)
 	}
-
-	// Verify the monitor file was written with each line
-	data, err := os.ReadFile(filepath.Join(tmpDir, "agent-test-agent-2.jsonl"))
-	if err != nil {
-		t.Fatalf("failed to read monitor file: %v", err)
-	}
-	content := string(data)
-	if !strings.Contains(content, "line1\n") || !strings.Contains(content, "line2\n") {
-		t.Errorf("monitor output = %q, want to contain line1 and line2", content)
-	}
-}
-
-func TestExecCommandNoMonitorWhenEmpty(t *testing.T) {
-	// When monitorAgentID is empty, no file should be written
-	tmpDir := t.TempDir()
-	oldDir := monitorDir
-	monitorDir = tmpDir
-	defer func() { monitorDir = oldDir }()
-
-	ExecCommand("echo", []string{"hello"}, ".", nil, "", "")
-
-	// Verify no files were created
-	entries, _ := os.ReadDir(tmpDir)
-	if len(entries) != 0 {
-		t.Errorf("expected no monitor files when agentID is empty, got %d files", len(entries))
+	if !IsQuotaError(got) {
+		t.Errorf("IsQuotaError(%q) = false, want true", got)
 	}
 }
 

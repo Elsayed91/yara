@@ -286,7 +286,7 @@ func TestValidateTask(t *testing.T) {
 	}
 }
 
-func intPtr(v int) *int          { return &v }
+func intPtr(v int) *int             { return &v }
 func float64Ptr(v float64) *float64 { return &v }
 
 // Compile-time checks: interface embedding.

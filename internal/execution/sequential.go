@@ -4,51 +4,55 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Elsayed91/yara/internal/config"
 	"github.com/Elsayed91/yara/internal/cost"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/git"
+	"github.com/Elsayed91/yara/internal/hitl"
 	"github.com/Elsayed91/yara/internal/hooks"
 	"github.com/Elsayed91/yara/internal/tasks"
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
-// ErrStreamingNotSupported signals that an engine does not support streaming.
-var ErrStreamingNotSupported = errors.New("streaming not supported")
-
-// isStreamingNotSupported checks whether an error signals that streaming is not
-// supported. Matches both the execution and engine package sentinel errors.
+// isStreamingNotSupported checks whether an error signals that streaming is not supported.
 func isStreamingNotSupported(err error) bool {
-	return errors.Is(err, ErrStreamingNotSupported) ||
-		errors.Is(err, engine.ErrStreamingNotSupported)
+	return errors.Is(err, engine.ErrStreamingNotSupported)
 }
 
 // ExecutionOptions configures a sequential (or parallel) execution run.
 type ExecutionOptions struct {
-	Engine         engine.AIEngine
-	TaskSource     tasks.TaskSource
-	WorkDir        string
-	DryRun         bool
-	MaxIterations  int
-	MaxRetries     int
-	RetryDelay     float64
-	BranchPerTask  bool
-	BaseBranch     string
-	CreatePR       bool
-	DraftPR        bool
-	AutoCommit     bool
-	BrowserEnabled config.BrowserMode
-	TaskFile       string
+	Engine        engine.AIEngine
+	TaskSource    tasks.TaskSource
+	WorkDir       string
+	DryRun        bool
+	MaxIterations int
+	MaxRetries    int
+	RetryDelay    float64
+	// QuotaWait makes WithRetry wait indefinitely on provider quota/rate-limit
+	// errors instead of consuming retry attempts. Transient errors keep
+	// bounded retry behavior.
+	QuotaWait bool
+	// QuotaCheckInterval is the seconds between quota-wait retries
+	// (default 1800 = 30 minutes when zero).
+	QuotaCheckInterval float64
+	BranchPerTask      bool
+	BaseBranch         string
+	CreatePR           bool
+	DraftPR            bool
+	AutoCommit         bool
+	BrowserEnabled     config.BrowserMode
+	TaskFile           string
 	// Active settings to display in spinner.
 	ActiveSettings []string
 	// Override default model for the engine.
 	ModelOverride string
 	// Skip automatic branch merging after parallel execution.
 	SkipMerge bool
-	// Use lightweight sandboxes instead of git worktrees for parallel execution.
-	UseSandbox bool
 	// Additional arguments to pass to the engine CLI.
 	EngineArgs []string
 	// GitHub issue number to sync task file with on each iteration.
@@ -59,7 +63,7 @@ type ExecutionOptions struct {
 	TaskSourceType string
 	// Whether the task path is a folder (for markdown-folder source).
 	TaskIsFolder bool
-	// Skip cleanup of sandboxes and worktrees (for tests using t.TempDir()).
+	// Skip cleanup of worktrees (for tests using t.TempDir()).
 	SkipCleanup bool
 	// AIResolve controls whether AI conflict resolution is attempted during merge.
 	// When false, conflicts are immediately escalated. Defaults to true.
@@ -72,6 +76,17 @@ type ExecutionOptions struct {
 	LoopHooks tasks.HooksConfig
 	// CostTracker tracks cost accumulation and enforces budget limits (may be nil).
 	CostTracker *cost.Tracker
+	// HITLService is the human-in-the-loop interaction service (may be nil).
+	HITLService hitl.InteractionService
+	// HITLConfig holds the HITL configuration from the profile.
+	HITLConfig config.HITL
+	// ContinueLoop indicates this is a continuation of a previously stopped loop.
+	// The first task may have been interrupted and should be resumed.
+	ContinueLoop bool
+	// ContinueTasksDone is the server's known completed count at the time of
+	// continuation.  Compared with the task file's completed count to decide
+	// whether the first task was interrupted (resume conversation) or is new.
+	ContinueTasksDone int
 }
 
 // ExecutionResult holds aggregate results from a sequential run.
@@ -81,24 +96,6 @@ type ExecutionResult struct {
 	TotalInputTokens  int
 	TotalOutputTokens int
 	TotalCostUSD      float64
-}
-
-// writeAgentMetaFn writes agent metadata for the web monitor.
-// No-op by default; replaced when the monitor module is wired up.
-var writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {}
-
-// updateAgentStatusFn updates agent status in the web monitor.
-// No-op by default; replaced when the monitor module is wired up.
-var updateAgentStatusFn = func(agentID, status string) {}
-
-// SetWriteAgentMetaFn replaces the default no-op with a real implementation.
-func SetWriteAgentMetaFn(fn func(agentID, task, status string, agentNum int, engineName string)) {
-	writeAgentMetaFn = fn
-}
-
-// SetUpdateAgentStatusFn replaces the default no-op with a real implementation.
-func SetUpdateAgentStatusFn(fn func(agentID, status string)) {
-	updateAgentStatusFn = fn
 }
 
 // EventSink allows the execution layer to push events to the dashboard server.
@@ -114,6 +111,14 @@ func (noopSink) Emit(string, string, any) {}
 var eventSink EventSink = noopSink{}
 var eventLoopID string
 var commandCh <-chan string // receives "pause", "resume", "stop" from bridge
+
+// globalHITLService is the HITL service set from main.go when a bridge is connected.
+var globalHITLService hitl.InteractionService
+
+// SetHITLService sets the global HITL interaction service.
+func SetHITLService(svc hitl.InteractionService) {
+	globalHITLService = svc
+}
 
 // GuidanceMessage represents a human guidance message for the execution loop.
 type GuidanceMessage struct {
@@ -246,11 +251,45 @@ const (
 // RunSequential runs tasks sequentially. Matches the TS runSequential() exactly.
 func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
-	iteration := 0
+	// When continuing a stopped loop, tasks already completed are skipped by
+	// GetNextTask, but the iteration counter must account for them so the
+	// dashboard shows the correct task number.
+	iteration, _ := opts.TaskSource.CountCompleted()
 	abortDueToRetryableFailure := false
+	// Resume the engine's last conversation for the first task only when the
+	// task file's completed count matches the server's — meaning the task was
+	// genuinely interrupted (not completed).  If the file has more completions
+	// than the server knows about, the event was lost and the next task is new.
+	resumeFirstTask := opts.ContinueLoop && iteration > 0 && iteration == opts.ContinueTasksDone
 	ctx := context.Background()
 
+	// Start emit watcher if agent questions are enabled.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
+
+	// If the task source supports flush error notification, grab the channel.
+	var flushErrCh <-chan error
+	if cached, ok := opts.TaskSource.(*tasks.CachedTaskSource); ok {
+		flushErrCh = cached.FlushErrCh()
+	}
+
 	for {
+		// Check for flush errors — if task persistence is broken, stop the loop.
+		if flushErrCh != nil {
+			select {
+			case flushErr := <-flushErrCh:
+				ui.LogError(fmt.Sprintf("Task file write failed: %s", flushErr))
+				ui.LogError("Stopping loop — task completions cannot be persisted.")
+				emitEvent("loop.flush_failed", map[string]any{
+					"error": flushErr.Error(),
+				})
+				return result, fmt.Errorf("flush failed: %w", flushErr)
+			default:
+			}
+		}
+
 		// Check for pause/stop from dashboard (between tasks, so current task finishes first).
 		if checkPauseOrStop() {
 			ui.LogInfo("Loop terminated by dashboard.")
@@ -279,6 +318,9 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			return result, fmt.Errorf("count remaining: %w", err)
 		}
 		ui.LogInfo(fmt.Sprintf("Task %d: %s (%d remaining)", iteration, task.Title, remaining))
+		if emitWatcher != nil {
+			emitWatcher.SetCurrentTask(task.ID, task.Title)
+		}
 
 		// Create branch if needed
 		var branch string
@@ -313,6 +355,15 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		if taskBody == "" {
 			taskBody = task.Title
 		}
+		// Inject continuation context from the previous interrupted session.
+		if resumeFirstTask {
+			if ctxFile := os.Getenv("YARA_CONTINUE_CONTEXT_FILE"); ctxFile != "" {
+				if data, err := os.ReadFile(ctxFile); err == nil && len(data) > 0 {
+					taskBody = string(data) + taskBody
+				}
+				_ = os.Remove(ctxFile) // clean up temp file
+			}
+		}
 		if guidanceText != "" {
 			taskBody = taskBody + guidanceText
 		}
@@ -321,7 +372,8 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			AutoCommit:     &opts.AutoCommit,
 			WorkDir:        opts.WorkDir,
 			BrowserEnabled: opts.BrowserEnabled,
-			TaskFile:        opts.TaskFile,
+			TaskFile:       opts.TaskFile,
+			AgentQuestions: opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
 		})
 
 		// Execute with spinner
@@ -330,7 +382,6 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 
 		// Monitor tracking
 		monitorID := "seq"
-		writeAgentMetaFn(monitorID, task.Title, "running", iteration, opts.Engine.Name())
 
 		// Dashboard event
 		emitEvent("task.started", map[string]any{
@@ -345,7 +396,8 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		if opts.DryRun {
 			spinner.Success("(dry run) Skipped", false)
 			// Mark task complete so the source advances to the next task.
-			opts.TaskSource.MarkComplete(task.ID)
+			_ = opts.TaskSource.MarkComplete(task.ID)
+			result.TasksCompleted++
 		} else {
 			// Resolve hook configuration for this task
 			hookCfg := hooks.ResolveConfig(opts.Hooks, opts.LoopHooks, task.Hooks, task.SkipHooks)
@@ -402,6 +454,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			beforeSHA = strings.TrimSpace(beforeSHA)
 
 			aiResult, err = executeTask(opts, task, prompt, spinner, monitorID)
+			resumeFirstTask = false // only inject context for the first (interrupted) task
 
 			var action taskAction
 			if err != nil {
@@ -530,7 +583,12 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 		}, engineOpts)
 
 		if err == nil {
-			// Streaming succeeded — return result directly (matches TS early return)
+			// Streaming returned a result — check if it's a retryable failure.
+			// Engine adapters return (result, nil) even on failure (Success=false),
+			// so we must convert retryable errors to Go errors for WithRetry to fire.
+			if res != nil && !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
+				return nil, fmt.Errorf("%s", res.Error)
+			}
 			return res, nil
 		}
 
@@ -546,97 +604,21 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 		}
 
 		// Only for non-streaming: retryable errors trigger retry via WithRetry
-		if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+		if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 			return nil, fmt.Errorf("%s", res.Error)
 		}
 
 		return res, nil
 	}, RetryOptions{
-		MaxRetries: opts.MaxRetries,
-		RetryDelay: opts.RetryDelay,
+		MaxRetries:         opts.MaxRetries,
+		RetryDelay:         opts.RetryDelay,
+		QuotaWait:          opts.QuotaWait,
+		QuotaCheckInterval: opts.QuotaCheckInterval,
+		IsQuotaError:       engine.IsQuotaError,
 		OnRetry: func(attempt int, errMsg string, nextDelayMs int) {
 			spinner.UpdateStep(fmt.Sprintf("Retry %d", attempt))
 		},
 	})
-}
-
-// handleTaskSuccess processes a successful task result.
-func handleTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *ExecutionResult, spinner *ui.ProgressSpinner, aiResult *engine.AIResult, monitorID string, branch string, beforeSHA string) {
-	spinner.Success("", true) // Show timing breakdown
-	updateAgentStatusFn(monitorID, "done")
-	result.TotalInputTokens += aiResult.InputTokens
-	result.TotalOutputTokens += aiResult.OutputTokens
-
-	// Record cost if tracker is configured
-	var taskCostUSD, sessionCostUSD float64
-	if opts.CostTracker != nil {
-		rec := opts.CostTracker.RecordTask(aiResult.InputTokens, aiResult.OutputTokens)
-		taskCostUSD = rec.CostUSD
-		sessionCostUSD = opts.CostTracker.SessionCost()
-		result.TotalCostUSD = sessionCostUSD
-	}
-
-	// Compute diff between before and after task execution
-	var diffContent string
-	var diffStatsMap map[string]any
-	afterSHA, _ := git.RunGit(opts.WorkDir, "rev-parse", "HEAD")
-	afterSHA = strings.TrimSpace(afterSHA)
-
-	if branch != "" && opts.BaseBranch != "" {
-		// Branch-per-task mode: diff base branch vs task branch
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, opts.BaseBranch, branch)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, opts.BaseBranch, branch)
-		diffStatsMap = map[string]any{
-			"filesChanged": filesChanged,
-			"insertions":   insertions,
-			"deletions":    deletions,
-		}
-	} else if beforeSHA != "" && afterSHA != "" && beforeSHA != afterSHA {
-		// Same-branch mode: diff before vs after SHA
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, beforeSHA, afterSHA)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, beforeSHA, afterSHA)
-		diffStatsMap = map[string]any{
-			"filesChanged": filesChanged,
-			"insertions":   insertions,
-			"deletions":    deletions,
-		}
-	}
-
-	emitEvent("task.completed", map[string]any{
-		"taskId":         task.ID,
-		"taskTitle":      task.Title,
-		"agentId":        monitorID,
-		"inputTokens":    aiResult.InputTokens,
-		"outputTokens":   aiResult.OutputTokens,
-		"branchName":     branch,
-		"diff":           diffContent,
-		"diffStats":      diffStatsMap,
-		"costUSD":        taskCostUSD,
-		"sessionCostUSD": sessionCostUSD,
-	})
-
-	// Mark task complete
-	if err := opts.TaskSource.MarkComplete(task.ID); err != nil {
-		ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", err))
-	}
-	result.TasksCompleted++
-
-	// Sync PRD to GitHub issue if configured
-	if opts.SyncIssue > 0 && opts.TaskFile != "" {
-		git.SyncPrdToIssue(opts.TaskFile, opts.SyncIssue, opts.WorkDir)
-	}
-
-	ui.NotifyTaskComplete(task.Title)
-	_ = ClearDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
-
-	// Create PR if needed
-	if opts.CreatePR && branch != "" && opts.BaseBranch != "" {
-		prBody := fmt.Sprintf("Automated PR created by Yara\n\n%s", aiResult.Response)
-		prURL := git.CreatePullRequest(branch, opts.BaseBranch, task.Title, prBody, opts.DraftPR, opts.WorkDir)
-		if prURL != "" {
-			ui.LogSuccess(fmt.Sprintf("PR created: %s", prURL))
-		}
-	}
 }
 
 // handleTaskError processes a failed task result.
@@ -645,10 +627,10 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 		"taskId":    task.ID,
 		"taskTitle": task.Title,
 		"error":     errMsg,
-		"retryable": IsRetryableError(errMsg),
+		"retryable": engine.IsRetryableError(errMsg),
 	})
 
-	if IsRetryableError(errMsg) {
+	if engine.IsRetryableError(errMsg) {
 		deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
 		if deferErr != nil {
 			ui.LogError(fmt.Sprintf("Failed to record deferred task: %s", deferErr))
@@ -667,7 +649,7 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 			result.TasksFailed++
 			return actionAbortLoop
 		}
-	} else if IsFatalError(errMsg) {
+	} else if engine.IsFatalError(errMsg) {
 		// Fatal error (auth, config) - abort all remaining tasks
 		spinner.Error(errMsg)
 		ui.LogError(fmt.Sprintf("Fatal error: %s", errMsg))
@@ -676,14 +658,14 @@ func handleTaskError(opts ExecutionOptions, task *tasks.Task, result *ExecutionR
 		ui.NotifyTaskFailed(task.Title, errMsg)
 		return actionAbortImmediate
 	} else {
+		// Non-retryable, non-fatal error. Don't mark the task complete — that
+		// would be a lie and the file would misrepresent what ran. Abort the
+		// loop so the user can investigate; continuation will retry the task.
 		spinner.Error(errMsg)
 		result.TasksFailed++
 		ui.NotifyTaskFailed(task.Title, errMsg)
-		// Mark task complete so we don't retry it infinitely
-		if err := opts.TaskSource.MarkComplete(task.ID); err != nil {
-			ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", err))
-		}
-		_ = ClearDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
+		ui.LogError(fmt.Sprintf("Task %q failed with unclassified error, aborting loop: %s", task.Title, errMsg))
+		return actionAbortLoop
 	}
 	return actionContinue
 }
@@ -712,7 +694,7 @@ func computeChangedFiles(workDir, beforeSHA string) []string {
 func handleTaskSuccessWithHooks(ctx context.Context, opts ExecutionOptions, task *tasks.Task, result *ExecutionResult, spinner *ui.ProgressSpinner, aiResult *engine.AIResult, monitorID string, branch string, beforeSHA string, hookCfg hooks.Config) taskAction {
 	// Show spinner success and accumulate tokens immediately (engine work is done)
 	spinner.Success("", true)
-	updateAgentStatusFn(monitorID, "done")
+
 	result.TotalInputTokens += aiResult.InputTokens
 	result.TotalOutputTokens += aiResult.OutputTokens
 
@@ -881,6 +863,9 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 		}
 	}
 
+	// Check HITL approval gates before marking complete.
+	CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
+
 	emitEvent("task.completed", map[string]any{
 		"taskId":       task.ID,
 		"taskTitle":    task.Title,
@@ -914,6 +899,92 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 			ui.LogSuccess(fmt.Sprintf("PR created: %s", prURL))
 		}
 	}
+}
+
+// CheckApprovalGates evaluates HITL approval gates for a completed task.
+// Called from all execution modes (sequential, parallel, DAG, pipeline).
+func CheckApprovalGates(opts ExecutionOptions, taskID, taskTitle string, diffStatsMap map[string]any) {
+	hitlSvc := opts.HITLService
+	if hitlSvc == nil {
+		hitlSvc = globalHITLService
+	}
+	if hitlSvc == nil || !opts.HITLConfig.Enabled {
+		return
+	}
+
+	filesChanged := 0
+	if diffStatsMap != nil {
+		if fc, ok := diffStatsMap["filesChanged"].(int); ok {
+			filesChanged = fc
+		}
+	}
+
+	for _, gate := range opts.HITLConfig.ApprovalGates {
+		if matchesApprovalGate(gate.Pattern, filesChanged) {
+			timeout := time.Duration(gate.Timeout) * time.Second
+			if timeout == 0 {
+				timeout = time.Duration(opts.HITLConfig.DefaultTimeout) * time.Second
+			}
+			if timeout == 0 {
+				timeout = 5 * time.Minute
+			}
+			urgency := hitl.Urgency(gate.Urgency)
+			if urgency == "" {
+				urgency = hitl.UrgencyNormal
+			}
+
+			ui.LogInfo(fmt.Sprintf("Approval required for task %q (%d files changed)", taskTitle, filesChanged))
+			emitEvent("loop.state_changed", map[string]any{"state": "waiting_human"})
+
+			resp, err := hitlSvc.AskQuestion(context.Background(), hitl.Question{
+				ID:        fmt.Sprintf("approval-%s-%d", taskID, time.Now().UnixNano()),
+				LoopID:    eventLoopID,
+				TaskID:    taskID,
+				TaskTitle: taskTitle,
+				Text:      fmt.Sprintf("Task %q completed with %d files changed. Approve to continue?", taskTitle, filesChanged),
+				Options:   []string{"approve", "reject"},
+				Urgency:   urgency,
+				Timeout:   timeout,
+				Context: map[string]string{
+					"filesChanged": strconv.Itoa(filesChanged),
+					"gate":         gate.Pattern,
+				},
+			})
+
+			emitEvent("loop.state_changed", map[string]any{"state": "running"})
+
+			if err != nil {
+				ui.LogWarn(fmt.Sprintf("Approval timed out for task %q, continuing", taskTitle))
+			} else if resp.Decision == hitl.DecisionReject {
+				ui.LogWarn(fmt.Sprintf("Task %q was rejected by %s", taskTitle, resp.RespondedBy))
+			} else {
+				ui.LogSuccess(fmt.Sprintf("Task %q approved by %s", taskTitle, resp.RespondedBy))
+			}
+			break
+		}
+	}
+}
+
+// matchesApprovalGate evaluates a simple pattern like "files_changed > 1" against
+// the actual number of files changed.
+func matchesApprovalGate(pattern string, filesChanged int) bool {
+	// Support patterns: "files_changed > N", "files_changed >= N"
+	var op string
+	var threshold int
+	if _, err := fmt.Sscanf(pattern, "files_changed >= %d", &threshold); err == nil {
+		op = ">="
+	} else if _, err := fmt.Sscanf(pattern, "files_changed > %d", &threshold); err == nil {
+		op = ">"
+	} else {
+		return false
+	}
+	switch op {
+	case ">":
+		return filesChanged > threshold
+	case ">=":
+		return filesChanged >= threshold
+	}
+	return false
 }
 
 // runOnMergeHooks runs on_merge hooks and returns an error if the OnFailure

@@ -49,7 +49,7 @@ export function ResolutionPanel({
               <span className="font-bold">Resolve with AI</span>
               <span className="text-[10px] opacity-70">Autonomous merge resolution</span>
             </div>
-            <span className="material-symbols-outlined animate-pulse" aria-hidden="true">auto_awesome</span>
+            <span className="material-symbols-outlined motion-safe:animate-pulse" aria-hidden="true">auto_awesome</span>
           </button>
 
           {/* Keep Current */}

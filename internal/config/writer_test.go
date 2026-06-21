@@ -206,4 +206,3 @@ func TestAddRuleNoConfig(t *testing.T) {
 		t.Errorf("error = %q, want to contain 'no profile found'", err.Error())
 	}
 }
-

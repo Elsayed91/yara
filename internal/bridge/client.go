@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Elsayed91/yara/internal/daemon"
@@ -14,7 +15,7 @@ import (
 
 // HumanMessage represents a human-in-the-loop message received from the server.
 type HumanMessage struct {
-	Type       string `json:"type"`       // "human_response" or "human_guidance"
+	Type       string `json:"type"` // "human_response" or "human_guidance"
 	QuestionID string `json:"questionId,omitempty"`
 	Response   string `json:"response,omitempty"`
 	Decision   string `json:"decision,omitempty"`
@@ -25,22 +26,30 @@ type HumanMessage struct {
 // Client connects to a running yara server and pushes events over WebSocket.
 // It also receives control commands (pause/stop/resume) from the server.
 type Client struct {
-	conn    *websocket.Conn
-	loopID  string
-	cmdCh   chan daemon.LoopCommand
-	humanCh chan HumanMessage
-	done    chan struct{}
-	mu      sync.Mutex
+	conn      *websocket.Conn
+	loopID    string
+	cmdCh     chan daemon.LoopCommand
+	humanCh   chan HumanMessage
+	done      chan struct{}
+	mu        sync.Mutex
+	closeOnce sync.Once
+
+	// Reconnection state.
+	serverAddr   string
+	registration events.LoopRegisteredPayload
+	dead         atomic.Bool // true after permanent failure (no more sends)
+	reconnecting atomic.Bool // true while reconnection is in progress
+	warnOnce     sync.Once   // log the disconnection warning once
 }
 
 var _ EventSink = (*Client)(nil)
 
 // internalWSMessage is the wire format for loop-to-server messages.
 type internalWSMessage struct {
-	Type    string `json:"type"`
-	LoopID  string `json:"loopId,omitempty"`
+	Type    string        `json:"type"`
+	LoopID  string        `json:"loopId,omitempty"`
 	Event   *events.Event `json:"event,omitempty"`
-	Command string `json:"command,omitempty"`
+	Command string        `json:"command,omitempty"`
 }
 
 // DefaultServerAddr is the default address for the yara dashboard server.
@@ -49,6 +58,28 @@ const DefaultServerAddr = "localhost:9876"
 // Connect establishes a WebSocket connection to the yara server's internal
 // endpoint and registers this loop.
 func Connect(serverAddr string, registration events.LoopRegisteredPayload) (*Client, error) {
+	conn, loopID, err := dial(serverAddr, registration)
+	if err != nil {
+		return nil, err
+	}
+
+	c := &Client{
+		conn:         conn,
+		loopID:       loopID,
+		cmdCh:        make(chan daemon.LoopCommand, 8),
+		humanCh:      make(chan HumanMessage, 16),
+		done:         make(chan struct{}),
+		serverAddr:   serverAddr,
+		registration: registration,
+	}
+
+	slog.Info("bridge connected", "loopId", loopID, "server", serverAddr)
+	go c.readPump()
+	return c, nil
+}
+
+// dial connects to the server and performs the registration handshake.
+func dial(serverAddr string, registration events.LoopRegisteredPayload) (*websocket.Conn, string, error) {
 	url := fmt.Sprintf("ws://%s/internal/ws", serverAddr)
 	dialer := websocket.Dialer{
 		HandshakeTimeout: 2 * time.Second,
@@ -58,43 +89,78 @@ func Connect(serverAddr string, registration events.LoopRegisteredPayload) (*Cli
 	}
 	conn, _, err := dialer.Dial(url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to yara server: %w", err)
+		return nil, "", fmt.Errorf("connect to yara server: %w", err)
 	}
 
-	c := &Client{
-		conn:    conn,
-		cmdCh:   make(chan daemon.LoopCommand, 8),
-		humanCh: make(chan HumanMessage, 16),
-		done:    make(chan struct{}),
-	}
-
-	// Send registration message with payload (not Event) to match server format.
 	regMsg := map[string]any{
 		"type":    "register",
 		"payload": registration,
 	}
 	if err := conn.WriteJSON(regMsg); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("send registration: %w", err)
+		_ = conn.Close()
+		return nil, "", fmt.Errorf("send registration: %w", err)
 	}
 
-	// Read the registration response to get our assigned loopID.
 	var resp map[string]string
 	if err := conn.ReadJSON(&resp); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("read registration response: %w", err)
+		_ = conn.Close()
+		return nil, "", fmt.Errorf("read registration response: %w", err)
 	}
-	c.loopID = resp["loopId"]
 
-	// Start reading commands from the server.
-	go c.readPump()
+	return conn, resp["loopId"], nil
+}
 
-	return c, nil
+const (
+	maxReconnectAttempts = 5
+	reconnectBaseDelay   = 500 * time.Millisecond
+)
+
+// reconnect tries to re-establish the WebSocket connection.
+// On success it swaps the connection and starts a new readPump.
+// On failure it marks the client as permanently dead.
+func (c *Client) reconnect() {
+	defer c.reconnecting.Store(false)
+
+	for attempt := 1; attempt <= maxReconnectAttempts; attempt++ {
+		delay := reconnectBaseDelay * time.Duration(1<<(attempt-1)) // exponential: 500ms, 1s, 2s, 4s, 8s
+		time.Sleep(delay)
+
+		select {
+		case <-c.done:
+			return
+		default:
+		}
+
+		conn, newLoopID, err := dial(c.serverAddr, c.registration)
+		if err != nil {
+			slog.Warn("bridge: reconnect attempt failed", "attempt", attempt, "error", err)
+			continue
+		}
+
+		c.mu.Lock()
+		c.conn = conn
+		c.loopID = newLoopID
+		c.mu.Unlock()
+
+		// Reset warnOnce so future disconnects are also logged.
+		c.warnOnce = sync.Once{}
+
+		slog.Info("bridge reconnected", "loopId", newLoopID)
+		go c.readPump()
+		return
+	}
+
+	// Permanent failure.
+	c.dead.Store(true)
+	slog.Warn("bridge permanently disconnected after all retries")
 }
 
 func (c *Client) Emit(evt events.Event) {
+	if c.dead.Load() || c.reconnecting.Load() {
+		return // drop events while disconnected or reconnecting
+	}
+
 	evt.LoopID = c.loopID
-	// Use the same wire format as the simulator: {"type": "event", "event": {...}}
 	msg := map[string]any{
 		"type": "event",
 		"event": map[string]any{
@@ -106,11 +172,33 @@ func (c *Client) Emit(evt events.Event) {
 		},
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	// Log lifecycle events (not stream events — those are too noisy).
+	if evt.Type.IsSummaryEvent() {
+		slog.Debug("emit", "event", string(evt.Type), "loop", evt.LoopID, "id", evt.ID)
+	}
 
-	if err := c.conn.WriteJSON(msg); err != nil {
-		slog.Debug("bridge: failed to send event", "error", err)
+	c.mu.Lock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	err := c.conn.WriteJSON(msg)
+	_ = c.conn.SetWriteDeadline(time.Time{})
+	c.mu.Unlock()
+
+	if err != nil {
+		slog.Error("bridge write failed", "error", err, "eventType", string(evt.Type), "loopId", evt.LoopID)
+
+		// Only one goroutine should trigger reconnection.
+		// Skip if dead (e.g. stop command received — no point reconnecting).
+		if !c.dead.Load() && c.reconnecting.CompareAndSwap(false, true) {
+			c.warnOnce.Do(func() {
+				slog.Warn("bridge lost connection, attempting reconnect", "error", err)
+			})
+
+			c.mu.Lock()
+			_ = c.conn.Close()
+			c.mu.Unlock()
+
+			go c.reconnect()
+		}
 	}
 }
 
@@ -124,10 +212,12 @@ func (c *Client) HumanChan() <-chan HumanMessage {
 }
 
 func (c *Client) Close() {
-	close(c.done)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.conn.Close()
+	c.closeOnce.Do(func() {
+		close(c.done)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_ = c.conn.Close()
+	})
 }
 
 func (c *Client) LoopID() string {
@@ -135,8 +225,6 @@ func (c *Client) LoopID() string {
 }
 
 func (c *Client) readPump() {
-	defer close(c.cmdCh)
-
 	for {
 		select {
 		case <-c.done:
@@ -155,6 +243,10 @@ func (c *Client) readPump() {
 		switch msg.Type {
 		case "command":
 			cmd := daemon.LoopCommand(msg.Command)
+			// On stop/terminate, mark dead to prevent auto-reconnect.
+			if cmd == daemon.CmdStop {
+				c.dead.Store(true)
+			}
 			select {
 			case c.cmdCh <- cmd:
 			default:

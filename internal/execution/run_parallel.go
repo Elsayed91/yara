@@ -13,45 +13,25 @@ import (
 	"github.com/Elsayed91/yara/internal/ui"
 )
 
-// shouldFallbackToSandbox checks if a worktree error should trigger sandbox fallback.
-// Matches the TS shouldFallbackToSandbox closure in runParallel.
-func shouldFallbackToSandbox(errMsg string) bool {
-	if errMsg == "" {
-		return false
-	}
-	return strings.Contains(errMsg, ".git/worktrees") ||
-		strings.Contains(strings.ToLower(errMsg), "invalid path")
-}
-
 // RunParallel runs tasks in parallel using goroutines.
-// Matches the TS runParallel() from cli/src/execution/parallel.ts lines 260-692.
 func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
 
-	// Determine isolation mode (worktree vs sandbox)
-	effectiveUseSandbox := opts.UseSandbox
-	if !effectiveUseSandbox && !git.CanUseWorktrees(opts.WorkDir) {
-		ui.LogWarn("Worktrees unavailable in this repo; falling back to sandbox mode.")
-		effectiveUseSandbox = true
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
 	}
 
-	var isolationBase string
-	var err error
-	if effectiveUseSandbox {
-		isolationBase, err = GetSandboxBase(opts.WorkDir)
-	} else {
-		isolationBase, err = git.GetWorktreeBase(opts.WorkDir)
+	if !git.CanUseWorktrees(opts.WorkDir) {
+		return result, fmt.Errorf("parallel mode requires git worktrees, but they are unavailable in this repo")
 	}
+
+	isolationBase, err := git.GetWorktreeBase(opts.WorkDir)
 	if err != nil {
-		return result, fmt.Errorf("get isolation base: %w", err)
+		return result, fmt.Errorf("get worktree base: %w", err)
 	}
-
-	if effectiveUseSandbox {
-		ui.LogDebug(fmt.Sprintf("Sandbox base: %s", isolationBase))
-		ui.LogInfo("Using lightweight sandbox mode (faster for large repos)")
-	} else {
-		ui.LogDebug(fmt.Sprintf("Worktree base: %s", isolationBase))
-	}
+	ui.LogDebug(fmt.Sprintf("Worktree base: %s", isolationBase))
 
 	// Save starting branch to restore after merge phase
 	startingBranch, err := git.GetCurrentBranch(opts.WorkDir)
@@ -75,7 +55,8 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 	dryRunProcessedIds := make(map[string]bool)
 
 	// Process tasks in batches
-	iteration := 0
+	// Account for already-completed tasks so continued loops show correct numbering.
+	iteration, _ := opts.TaskSource.CountCompleted()
 
 	for {
 		// Check iteration limit
@@ -212,65 +193,22 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 			go func(idx int, assign agentAssignment) {
 				defer wg.Done()
 
-				runInSandbox := func() ParallelAgentResult {
-					sandboxBase, sbErr := GetSandboxBase(opts.WorkDir)
-					if sbErr != nil {
-						return ParallelAgentResult{
-							Task:     assign.task,
-							AgentNum: assign.agentNum,
-							Error:    sbErr.Error(),
-						}
-					}
-					return runAgentInSandbox(agentSandboxOptions{
-						Engine:         assign.engine,
-						Task:           assign.task,
-						AgentNum:       assign.agentNum,
-						SandboxBase:    sandboxBase,
-						OriginalDir:    opts.WorkDir,
-						TaskSourceType:      opts.TaskSourceType,
-						TaskFile:        opts.TaskFile,
-						TaskIsFolder:    opts.TaskIsFolder,
-						MaxRetries:     opts.MaxRetries,
-						RetryDelay:     opts.RetryDelay,
-						BrowserEnabled: opts.BrowserEnabled,
-						ModelOverride:  assign.model,
-						EngineArgs:     opts.EngineArgs,
-					})
-				}
-
-				if effectiveUseSandbox {
-					agentResults[idx] = runInSandbox()
-					return
-				}
-
-				// Worktree mode with per-agent fallback to sandbox
-				res := runAgentInWorktree(agentWorktreeOptions{
+				agentResults[idx] = runAgentInWorktree(agentWorktreeOptions{
 					Engine:         assign.engine,
 					Task:           assign.task,
 					AgentNum:       assign.agentNum,
 					BaseBranch:     opts.BaseBranch,
 					WorktreeBase:   isolationBase,
 					OriginalDir:    opts.WorkDir,
-					TaskSourceType:      opts.TaskSourceType,
-					TaskFile:        opts.TaskFile,
-					TaskIsFolder:    opts.TaskIsFolder,
+					TaskSourceType: opts.TaskSourceType,
+					TaskFile:       opts.TaskFile,
+					TaskIsFolder:   opts.TaskIsFolder,
 					MaxRetries:     opts.MaxRetries,
 					RetryDelay:     opts.RetryDelay,
 					BrowserEnabled: opts.BrowserEnabled,
 					ModelOverride:  assign.model,
 					EngineArgs:     opts.EngineArgs,
 				})
-
-				if shouldFallbackToSandbox(res.Error) {
-					ui.LogWarn(fmt.Sprintf("Agent %d: Worktree unavailable, retrying in sandbox mode.", assign.agentNum))
-					if res.WorktreeDir != "" {
-						git.CleanupAgentWorktree(res.WorktreeDir, res.BranchName, opts.WorkDir)
-					}
-					agentResults[idx] = runInSandbox()
-					return
-				}
-
-				agentResults[idx] = res
 			}(i, a)
 		}
 		wg.Wait()
@@ -285,46 +223,14 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 
 		for _, agentResult := range agentResults {
 			task := agentResult.Task
-			agentNum := agentResult.AgentNum
 			worktreeDir := agentResult.WorktreeDir
 			aiResult := agentResult.Result
 			branchName := agentResult.BranchName
 			failureReason := agentResult.Error
-			agentUsedSandbox := agentResult.UsedSandbox
 			retryableFailure := false
-			preserveSandbox := false
-
-			// Sandbox commit phase: commit modified files to a branch in the original repo
-			if failureReason == "" && aiResult != nil && aiResult.Success && agentUsedSandbox && worktreeDir != "" {
-				modifiedFiles, modErr := GetModifiedFiles(worktreeDir, opts.WorkDir, nil)
-				if modErr != nil {
-					failureReason = modErr.Error()
-					preserveSandbox = true
-				} else if len(modifiedFiles) > 0 {
-					commitResult := CommitSandboxChanges(
-						opts.WorkDir,
-						modifiedFiles,
-						worktreeDir,
-						task.Title,
-						agentNum,
-						originalBaseBranch,
-					)
-					if commitResult.Success {
-						branchName = commitResult.BranchName
-						ui.LogDebug(fmt.Sprintf("Agent %d: Committed %d files to %s",
-							agentNum, commitResult.FilesCommitted, branchName))
-					} else {
-						failureReason = commitResult.Error
-						if failureReason == "" {
-							failureReason = "Failed to commit sandbox changes"
-						}
-						preserveSandbox = true
-					}
-				}
-			}
 
 			if failureReason != "" {
-				retryableFailure = IsRetryableError(failureReason)
+				retryableFailure = engine.IsRetryableError(failureReason)
 				if retryableFailure {
 					deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), task, opts.WorkDir, opts.TaskFile)
 					if deferErr != nil {
@@ -357,18 +263,26 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 				result.TotalInputTokens += aiResult.InputTokens
 				result.TotalOutputTokens += aiResult.OutputTokens
 
-				// Compute diff for the task branch
+				// Compute diff for the task branch.
+				// The branch lives in the worktree directory, so run git there.
 				var diffContent string
 				var diffStatsMap map[string]any
 				if branchName != "" && originalBaseBranch != "" {
-					diffContent, _ = git.GetDiffBetween(opts.WorkDir, originalBaseBranch, branchName)
-					filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, originalBaseBranch, branchName)
+					diffDir := opts.WorkDir
+					if worktreeDir != "" {
+						diffDir = worktreeDir
+					}
+					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
+					filesChanged, insertions, deletions, _ := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
 					diffStatsMap = map[string]any{
 						"filesChanged": filesChanged,
 						"insertions":   insertions,
 						"deletions":    deletions,
 					}
 				}
+
+				// Check HITL approval gates.
+				CheckApprovalGates(opts, task.ID, task.Title, diffStatsMap)
 
 				emitEvent("task.completed", map[string]any{
 					"taskId":       task.ID,
@@ -403,7 +317,7 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 				if aiResult != nil && aiResult.Error != "" {
 					errMsg = aiResult.Error
 				}
-				retryableFailure = IsRetryableError(errMsg)
+				retryableFailure = engine.IsRetryableError(errMsg)
 				if retryableFailure {
 					deferrals, deferErr := RecordDeferredTask(opts.TaskSource.Type(), task, opts.WorkDir, opts.TaskFile)
 					if deferErr != nil {
@@ -413,7 +327,6 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 						ui.LogError(fmt.Sprintf("Task %q failed after %d deferrals: %s", task.Title, deferrals, errMsg))
 						result.TasksFailed++
 						ui.NotifyTaskFailed(task.Title, errMsg)
-						failureReason = errMsg
 						if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
 							ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
 						}
@@ -422,13 +335,11 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 					} else {
 						ui.LogWarn(fmt.Sprintf("Task %q deferred (%d/%d): %s", task.Title, deferrals, opts.MaxRetries, errMsg))
 						result.TasksFailed++
-						failureReason = errMsg
 					}
 				} else {
 					ui.LogError(fmt.Sprintf("Task %q failed: %s", task.Title, errMsg))
 					result.TasksFailed++
 					ui.NotifyTaskFailed(task.Title, errMsg)
-					failureReason = errMsg
 					if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
 						ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
 					}
@@ -436,23 +347,12 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 				}
 			}
 
-			// Cleanup sandbox inline or collect worktree for parallel cleanup
+			// Collect worktree for parallel cleanup
 			if worktreeDir != "" {
-				if agentUsedSandbox {
-					if failureReason != "" || preserveSandbox {
-						ui.LogWarn(fmt.Sprintf("Sandbox preserved for manual review: %s", worktreeDir))
-					} else if !opts.SkipCleanup {
-						if cleanErr := CleanupSandbox(worktreeDir); cleanErr != nil {
-							ui.LogDebug(fmt.Sprintf("Failed to cleanup sandbox: %s", cleanErr))
-						}
-						ui.LogDebug(fmt.Sprintf("Cleaned up sandbox: %s", worktreeDir))
-					}
-				} else {
-					worktreesToCleanup = append(worktreesToCleanup, worktreeCleanupItem{
-						worktreeDir: worktreeDir,
-						branchName:  branchName,
-					})
-				}
+				worktreesToCleanup = append(worktreesToCleanup, worktreeCleanupItem{
+					worktreeDir: worktreeDir,
+					branchName:  branchName,
+				})
 			}
 
 			if retryableFailure {

@@ -64,9 +64,9 @@ type Session struct {
 	TotalTokensOut  int     `json:"totalTokensOut"`
 	TotalCostUSD    float64 `json:"totalCostUSD,omitempty"`
 	TotalDurationMs int     `json:"totalDurationMs"`
-	TaskCount       int `json:"taskCount"`
-	SuccessCount    int `json:"successCount"`
-	FailedCount     int `json:"failedCount"`
+	TaskCount       int     `json:"taskCount"`
+	SuccessCount    int     `json:"successCount"`
+	FailedCount     int     `json:"failedCount"`
 
 	// Tool usage summary
 	ToolCalls []ToolCallSummary `json:"toolCalls"`

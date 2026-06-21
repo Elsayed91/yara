@@ -20,11 +20,11 @@ func TestApplyFileConfig_ExplicitDefaultValues(t *testing.T) {
 	floatPtr := func(v float64) *float64 { return &v }
 
 	tests := []struct {
-		name     string
-		opts     config.RuntimeOptions // simulates CLI-parsed values
-		cfg      tasks.LoopConfig      // simulates file config
-		check    func(t *testing.T, opts config.RuntimeOptions)
-		changed  []string // flags the user explicitly set
+		name    string
+		opts    config.RuntimeOptions // simulates CLI-parsed values
+		cfg     tasks.LoopConfig      // simulates file config
+		check   func(t *testing.T, opts config.RuntimeOptions)
+		changed []string // flags the user explicitly set
 	}{
 		{
 			name: "explicit --max-parallel 3 not overwritten by file config",
@@ -127,6 +127,43 @@ func TestApplyFileConfig_ExplicitDefaultValues(t *testing.T) {
 				}
 				if opts.RetryDelay != 30 {
 					t.Errorf("RetryDelay: got %d, want 30", opts.RetryDelay)
+				}
+			},
+		},
+		{
+			name: "worktree from file config applied when CLI does not set it",
+			opts: config.RuntimeOptions{
+				AIEngine:    "claude",
+				MaxParallel: 3,
+				MaxRetries:  3,
+				RetryDelay:  5,
+			},
+			cfg: tasks.LoopConfig{
+				Worktree: func() *bool { b := true; return &b }(),
+			},
+			changed: []string{},
+			check: func(t *testing.T, opts config.RuntimeOptions) {
+				if !opts.Worktree {
+					t.Error("Worktree: got false, want true (file config should apply)")
+				}
+			},
+		},
+		{
+			name: "worktree from CLI not overwritten by file config",
+			opts: config.RuntimeOptions{
+				AIEngine:    "claude",
+				Worktree:    true,
+				MaxParallel: 3,
+				MaxRetries:  3,
+				RetryDelay:  5,
+			},
+			cfg: tasks.LoopConfig{
+				Worktree: func() *bool { b := false; return &b }(),
+			},
+			changed: []string{},
+			check: func(t *testing.T, opts config.RuntimeOptions) {
+				if !opts.Worktree {
+					t.Error("Worktree: got false, want true (CLI value must not be overwritten)")
 				}
 			},
 		},

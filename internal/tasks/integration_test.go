@@ -113,7 +113,7 @@ func TestLiveYAML(t *testing.T) {
 	}
 
 	// Mark first task complete.
-	if err := src.MarkComplete("Echo hello"); err != nil {
+	if err := src.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 
@@ -251,8 +251,8 @@ func TestLiveMarkdownFolder(t *testing.T) {
 	file1 := filepath.Join(dir, "01-setup.md")
 	file2 := filepath.Join(dir, "02-build.md")
 
-	os.WriteFile(file1, []byte("- [ ] Install deps\n- [x] Init repo\n"), 0644)
-	os.WriteFile(file2, []byte("- [ ] Build binary\n- [ ] Run tests\n"), 0644)
+	_ = os.WriteFile(file1, []byte("- [ ] Install deps\n- [x] Init repo\n"), 0644)
+	_ = os.WriteFile(file2, []byte("- [ ] Build binary\n- [ ] Run tests\n"), 0644)
 
 	src := NewMarkdownFolderTaskSource(dir)
 
@@ -330,7 +330,7 @@ func TestLiveCachedTaskSource(t *testing.T) {
 	}
 
 	// Mark complete (buffered).
-	if err := cached.MarkComplete("Cached task 1"); err != nil {
+	if err := cached.MarkComplete("task-0"); err != nil {
 		t.Fatalf("MarkComplete: %v", err)
 	}
 

@@ -310,9 +310,10 @@ func TestExporterExportsToRawFormat(t *testing.T) {
 			t.Fatalf("failed to unmarshal JSONL line: %v", err)
 		}
 
-		if entry.Type == RawExportEntryTypeSession {
+		switch entry.Type {
+		case RawExportEntryTypeSession:
 			sessionEntryCount++
-		} else if entry.Type == RawExportEntryTypeToolCall {
+		case RawExportEntryTypeToolCall:
 			toolCallEntryCount++
 		}
 	}

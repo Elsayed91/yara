@@ -2,6 +2,7 @@ package git
 
 import (
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -42,8 +43,15 @@ func CreateTaskBranch(task, baseBranch, workDir string) (string, error) {
 	// Ensure stash is popped even on error
 	defer func() {
 		if stashed {
-			// Ignore stash pop errors
-			_, _ = RunGit(workDir, "stash", "pop")
+			if _, err := RunGit(workDir, "stash", "pop"); err != nil {
+				// Stash pop failed (likely merge conflict). Reset the working
+				// tree so we don't leave unresolved conflict markers, then drop
+				// the stash entry.  The stashed changes are lost, but the repo
+				// stays in a usable state.
+				slog.Warn("stash pop failed, resetting working tree — stashed changes lost", "error", err)
+				_, _ = RunGit(workDir, "reset", "--hard")
+				_, _ = RunGit(workDir, "stash", "drop")
+			}
 		}
 	}()
 

@@ -23,6 +23,7 @@ type ParseResult struct {
 	CleanAll    bool
 	CleanTarget string
 	ServerPort  int
+	NoUI        bool
 }
 
 // CreateCommand creates the root Cobra command with all flags.
@@ -68,10 +69,12 @@ Arguments:
 	cmd.Flags().String("max-iterations", "0", "Maximum iterations (0 = unlimited)")
 	cmd.Flags().String("max-retries", "3", "Maximum retries per task")
 	cmd.Flags().String("retry-delay", "5", "Delay between retries in seconds")
+	cmd.Flags().Bool("quota-wait", false, "Wait indefinitely on provider quota/rate-limit errors (bypasses --max-retries for quota errors only)")
+	cmd.Flags().String("quota-check-interval", "1800", "Seconds between quota-wait retries (default: 1800 = 30 minutes)")
 	cmd.Flags().Bool("parallel", false, "Run tasks in parallel using worktrees")
-	cmd.Flags().Bool("sandbox", false, "Use lightweight sandboxes instead of git worktrees (faster for large repos)")
 	cmd.Flags().Bool("all", false, "Remove all worktrees (for clean-worktrees command)")
 	cmd.Flags().String("max-parallel", "3", "Maximum parallel agents")
+	cmd.Flags().Bool("worktree", false, "Run sequential tasks in an isolated git worktree")
 	cmd.Flags().Bool("branch-per-task", false, "Create a branch for each task")
 	cmd.Flags().String("base-branch", "", "Base branch for PRs")
 	cmd.Flags().Bool("create-pr", false, "Create pull request after each task")
@@ -92,6 +95,7 @@ Arguments:
 	cmd.Flags().String("max-cost-task", "", "Max cost per task in USD (hard stop)")
 	cmd.Flags().String("max-tokens-in", "", "Max input tokens per session")
 	cmd.Flags().String("max-tokens-out", "", "Max output tokens per session")
+	cmd.Flags().Bool("no-ui", false, "Don't auto-start the dashboard server")
 
 	return cmd
 }
@@ -126,12 +130,12 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		}
 		if arg == "--help" || arg == "-h" {
 			// Print usage information matching TypeScript format
-			fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, cmd.Long)
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, "Options:")
-			fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
+			_, _ = fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, cmd.Long)
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, "Options:")
+			_, _ = fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
 			cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 				if flag.Hidden {
 					return
@@ -151,9 +155,9 @@ func ParseArgs(args []string) (*ParseResult, error) {
 				if flag.DefValue != "" && flag.DefValue != "false" && flag.DefValue != "0" {
 					flagUsage += fmt.Sprintf(" (default: \"%s\")", flag.DefValue)
 				}
-				fmt.Fprintln(os.Stdout, flagUsage)
+				_, _ = fmt.Fprintln(os.Stdout, flagUsage)
 			})
-			fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
+			_, _ = fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
 			os.Exit(0)
 		}
 	}
@@ -221,7 +225,6 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		}
 	}
 
-
 	// Parse integer flags
 	maxIterationsStr, _ := flags.GetString("max-iterations")
 	maxIterations, _ := strconv.Atoi(maxIterationsStr)
@@ -239,6 +242,13 @@ func ParseArgs(args []string) (*ParseResult, error) {
 	retryDelay, _ := strconv.Atoi(maxRetryDelayStr)
 	if retryDelay <= 0 {
 		retryDelay = 5
+	}
+
+	quotaWait, _ := flags.GetBool("quota-wait")
+	quotaCheckIntervalStr, _ := flags.GetString("quota-check-interval")
+	quotaCheckInterval, _ := strconv.ParseFloat(quotaCheckIntervalStr, 64)
+	if quotaCheckInterval <= 0 {
+		quotaCheckInterval = 1800 // 30 minutes
 	}
 
 	maxParallelStr, _ := flags.GetString("max-parallel")
@@ -278,14 +288,6 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		skipMerge = &b
 	}
 
-	// Handle --sandbox
-	sandbox, _ := flags.GetBool("sandbox")
-	var useSandbox *bool
-	if sandbox {
-		b := true
-		useSandbox = &b
-	}
-
 	// Parse cost limit flags
 	var costLimits config.CostLimits
 	if s, _ := flags.GetString("max-cost"); s != "" {
@@ -314,6 +316,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 	for _, name := range []string{
 		"claude", "ccs", "opencode", "cursor", "codex", "qwen", "droid", "copilot", "gemini", "sonnet",
 		"max-parallel", "max-retries", "retry-delay",
+		"quota-wait", "quota-check-interval",
 	} {
 		if flags.Changed(name) {
 			changedFlags[name] = true
@@ -322,31 +325,33 @@ func ParseArgs(args []string) (*ParseResult, error) {
 
 	// Build RuntimeOptions
 	options := config.RuntimeOptions{
-				AIEngine:       aiEngine,
-		DryRun:         getFlagBool(flags, "dry-run"),
-		MaxIterations:  maxIterations,
-		MaxRetries:     maxRetries,
-		RetryDelay:     retryDelay,
-		Verbose:        getFlagBool(flags, "verbose"),
-		BranchPerTask:  getFlagBool(flags, "branch-per-task"),
-		BaseBranch:     getFlagString(flags, "base-branch"),
-		CreatePR:       getFlagBool(flags, "create-pr"),
-		DraftPR:        getFlagBool(flags, "draft-pr"),
-		Parallel:       getFlagBool(flags, "parallel"),
-		MaxParallel:    maxParallel,
-		TaskFile:       taskFile,
-		TaskIsFolder:   taskIsFolder,
-		GitHubRepo:     getFlagString(flags, "github"),
-		GitHubLabel:    getFlagString(flags, "github-label"),
-		SyncIssue:      syncIssue,
-		AutoCommit:     autoCommit,
-		BrowserEnabled: browserEnabled,
-		ModelOverride:  modelOverride,
-		SkipMerge:      skipMerge,
-		UseSandbox:     useSandbox,
-		EngineArgs:     engineArgs,
-		CostLimits:     costLimits,
-		ChangedFlags:   changedFlags,
+		AIEngine:           aiEngine,
+		DryRun:             getFlagBool(flags, "dry-run"),
+		MaxIterations:      maxIterations,
+		MaxRetries:         maxRetries,
+		RetryDelay:         retryDelay,
+		QuotaWait:          quotaWait,
+		QuotaCheckInterval: quotaCheckInterval,
+		Verbose:            getFlagBool(flags, "verbose"),
+		Worktree:           getFlagBool(flags, "worktree"),
+		BranchPerTask:      getFlagBool(flags, "branch-per-task"),
+		BaseBranch:         getFlagString(flags, "base-branch"),
+		CreatePR:           getFlagBool(flags, "create-pr"),
+		DraftPR:            getFlagBool(flags, "draft-pr"),
+		Parallel:           getFlagBool(flags, "parallel"),
+		MaxParallel:        maxParallel,
+		TaskFile:           taskFile,
+		TaskIsFolder:       taskIsFolder,
+		GitHubRepo:         getFlagString(flags, "github"),
+		GitHubLabel:        getFlagString(flags, "github-label"),
+		SyncIssue:          syncIssue,
+		AutoCommit:         autoCommit,
+		BrowserEnabled:     browserEnabled,
+		ModelOverride:      modelOverride,
+		SkipMerge:          skipMerge,
+		EngineArgs:         engineArgs,
+		CostLimits:         costLimits,
+		ChangedFlags:       changedFlags,
 	}
 
 	serverPort, _ := flags.GetInt("port")
@@ -360,6 +365,7 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		CleanAll:    cleanAll,
 		CleanTarget: cleanTarget,
 		ServerPort:  serverPort,
+		NoUI:        getFlagBool(flags, "no-ui"),
 	}, nil
 }
 

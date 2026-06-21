@@ -84,9 +84,6 @@ func TestDefaultRuntimeOptions(t *testing.T) {
 	if opts.SkipMerge != nil {
 		t.Error("SkipMerge should default to nil")
 	}
-	if opts.UseSandbox != nil {
-		t.Error("UseSandbox should default to nil")
-	}
 	if opts.EngineArgs != nil {
 		t.Error("EngineArgs should default to nil")
 	}
@@ -96,7 +93,6 @@ func TestRuntimeOptionsJSONRoundTrip(t *testing.T) {
 	syncIssue := 42
 	model := "opus"
 	skipMerge := true
-	useSandbox := false
 
 	opts := RuntimeOptions{
 		AIEngine:       "gemini",
@@ -120,7 +116,6 @@ func TestRuntimeOptionsJSONRoundTrip(t *testing.T) {
 		BrowserEnabled: BrowserModeTrue,
 		ModelOverride:  &model,
 		SkipMerge:      &skipMerge,
-		UseSandbox:     &useSandbox,
 		EngineArgs:     []string{"--flag", "value"},
 	}
 
@@ -156,9 +151,6 @@ func TestRuntimeOptionsJSONRoundTrip(t *testing.T) {
 	if got.SkipMerge == nil || *got.SkipMerge != skipMerge {
 		t.Errorf("SkipMerge = %v, want %v", got.SkipMerge, skipMerge)
 	}
-	if got.UseSandbox == nil || *got.UseSandbox != useSandbox {
-		t.Errorf("UseSandbox = %v, want %v", got.UseSandbox, useSandbox)
-	}
 	if len(got.EngineArgs) != 2 || got.EngineArgs[0] != "--flag" || got.EngineArgs[1] != "value" {
 		t.Errorf("EngineArgs = %v, want %v", got.EngineArgs, opts.EngineArgs)
 	}
@@ -177,7 +169,7 @@ func TestRuntimeOptionsOmitsNilOptionals(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	for _, key := range []string{"syncIssue", "modelOverride", "skipMerge", "useSandbox", "engineArgs"} {
+	for _, key := range []string{"syncIssue", "modelOverride", "skipMerge", "engineArgs"} {
 		if _, ok := raw[key]; ok {
 			t.Errorf("expected %q to be omitted from JSON when nil", key)
 		}

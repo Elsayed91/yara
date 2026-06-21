@@ -1,5 +1,38 @@
 import type { LoopSession, ConflictInfo, YaraEvent, PendingQuestion, DiscoveredLoop } from '../types/events';
 
+export interface ProjectProfile {
+  project: { name?: string; language?: string; framework?: string; description?: string };
+  rules: string[];
+  boundaries: string[];
+  notifications: { discord_webhook?: string; slack_webhook?: string; custom_webhook?: string };
+  engine?: string;
+  model?: string;
+  hitl?: {
+    enabled: boolean;
+    default_timeout: number;
+    checkin_interval: number;
+    agent_questions: boolean;
+    approval_gates?: { name: string; trigger: string; approvers?: string[] }[];
+    escalation_chain?: { channel: string; delay_minutes: number }[];
+  };
+  hooks?: {
+    pre_loop?: string;
+    pre_task?: string;
+    post_task?: string;
+    on_merge?: string;
+    post_loop?: string;
+    on_failure?: string;
+  };
+  costLimits?: {
+    maxCostPerTask?: number;
+    maxCostPerSession?: number;
+    maxTokensIn?: number;
+    maxTokensOut?: number;
+    onLimit?: string;
+  };
+  idleTimeout?: number;
+}
+
 const BASE = '/api/v1';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -15,9 +48,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getLoops: () => request<LoopSession[]>('/loops'),
+  getLoops: (includeDeleted?: boolean) =>
+    request<LoopSession[]>(includeDeleted ? '/loops?include_deleted=true' : '/loops'),
   getLoop: (id: string) => request<LoopSession>(`/loops/${id}`),
   getLoopEvents: (id: string) => request<YaraEvent[]>(`/loops/${id}/events`),
+  getFileTasksForLoop: (id: string) => request<{ id: string; title: string; completed: boolean }[]>(`/loops/${id}/file-tasks`),
   pauseLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/pause`, { method: 'POST' }),
   resumeLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/resume`, { method: 'POST' }),
   stopLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/stop`, { method: 'POST' }),
@@ -44,12 +79,18 @@ export const api = {
       body: JSON.stringify({ projectDir, taskFile }),
     }),
   getDiscovered: () => request<DiscoveredLoop[]>('/discovered'),
+  getFileTasks: (projectDir: string, taskFile: string) =>
+    request<{ id: string; title: string; completed: boolean }[]>(
+      `/file-tasks?projectDir=${encodeURIComponent(projectDir)}&taskFile=${encodeURIComponent(taskFile)}`
+    ),
   getProjects: () =>
     request<{ name: string; repoPath: string; trackedAt: string }[]>('/projects'),
   getServerStatus: () =>
     request<{ status: string; uptime: number; totalLoops: number; runningLoops: number }>(
       '/server/status'
     ),
+  getProjectProfile: (projectDir: string) =>
+    request<ProjectProfile>(`/profile?projectDir=${encodeURIComponent(projectDir)}`),
 
   // Human-in-the-loop (HITL) endpoints
   answerQuestion: (id: string, response: string, decision?: string) =>

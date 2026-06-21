@@ -269,9 +269,6 @@ func TestLoadBoundaries(t *testing.T) {
 	})
 }
 
-
-
-
 // setupConfig creates a temp dir with a .yara/profile.yaml containing the given YAML content.
 func setupConfig(t *testing.T, yaml string) string {
 	t.Helper()

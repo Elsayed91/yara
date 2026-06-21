@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 )
 
@@ -46,12 +45,8 @@ func (c *CodexEngine) buildArgs(prompt string, lastMessageFile string, options *
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing issues.
-	if runtime.GOOS == "windows" {
-		stdinContent = prompt
-	} else {
-		args = append(args, prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	stdinContent = prompt
 
 	return args, stdinContent
 }
@@ -64,7 +59,7 @@ func readLastMessage(path string) string {
 		return ""
 	}
 	// Clean up the temp file
-	os.Remove(path)
+	_ = os.Remove(path)
 
 	response := taskCompletedPrefixRe.ReplaceAllString(string(data), "")
 	return strings.TrimSpace(response)
@@ -80,7 +75,7 @@ func (c *CodexEngine) Execute(prompt string, workDir string, options *EngineOpti
 	result := ExecCommand(c.Command, args, workDir, nil, stdinContent, monitorID(options))
 
 	// Ensure cleanup of temp file
-	defer os.Remove(lastMessageFile)
+	defer func() { _ = os.Remove(lastMessageFile) }()
 
 	output := result.Stdout + result.Stderr
 

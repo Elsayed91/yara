@@ -117,7 +117,7 @@ func End() *EndResult {
 	}
 
 	session, toolCalls := collector.EndSession()
-	writer.Write(session, toolCalls)
+	_ = writer.Write(session, toolCalls)
 
 	result := &EndResult{
 		Session:   session,

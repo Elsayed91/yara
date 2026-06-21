@@ -44,7 +44,7 @@ func RunTrack(workDir string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open dashboard DB: %w", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if err := store.TrackProject(name, workDir); err != nil {
 		return fmt.Errorf("failed to track project: %w", err)
@@ -73,7 +73,7 @@ func RunUntrack(workDir string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open dashboard DB: %w", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// Find project by path
 	project, err := store.GetProjectByPath(workDir)
@@ -85,7 +85,7 @@ func RunUntrack(workDir string) error {
 		return nil
 	}
 
-	if err := store.UntrackProject(project.Name); err != nil {
+	if err := store.UntrackProject(project.Name, project.RepoPath); err != nil {
 		return fmt.Errorf("failed to untrack project: %w", err)
 	}
 

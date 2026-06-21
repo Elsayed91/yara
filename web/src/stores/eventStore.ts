@@ -1,8 +1,15 @@
 import { create } from 'zustand';
 import type { YaraEvent } from '../types/events';
 
-const MAX_EVENTS_PER_LOOP = 500;
+const MAX_EVENTS_PER_LOOP = 5_000_000;
 const MAX_GLOBAL_EVENTS = 200;
+
+// Lifecycle events are never trimmed — they're needed for task grouping.
+const LIFECYCLE_TYPES = new Set([
+  'task.started', 'task.completed', 'task.failed',
+  'batch.started', 'batch.completed',
+  'loop.registered', 'loop.deregistered', 'loop.state_changed',
+]);
 
 interface EventStore {
   loopEvents: Record<string, YaraEvent[]>;
@@ -41,9 +48,16 @@ export const useEventStore = create<EventStore>((set) => ({
       if (event.id && existing.length > 0 && existing.some((e) => e.id === event.id)) {
         return state;
       }
-      const updated = [...existing, event];
+      let updated = [...existing, event];
       if (updated.length > MAX_EVENTS_PER_LOOP) {
-        updated.splice(0, updated.length - MAX_EVENTS_PER_LOOP);
+        // Trim oldest non-lifecycle events first; lifecycle events are always kept.
+        const excess = updated.length - MAX_EVENTS_PER_LOOP;
+        let dropped = 0;
+        updated = updated.filter((e) => {
+          if (LIFECYCLE_TYPES.has(e.type)) return true;
+          if (dropped < excess) { dropped++; return false; }
+          return true;
+        });
       }
 
       const loopEvents = { ...state.loopEvents, [event.loopId]: updated };

@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"runtime"
 	"strings"
 )
 
@@ -34,12 +33,8 @@ func (c *CursorEngine) buildArgs(prompt string, options *EngineOptions) (args []
 		args = append(args, options.EngineArgs...)
 	}
 
-	// On Windows, pass prompt via stdin to avoid cmd.exe argument parsing issues.
-	if runtime.GOOS == "windows" {
-		stdinContent = prompt
-	} else {
-		args = append(args, prompt)
-	}
+	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
+	stdinContent = prompt
 
 	return args, stdinContent
 }
@@ -58,14 +53,14 @@ func parseCursorOutput(output string) (response string, durationMs int) {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 
 		// Check result line
 		if typeStr == "result" {
 			var resultText string
 			if raw, ok := parsed["result"]; ok {
-				json.Unmarshal(raw, &resultText)
+				_ = json.Unmarshal(raw, &resultText)
 			}
 			if resultText != "" {
 				response = resultText

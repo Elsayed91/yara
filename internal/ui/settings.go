@@ -10,6 +10,9 @@ func BuildActiveSettings(options config.RuntimeOptions) []string {
 	if options.DryRun {
 		activeSettings = append(activeSettings, "dry-run")
 	}
+	if options.Worktree {
+		activeSettings = append(activeSettings, "worktree")
+	}
 	if options.BranchPerTask {
 		activeSettings = append(activeSettings, "branch")
 	}

@@ -84,23 +84,24 @@ func (t EventType) IsSummaryEvent() bool {
 
 // Event is the envelope for all events flowing through the system.
 type Event struct {
-	ID        string      `json:"id"`
-	Type      EventType   `json:"type"`
-	LoopID    string      `json:"loopId"`
-	Timestamp time.Time   `json:"timestamp"`
-	Payload   any `json:"payload"`
+	ID        string    `json:"id"`
+	Type      EventType `json:"type"`
+	LoopID    string    `json:"loopId"`
+	Timestamp time.Time `json:"timestamp"`
+	Payload   any       `json:"payload"`
 }
 
 // --- Payload types ---
 
 type LoopRegisteredPayload struct {
-	ProjectDir  string `json:"projectDir"`
-	ProjectName string `json:"projectName"`
-	Engine      string `json:"engine"`
-	Mode        string `json:"mode"` // "sequential" or "parallel"
-	MaxParallel int    `json:"maxParallel,omitempty"`
-	TaskCount   int    `json:"taskCount"`
-	TaskFile    string `json:"taskFile"`
+	ProjectDir     string `json:"projectDir"`
+	ProjectName    string `json:"projectName"`
+	Engine         string `json:"engine"`
+	Mode           string `json:"mode"` // "sequential" or "parallel"
+	MaxParallel    int    `json:"maxParallel,omitempty"`
+	TaskCount      int    `json:"taskCount"`
+	TaskFile       string `json:"taskFile"`
+	ContinueLoopID string `json:"continueLoopId,omitempty"` // set when resuming a stopped loop
 }
 
 type LoopStateChangedPayload struct {
@@ -242,10 +243,10 @@ type StreamThinkingPayload struct {
 }
 
 type StreamToolUsePayload struct {
-	AgentID string      `json:"agentId"`
-	Tool    string      `json:"tool"`
-	ToolID  string      `json:"toolId"`
-	Input   any `json:"input"`
+	AgentID string `json:"agentId"`
+	Tool    string `json:"tool"`
+	ToolID  string `json:"toolId"`
+	Input   any    `json:"input"`
 }
 
 type StreamResultPayload struct {
@@ -270,10 +271,10 @@ type TokenUpdatePayload struct {
 }
 
 type CostLimitPayload struct {
-	LimitType    string  `json:"limitType"`    // "session_cost", "task_cost", "tokens_in", "tokens_out"
+	LimitType    string  `json:"limitType"` // "session_cost", "task_cost", "tokens_in", "tokens_out"
 	LimitValue   float64 `json:"limitValue"`
 	CurrentValue float64 `json:"currentValue"`
-	Action       string  `json:"action"`       // "stop", "pause", "notify"
+	Action       string  `json:"action"` // "stop", "pause", "notify"
 }
 
 // --- Human-in-the-loop payload types ---

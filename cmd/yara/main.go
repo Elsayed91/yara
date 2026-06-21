@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Elsayed91/yara/internal/bridge"
 	"github.com/Elsayed91/yara/internal/cli"
@@ -12,23 +15,29 @@ import (
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/Elsayed91/yara/internal/execution"
-	"github.com/Elsayed91/yara/internal/monitor"
+	"github.com/Elsayed91/yara/internal/hitl"
+	"github.com/Elsayed91/yara/internal/logging"
+	"github.com/Elsayed91/yara/internal/selfupdate"
 	"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/ui"
+	"github.com/Elsayed91/yara/internal/version"
 )
 
 func main() {
+	logging.Init()
+	defer logging.Close()
+
 	signals.Global().Setup()
 
 	signals.Register(func() error {
 		engine.KillAllProcesses()
 		return nil
 	})
-	signals.Register(func() error {
-		monitor.FinalizeMonitor("interrupted")
-		return nil
-	})
 
+	// Handle `yara emit` early — it's a standalone IPC command, not a loop.
+	if len(os.Args) > 1 && os.Args[1] == "emit" {
+		os.Exit(commands.RunEmit(os.Args[2:]))
+	}
 
 	result, err := cli.ParseArgs(os.Args[1:])
 	if err != nil {
@@ -57,9 +66,6 @@ func run(result *cli.ParseResult) error {
 	if result.AddRule != "" {
 		return commands.AddRuleCommand(result.AddRule, workDir)
 	}
-	if result.Task == "monitor" {
-		return commands.RunMonitor()
-	}
 	if result.Task == "server" {
 		return commands.RunServer(result.ServerPort)
 	}
@@ -78,22 +84,45 @@ func run(result *cli.ParseResult) error {
 	if result.Task == "profile-edit" {
 		return commands.RunProfileEdit(workDir)
 	}
+	if result.Task == "update" {
+		return commands.RunUpdate(workDir)
+	}
 
-	// Initialize legacy web monitor.
-	monitor.InitMonitor(
-		result.Options.AIEngine,
-		result.Options.Parallel,
-		result.Options.MaxParallel,
-	)
-	execution.SetWriteAgentMetaFn(monitor.WriteAgentMeta)
-	execution.SetUpdateAgentStatusFn(monitor.UpdateAgentStatus)
-	engine.SetMonitorDir(monitor.GetMonitorDir())
-	defer func() {
-		monitor.FinalizeMonitor("completed")
-	}()
+	// Nudge the user if a newer release exists (throttled to once/day, silent
+	// on any failure). Only on the loop/task paths — the short-lived management
+	// subcommands above return before this.
+	selfupdate.NotifyIfOutdated(version.VERSION)
 
-	// Connect to dashboard server (auto-discovers at default address if YARA_SERVER_ADDR is not set).
+	// Auto-start dashboard server if not already running (unless --no-ui).
 	serverAddr := os.Getenv("YARA_SERVER_ADDR")
+	if !result.NoUI {
+		addr := serverAddr
+		if addr == "" {
+			addr = bridge.DefaultServerAddr
+		}
+		if conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond); err != nil {
+			// Server not reachable — start it in the background.
+			selfBin, _ := os.Executable()
+			cmd := exec.Command(selfBin, "server")
+			cmd.Stdout = nil
+			cmd.Stderr = nil
+			if err := cmd.Start(); err == nil {
+				ui.LogInfo(fmt.Sprintf("Auto-started dashboard server (pid %d)", cmd.Process.Pid))
+				// Detach so it survives after this process exits.
+				_ = cmd.Process.Release()
+				// Give the server a moment to bind.
+				for i := 0; i < 10; i++ {
+					if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
+						_ = c.Close()
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			}
+		} else {
+			_ = conn.Close()
+		}
+	}
 	{
 		projectName := filepath.Base(workDir)
 		mode := "sequential"
@@ -107,13 +136,14 @@ func run(result *cli.ParseResult) error {
 		}
 
 		sink := bridge.AutoConnect(serverAddr, events.LoopRegisteredPayload{
-			ProjectDir:  workDir,
-			ProjectName: projectName,
-			Engine:      result.Options.AIEngine,
-			Mode:        mode,
-			MaxParallel: result.Options.MaxParallel,
-			TaskCount:   taskCount,
-			TaskFile:    result.Options.TaskFile,
+			ProjectDir:     workDir,
+			ProjectName:    projectName,
+			Engine:         result.Options.AIEngine,
+			Mode:           mode,
+			MaxParallel:    result.Options.MaxParallel,
+			TaskCount:      taskCount,
+			TaskFile:       result.Options.TaskFile,
+			ContinueLoopID: os.Getenv("YARA_CONTINUE_LOOP_ID"),
 		})
 
 		if client, ok := sink.(*bridge.Client); ok {
@@ -134,12 +164,40 @@ func run(result *cli.ParseResult) error {
 				execution.SetCommandChan(strCh)
 			}
 
+			// Wire HITL: tee bridge messages to HITL channel and guidance channel.
+			rawHumanCh := client.HumanChan()
+			bridgeHumanCh := make(chan hitl.BridgeMessage, 16)
+			guidanceCh := make(chan execution.GuidanceMessage, 16)
+			go func() {
+				for msg := range rawHumanCh {
+					if msg.Type == "human_guidance" {
+						guidanceCh <- execution.GuidanceMessage{Text: msg.Text, Source: msg.Source}
+					} else {
+						bridgeHumanCh <- hitl.BridgeMessage{
+							QuestionID: msg.QuestionID,
+							Response:   msg.Response,
+							Decision:   msg.Decision,
+						}
+					}
+				}
+				close(bridgeHumanCh)
+				close(guidanceCh)
+			}()
+			execution.SetGuidanceChan(guidanceCh)
+			execution.SetHITLService(hitl.NewBridgeService(client, bridgeHumanCh, loopID))
+
 			// Wire engine JSONL streaming lines to dashboard events.
 			engine.SetStreamLineCallback(func(agentID, line string) {
 				execution.ParseStreamLine(agentID, line)
 			})
 
 			defer client.Close()
+			// Also register with signal handler so Ctrl+C closes the bridge
+			// (defer won't run when os.Exit is called by the signal handler).
+			signals.Register(func() error {
+				client.Close()
+				return nil
+			})
 			if serverAddr == "" {
 				serverAddr = bridge.DefaultServerAddr
 			}
@@ -168,8 +226,8 @@ func countTasksFromFile(prdFile string) int {
 		if strings.HasPrefix(line, "- [ ]") || strings.HasPrefix(line, "- [x]") || strings.HasPrefix(line, "- [X]") {
 			count++
 		}
-		// YAML: - title:
-		if strings.HasPrefix(line, "- title:") {
+		// YAML: - id: or - title: (top-level list items under tasks:)
+		if strings.HasPrefix(line, "- id:") || strings.HasPrefix(line, "- title:") {
 			count++
 		}
 	}

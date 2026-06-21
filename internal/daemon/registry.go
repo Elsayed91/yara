@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -43,7 +45,7 @@ type Registry struct {
 	store *Store
 }
 
-const maxRecentEvents = 500
+const maxRecentEvents = 2000
 
 // Store returns the underlying persistence store (may be nil).
 func (r *Registry) Store() *Store { return r.store }
@@ -51,12 +53,12 @@ func (r *Registry) Store() *Store { return r.store }
 // NewRegistry creates an empty registry.
 func NewRegistry() *Registry {
 	return &Registry{
-		sessions:        make(map[string]*LoopSession),
-		commands:        make(map[string]chan LoopCommand),
-		conflictCh:      make(map[string]chan ConflictResolution),
-		humanCh:         make(map[string]chan HumanResponse),
+		sessions:         make(map[string]*LoopSession),
+		commands:         make(map[string]chan LoopCommand),
+		conflictCh:       make(map[string]chan ConflictResolution),
+		humanCh:          make(map[string]chan HumanResponse),
 		pendingQuestions: make(map[string]PendingQuestion),
-		recentEvents:    make(map[string]*ringBuffer),
+		recentEvents:     make(map[string]*ringBuffer),
 	}
 }
 
@@ -72,6 +74,37 @@ func NewRegistryWithStore(store *Store) (*Registry, error) {
 		return nil, err
 	}
 	for _, s := range sessions {
+		// Repair any legacy rows that violate the TasksTotal ≥ TasksDone
+		// invariant before they can propagate into the UI (e.g. the 50/43
+		// "completed > total" display bug). Events are authoritative for
+		// done; total is bumped to match.
+		repaired := false
+		if s.TasksTotal < s.TasksDone {
+			slog.Warn("repair: clamping TasksTotal to TasksDone on load",
+				"loopId", s.ID, "oldTotal", s.TasksTotal, "done", s.TasksDone)
+			s.TasksTotal = s.TasksDone
+			repaired = true
+		}
+
+		// On startup no CLI process is connected, so any loop that was
+		// "running" or "paused" is effectively stopped.  Transition it so
+		// the dashboard shows the correct controls (Continue instead of
+		// the unusable Resume/Pause). "pending" with prior progress is
+		// treated the same — the CLI ran but its state transition to
+		// running was not persisted before it exited.
+		stale := s.State == LoopStateRunning || s.State == LoopStatePaused ||
+			(s.State == LoopStatePending && s.TasksDone > 0)
+		if stale {
+			if s.TasksTotal > 0 && s.TasksDone >= s.TasksTotal {
+				s.State = LoopStateCompleted
+			} else {
+				s.State = LoopStateStopped
+			}
+			repaired = true
+		}
+		if repaired {
+			_ = store.SaveLoop(s)
+		}
 		r.sessions[s.ID] = s
 		rb := newRingBuffer(maxRecentEvents)
 		// Load persisted events into ring buffer.
@@ -93,7 +126,7 @@ func (r *Registry) persistLoop(id string) {
 		return
 	}
 	if s, ok := r.sessions[id]; ok {
-		r.store.SaveLoop(s)
+		_ = r.store.SaveLoop(s)
 	}
 }
 
@@ -102,20 +135,25 @@ func (r *Registry) persistEvent(evt events.Event) {
 	if r.store == nil {
 		return
 	}
-	r.store.SaveEvent(evt)
+	_ = r.store.SaveEvent(evt)
 }
 
 // Register adds a new loop session and creates its command channel.
 func (r *Registry) Register(session *LoopSession) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	r.sessions[session.ID] = session
 	r.commands[session.ID] = make(chan LoopCommand, 8)
+	r.mu.Unlock()
 
 	r.recentEventsMu.Lock()
 	r.recentEvents[session.ID] = newRingBuffer(maxRecentEvents)
 	r.recentEventsMu.Unlock()
+
+	// Persist so a crash between register and the first state-change event
+	// doesn't leave a stale on-disk state (e.g. pending when CLI is running).
+	if r.store != nil {
+		_ = r.store.SaveLoop(session)
+	}
 }
 
 // Deregister marks a loop session as disconnected but keeps it and its events
@@ -125,8 +163,12 @@ func (r *Registry) Deregister(loopID string) {
 	defer r.mu.Unlock()
 
 	if session, ok := r.sessions[loopID]; ok {
-		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			session.State = LoopStateCompleted
+		if session.State == LoopStateRunning || session.State == LoopStatePaused || session.State == LoopStateStopped {
+			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+				session.State = LoopStateCompleted
+			} else if session.State != LoopStateStopped {
+				session.State = LoopStateStopped
+			}
 		}
 		session.DisconnectedAt = timeNow()
 	}
@@ -143,19 +185,17 @@ func (r *Registry) Deregister(loopID string) {
 // DeleteLoop permanently removes a loop session and its events.
 func (r *Registry) DeleteLoop(loopID string) {
 	r.mu.Lock()
-	delete(r.sessions, loopID)
+	if s, ok := r.sessions[loopID]; ok {
+		s.DeletedAt = time.Now()
+	}
 	if ch, ok := r.commands[loopID]; ok {
 		close(ch)
 		delete(r.commands, loopID)
 	}
 	r.mu.Unlock()
 
-	r.recentEventsMu.Lock()
-	delete(r.recentEvents, loopID)
-	r.recentEventsMu.Unlock()
-
 	if r.store != nil {
-		r.store.DeleteLoop(loopID)
+		_ = r.store.DeleteLoop(loopID)
 	}
 }
 
@@ -166,8 +206,8 @@ func (r *Registry) PruneCompleted(maxKeep int, maxAge time.Duration) int {
 	defer r.mu.Unlock()
 
 	type candidate struct {
-		id  string
-		at  time.Time
+		id string
+		at time.Time
 	}
 
 	var completed []candidate
@@ -254,8 +294,8 @@ func (r *Registry) SendCommand(loopID string, cmd LoopCommand) error {
 	select {
 	case ch <- cmd:
 		return nil
-	default:
-		return nil // command channel full, command is pending
+	case <-time.After(2 * time.Second):
+		return fmt.Errorf("command channel full for loop %s", loopID)
 	}
 }
 
@@ -287,6 +327,18 @@ func (r *Registry) RecentEvents(loopID string) []events.Event {
 		return nil
 	}
 	return rb.All()
+}
+
+// AllEvents returns all persisted events for a loop from the store, falling
+// back to the in-memory ring buffer when no store is configured.
+func (r *Registry) AllEvents(loopID string) []events.Event {
+	if r.store != nil {
+		evts, err := r.store.LoadEvents(loopID, 0)
+		if err == nil {
+			return evts
+		}
+	}
+	return r.RecentEvents(loopID)
 }
 
 // RegisterConflict creates a channel for a merge goroutine to block on.
@@ -412,6 +464,72 @@ func (r *Registry) PendingQuestionsForLoop(loopID string) []PendingQuestion {
 	return result
 }
 
+// SyncFileTaskCounts updates a loop's task counts from the authoritative file.
+// Only syncs to active or pending loops. Terminal loops (completed, stopped,
+// failed) have immutable counts — their execution history must not be
+// overwritten by file state that may have changed after the loop ended.
+//
+// Safety invariants (all enforced here — callers may pass transient or partial
+// reads, and we must never let that corrupt in-memory session state):
+//   - A zero/zero read is treated as "no information" (likely parse error,
+//     mid-write truncation, or legitimately empty file). We do not overwrite.
+//   - TasksTotal is clamped to be ≥ TasksDone. Events are authoritative for
+//     progress; a file that has fewer tasks than we've already completed
+//     reflects user edits, not a regression in work done.
+//   - TasksDone for active loops never regresses below the current in-memory
+//     value (max(current, fileDone)).
+//
+// Returns true if any field changed.
+func (r *Registry) SyncFileTaskCounts(loopID string, fileTotal, fileDone int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.sessions[loopID]
+	if !ok {
+		return false
+	}
+
+	// Terminal loops: counts are historical facts, don't overwrite.
+	if s.State == LoopStateStopped || s.State == LoopStateCompleted || s.State == LoopStateFailed {
+		return false
+	}
+
+	// A zero/zero read carries no information. Treat it as a no-op rather
+	// than overwrite real counters (guards against transient parse errors,
+	// mid-write truncation by the user's editor, or the moment after file
+	// creation before tasks are added).
+	if fileTotal == 0 && fileDone == 0 {
+		return false
+	}
+
+	// Compute the new TasksDone first; it's authoritative for the invariant.
+	newDone := fileDone
+	// For active loops, use max(current, fileDone) to avoid regressing
+	// during the window between an event and the next file flush.
+	if s.State == LoopStateRunning || s.State == LoopStatePaused || s.State == LoopStateWaitingHuman {
+		if s.TasksDone > fileDone {
+			newDone = s.TasksDone
+		}
+	}
+
+	// Clamp TasksTotal to be ≥ newDone. The file may have been edited to
+	// remove pending tasks, but we never report "completed > total".
+	newTotal := max(fileTotal, newDone)
+
+	changed := false
+	if s.TasksTotal != newTotal {
+		s.TasksTotal = newTotal
+		changed = true
+	}
+	if s.TasksDone != newDone {
+		s.TasksDone = newDone
+		changed = true
+	}
+	if changed {
+		r.persistLoop(loopID)
+	}
+	return changed
+}
+
 // SetFileState updates the file existence state for a loop session.
 func (r *Registry) SetFileState(loopID string, state LoopFileState) {
 	r.mu.Lock()
@@ -496,6 +614,11 @@ func payloadStrings(payload any, key string) []string {
 // UpdateFromEvent applies an event to the materialized session state.
 // Payloads may be typed structs (from in-process) or map[string]any (from JSON/WebSocket).
 func (r *Registry) UpdateFromEvent(evt events.Event) {
+	// Log all lifecycle events for diagnostics.
+	if evt.Type.IsSummaryEvent() {
+		slog.Debug("registry processing", "event", string(evt.Type), "loop", evt.LoopID, "id", evt.ID)
+	}
+
 	// Store in recent events ring buffer.
 	r.recentEventsMu.RLock()
 	if rb, ok := r.recentEvents[evt.LoopID]; ok {
@@ -513,8 +636,8 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 	if !ok {
 		if evt.Type == events.EventLoopRegistered {
 			session = &LoopSession{
-				ID:          evt.LoopID,
-				State:       LoopStateRunning,
+				ID:           evt.LoopID,
+				State:        LoopStateRunning,
 				RegisteredAt: evt.Timestamp,
 			}
 			// Try typed payload first, then map.
@@ -554,20 +677,38 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 
 	switch evt.Type {
 	case events.EventLoopStateChanged:
+		oldState := string(session.State)
 		if tp, ok := p.(events.LoopStateChangedPayload); ok {
 			session.State = LoopState(tp.NewState)
 		} else {
 			session.State = LoopState(payloadStr(p, "newState"))
 		}
+		// Promote stopped → completed when all tasks already finished.
+		if session.State == LoopStateStopped && session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+			session.State = LoopStateCompleted
+		}
+		slog.Info("loop state changed", "loopId", evt.LoopID, "from", oldState, "to", string(session.State))
 
 	case events.EventLoopDeregistered:
-		if session.State == LoopStateRunning || session.State == LoopStatePaused {
-			session.State = LoopStateCompleted
+		slog.Info("loop deregistered", "loopId", evt.LoopID, "prevState", string(session.State), "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
+		// Event history is sacred: never auto-delete a loop's events on
+		// deregistration. Counters here reflect a moment in time and can be
+		// transiently 0/0 due to re-registration races, mid-save file parse
+		// errors, or brownfield single-task runs — none of which justify
+		// wiping persisted history. Removal is only valid via explicit user
+		// action (DELETE /api/v1/loops/{id}) or project untrack.
+		if session.State == LoopStateRunning || session.State == LoopStatePaused || session.State == LoopStateStopped {
+			if session.TasksTotal > 0 && session.TasksDone >= session.TasksTotal {
+				session.State = LoopStateCompleted
+			} else if session.State != LoopStateStopped {
+				session.State = LoopStateStopped
+			}
 		}
 		session.DisconnectedAt = evt.Timestamp
 
 	case events.EventTaskCompleted:
 		session.TasksDone++
+		slog.Info("task completed", "loopId", evt.LoopID, "tasksDone", session.TasksDone, "tasksTotal", session.TasksTotal)
 		if tp, ok := p.(events.TaskCompletedPayload); ok {
 			session.InputTokens += tp.InputTokens
 			session.OutputTokens += tp.OutputTokens
@@ -738,16 +879,30 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 		session.State = LoopStateRunning
 
 	case events.EventTokenUpdate:
+		var inTok, outTok, done, failed int
 		if tp, ok := p.(events.TokenUpdatePayload); ok {
-			session.InputTokens = tp.TotalInputTokens
-			session.OutputTokens = tp.TotalOutputTokens
-			session.TasksDone = tp.TasksCompleted
-			session.TasksFailed = tp.TasksFailed
+			inTok, outTok, done, failed = tp.TotalInputTokens, tp.TotalOutputTokens, tp.TasksCompleted, tp.TasksFailed
 		} else {
-			session.InputTokens = payloadInt(p, "totalInputTokens")
-			session.OutputTokens = payloadInt(p, "totalOutputTokens")
-			session.TasksDone = payloadInt(p, "tasksCompleted")
-			session.TasksFailed = payloadInt(p, "tasksFailed")
+			inTok = payloadInt(p, "totalInputTokens")
+			outTok = payloadInt(p, "totalOutputTokens")
+			done = payloadInt(p, "tasksCompleted")
+			failed = payloadInt(p, "tasksFailed")
+		}
+		// Token updates are cumulative totals from the CLI's view. Never let
+		// a stale or zeroed update regress counters below values we already
+		// know from task.completed events — counters are monotonically
+		// non-decreasing within a run.
+		if inTok > session.InputTokens {
+			session.InputTokens = inTok
+		}
+		if outTok > session.OutputTokens {
+			session.OutputTokens = outTok
+		}
+		if done > session.TasksDone {
+			session.TasksDone = done
+		}
+		if failed > session.TasksFailed {
+			session.TasksFailed = failed
 		}
 	}
 

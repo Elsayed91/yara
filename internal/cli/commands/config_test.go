@@ -39,7 +39,7 @@ func TestShowConfigEmptyWorkDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(originalDir)
+	defer func() { _ = os.Chdir(originalDir) }()
 
 	// Create temp dir and cd into it
 	dir := t.TempDir()
@@ -225,7 +225,7 @@ func TestAddRuleCommandEmptyWorkDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(originalDir)
+	defer func() { _ = os.Chdir(originalDir) }()
 
 	// Create temp dir and cd into it
 	dir := t.TempDir()

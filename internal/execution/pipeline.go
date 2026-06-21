@@ -15,14 +15,14 @@ import (
 
 // PipelineResult holds the outcome of a single pipeline's sequential execution.
 type PipelineResult struct {
-	PipelineName     string
-	BranchName       string
-	WorktreeDir      string
-	TasksCompleted   int
-	TasksFailed      int
-	TotalInputTokens int
+	PipelineName      string
+	BranchName        string
+	WorktreeDir       string
+	TasksCompleted    int
+	TasksFailed       int
+	TotalInputTokens  int
 	TotalOutputTokens int
-	Error            string
+	Error             string
 }
 
 // pipelineRunnerOptions holds parameters for running a single pipeline.
@@ -31,6 +31,7 @@ type pipelineRunnerOptions struct {
 	PipelineNum    int
 	Tasks          []tasks.Task
 	Engine         engine.AIEngine
+	TaskSource     tasks.TaskSource
 	BaseBranch     string
 	WorktreeBase   string
 	OriginalDir    string
@@ -43,6 +44,7 @@ type pipelineRunnerOptions struct {
 	ModelOverride  string
 	EngineArgs     []string
 	DryRun         bool
+	HITLConfig     config.HITL
 }
 
 // RunPipeline runs tasks in pipeline mode: multiple sequential chains execute
@@ -55,6 +57,12 @@ type pipelineRunnerOptions struct {
 // (backend, frontend, infra) where each domain's tasks build on each other.
 func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 	result := ExecutionResult{}
+
+	// Start emit watcher for agent questions.
+	emitWatcher := StartEmitWatcherIfEnabled(opts)
+	if emitWatcher != nil {
+		defer emitWatcher.Stop()
+	}
 
 	// Require a PipelineTaskSource.
 	pipelineSrc, ok := opts.TaskSource.(tasks.PipelineTaskSource)
@@ -152,6 +160,7 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 				PipelineNum:    idx + 1,
 				Tasks:          p.tasks,
 				Engine:         opts.Engine,
+				TaskSource:     opts.TaskSource,
 				BaseBranch:     originalBaseBranch,
 				WorktreeBase:   worktreeBase,
 				OriginalDir:    opts.WorkDir,
@@ -164,6 +173,7 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 				ModelOverride:  opts.ModelOverride,
 				EngineArgs:     opts.EngineArgs,
 				DryRun:         opts.DryRun,
+				HITLConfig:     opts.HITLConfig,
 			})
 		}(i, pw)
 	}
@@ -182,11 +192,6 @@ func RunPipeline(opts ExecutionOptions) (ExecutionResult, error) {
 		result.TasksFailed += pr.TasksFailed
 		result.TotalInputTokens += pr.TotalInputTokens
 		result.TotalOutputTokens += pr.TotalOutputTokens
-
-		// Mark completed tasks in the task source file.
-		if pr.TasksCompleted > 0 {
-			MarkPipelineTasksComplete(opts.TaskSource, pipelineSrc, pr.PipelineName, pr.TasksCompleted)
-		}
 
 		if pr.Error != "" {
 			failedPipelines = append(failedPipelines, pr.PipelineName)
@@ -315,10 +320,10 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 	monitorID := fmt.Sprintf("pipeline-%d", opts.PipelineNum)
 	ui.LogInfo(fmt.Sprintf("[%s] Starting pipeline (%d tasks)", opts.PipelineName, len(opts.Tasks)))
 
-	// Create a persistent worktree for this pipeline.
-	worktreeDir, branchName, err := git.CreateAgentWorktree(
+	// Find or create a persistent worktree for this pipeline (deterministic: reuses on resume).
+	worktreeDir, branchName, reused, err := git.FindOrCreateWorktree(
 		opts.PipelineName,
-		opts.PipelineNum,
+		opts.PipelineName,
 		opts.BaseBranch,
 		opts.WorktreeBase,
 		opts.OriginalDir,
@@ -327,11 +332,20 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 		pr.Error = fmt.Sprintf("create worktree: %s", err)
 		return pr
 	}
+	if lockErr := git.LockWorktree(worktreeDir); lockErr != nil {
+		pr.Error = fmt.Sprintf("lock worktree: %s", lockErr)
+		return pr
+	}
+	defer git.UnlockWorktree(worktreeDir)
 
 	pr.WorktreeDir = worktreeDir
 	pr.BranchName = branchName
 
-	ui.LogDebug(fmt.Sprintf("[%s] Worktree: %s, branch: %s", opts.PipelineName, worktreeDir, branchName))
+	verb := "Created"
+	if reused {
+		verb = "Reusing"
+	}
+	ui.LogDebug(fmt.Sprintf("[%s] %s worktree: %s, branch: %s", opts.PipelineName, verb, worktreeDir, branchName))
 
 	// Copy task file into worktree.
 	if err := copyTaskFileToWorktree(opts.TaskSourceType, opts.TaskFile, opts.TaskIsFolder, opts.OriginalDir, worktreeDir); err != nil {
@@ -357,8 +371,6 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			"iteration": taskNum,
 			"pipeline":  opts.PipelineName,
 		})
-
-		writeAgentMetaFn(monitorID, task.Title, "running", opts.PipelineNum, opts.Engine.Name())
 
 		// Resolve per-task engine/model overrides.
 		eng, engErr := resolveTaskEngine(opts.Engine, task.Engine)
@@ -410,7 +422,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			if err != nil {
 				return nil, err
 			}
-			if !res.Success && res.Error != "" && IsRetryableError(res.Error) {
+			if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 				return nil, fmt.Errorf("%s", res.Error)
 			}
 			return res, nil
@@ -429,7 +441,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 				"error":     execErr.Error(),
 			})
 
-			if IsFatalError(execErr.Error()) {
+			if engine.IsFatalError(execErr.Error()) {
 				pr.Error = fmt.Sprintf("fatal error in task %q: %s", task.Title, execErr)
 				ui.LogError(fmt.Sprintf("[%s] Fatal error — aborting pipeline.", opts.PipelineName))
 				break
@@ -444,7 +456,28 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			pr.TotalInputTokens += aiResult.InputTokens
 			pr.TotalOutputTokens += aiResult.OutputTokens
 
+			// Mark complete immediately so completions survive pause/stop.
+			if opts.TaskSource != nil {
+				if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
+					ui.LogError(fmt.Sprintf("[%s] Failed to mark task %q complete: %s", opts.PipelineName, task.Title, markErr))
+				}
+			}
+
 			ui.LogSuccess(fmt.Sprintf("[%s] Task %q completed", opts.PipelineName, task.Title))
+
+			// Compute diff stats for approval gates.
+			var diffStatsMap map[string]any
+			if branchName != "" && opts.BaseBranch != "" {
+				filesChanged, insertions, deletions, _ := git.GetDiffStats(worktreeDir, opts.BaseBranch, branchName)
+				diffStatsMap = map[string]any{
+					"filesChanged": filesChanged,
+					"insertions":   insertions,
+					"deletions":    deletions,
+				}
+			}
+
+			// Check HITL approval gates.
+			CheckApprovalGates(ExecutionOptions{HITLConfig: opts.HITLConfig}, task.ID, task.Title, diffStatsMap)
 
 			emitEvent("task.completed", map[string]any{
 				"taskId":       task.ID,
@@ -454,6 +487,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 				"outputTokens": aiResult.OutputTokens,
 				"pipeline":     opts.PipelineName,
 				"branchName":   branchName,
+				"diffStats":    diffStatsMap,
 			})
 
 			// Task marking is handled by RunPipeline after the pipeline
@@ -474,46 +508,7 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			})
 		}
 
-		updateAgentStatusFn(monitorID, "done")
 	}
 
 	return pr
 }
-
-// MarkPipelineTasksComplete marks completed tasks in the task source after
-// a pipeline finishes. It marks the first N incomplete tasks in the pipeline
-// as complete, where N = tasksCompleted.
-func MarkPipelineTasksComplete(
-	taskSource tasks.TaskSource,
-	pipelineSrc tasks.PipelineTaskSource,
-	pipelineName string,
-	tasksCompleted int,
-) {
-	if tasksCompleted == 0 {
-		return
-	}
-
-	ptasks, err := pipelineSrc.GetTasksInPipeline(pipelineName)
-	if err != nil {
-		ui.LogError(fmt.Sprintf("Failed to get pipeline tasks for marking: %s", err))
-		return
-	}
-
-	marked := 0
-	for _, t := range ptasks {
-		if marked >= tasksCompleted {
-			break
-		}
-		if err := taskSource.MarkComplete(t.ID); err != nil {
-			ui.LogError(fmt.Sprintf("Failed to mark task %q complete: %s", t.Title, err))
-		} else {
-			marked++
-		}
-	}
-
-	// Log summary with agent ID format for consistency.
-	if marked > 0 {
-		ui.LogDebug(fmt.Sprintf("[%s] Marked %d task(s) complete", pipelineName, marked))
-	}
-}
-

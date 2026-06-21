@@ -13,8 +13,9 @@ import (
 //	incomplete: /^- \[ \] (.+)$/
 //	complete:   /^- \[x\] /i
 var (
-	incompleteTaskRe = regexp.MustCompile(`^- \[ \] (.+)$`)
-	completeTaskRe   = regexp.MustCompile(`(?i)^- \[x\] `)
+	incompleteTaskRe      = regexp.MustCompile(`^- \[ \] (.+)$`)
+	completeTaskRe        = regexp.MustCompile(`(?i)^- \[x\] `)
+	completeTaskCaptureRe = regexp.MustCompile(`(?i)^- \[x\] (.+)$`)
 )
 
 // cachedContent holds parsed file data for performance, matching the TS CachedContent interface.
@@ -191,6 +192,31 @@ func (m *MarkdownTaskSource) CountCompleted() (int, error) {
 		return 0, err
 	}
 	return cache.completedCount, nil
+}
+
+// GetAllTasksIncludingCompleted returns ALL tasks regardless of completion status.
+func (m *MarkdownTaskSource) GetAllTasksIncludingCompleted() ([]Task, error) {
+	cache, err := m.getCache()
+	if err != nil {
+		return nil, err
+	}
+	var all []Task
+	for i, line := range cache.lines {
+		if matches := incompleteTaskRe.FindStringSubmatch(line); matches != nil {
+			all = append(all, Task{
+				ID:        strconv.Itoa(i + 1),
+				Title:     strings.TrimSpace(matches[1]),
+				Completed: false,
+			})
+		} else if matches := completeTaskCaptureRe.FindStringSubmatch(line); matches != nil {
+			all = append(all, Task{
+				ID:        strconv.Itoa(i + 1),
+				Title:     strings.TrimSpace(matches[1]),
+				Completed: true,
+			})
+		}
+	}
+	return all, nil
 }
 
 // Compile-time interface check.

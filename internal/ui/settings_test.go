@@ -53,6 +53,15 @@ func TestBuildActiveSettings(t *testing.T) {
 			want: []string{"dry-run"},
 		},
 		{
+			name: "worktree",
+			options: func() config.RuntimeOptions {
+				o := defaults
+				o.Worktree = true
+				return o
+			}(),
+			want: []string{"worktree"},
+		},
+		{
 			name: "branch-per-task",
 			options: func() config.RuntimeOptions {
 				o := defaults

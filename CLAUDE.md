@@ -29,6 +29,7 @@ yara server --port 8080              # Start on custom port
 yara track / yara untrack            # Register/remove project from DB
 yara profile                         # Show profile
 yara profile-edit                    # Edit profile in $EDITOR
+yara update                          # Self-update to the latest GitHub release
 
 # Connect CLI to dashboard (auto-connects to localhost:9876 by default)
 yara --tasks tasks.yaml
@@ -39,29 +40,37 @@ YARA_SERVER_ADDR=localhost:8080 yara --tasks tasks.yaml
 ## Project Structure
 
 ```
-yar/
+yara/
 ├── cmd/yara/          # CLI entrypoint
 ├── internal/
 │   ├── bridge/        # WebSocket client connecting CLI to dashboard server
-│   ├── cli/           # Cobra CLI arg parsing + commands (init, config, track, run, task, profile)
+│   ├── cli/           # Cobra CLI arg parsing + commands (init, config, track, run, task, profile, server, clean, emit, telemetry)
 │   ├── config/        # Profile loading, .yara/ paths, DB path
+│   ├── cost/          # Token/API cost pricing and tracking
 │   ├── daemon/        # Registry, SQLite store (loops, events, projects tables)
+│   ├── dag/           # DAG task dependencies
+│   ├── diaglog/       # Diagnostic logging
 │   ├── engine/        # AI engine adapters (claude, opencode, codex, cursor, etc.)
 │   ├── events/        # Event bus + event types (task.started, task.completed, stream.*, etc.)
 │   ├── execution/     # Sequential + parallel execution, prompts, diffs, sandbox, retry
 │   ├── git/           # Git operations (branches, worktrees, merges, diffs, conflict resolution)
-│   ├── monitor/       # Legacy WebSocket monitor (pre-dashboard)
+│   ├── hitl/          # Human-in-the-loop (audit, dashboard bridge, telegram)
+│   ├── hooks/         # Pre/post-task hooks, AI fix
+│   ├── logging/       # Structured logging
 │   ├── notifications/ # Discord/Slack/custom webhook notifications
 │   ├── server/        # Dashboard HTTP + WebSocket server, REST API, static frontend
 │   ├── signals/       # OS signal handling
 │   ├── tasks/         # Task sources (markdown, yaml, json, github issues)
 │   ├── telemetry/     # Usage analytics + JSONL export
-│   └── ui/            # Terminal output (spinners, colors, logging)
+│   ├── ui/            # Terminal output (spinners, colors, logging)
+│   └── version/       # Version info
 ├── web/               # React + Vite + Tailwind dashboard frontend
 │   ├── src/
-│   │   ├── pages/         # DashboardPage, LoopDetailPage, ProjectsPage, ConflictsPage
-│   │   ├── components/    # layout/, dashboard/, loop/, shared/, conflict/
-│   │   ├── stores/        # Zustand stores (loopStore, eventStore, layoutStore, themeStore)
+│   │   ├── pages/         # LoopDetailPage, ProjectsPage
+│   │   ├── components/    # layout/, loop/, shared/, conflict/
+│   │   ├── stores/        # Zustand stores (loopStore, eventStore, discoveredStore, themeStore, toastStore)
+│   │   ├── hooks/         # Custom React hooks
+│   │   ├── utils/         # Utility functions
 │   │   ├── api/           # REST client + WebSocket integration
 │   │   └── types/         # TypeScript event/loop types
 │   └── dist/              # Built frontend (embedded by Go server)
@@ -91,7 +100,7 @@ yar/
 
 ## Conventions
 
-- **Go 1.23+**, **Cobra** for CLI, **goroutines + channels** for parallel execution
+- **Go 1.26+**, **Cobra** for CLI, **goroutines + channels** for parallel execution
 - `gopkg.in/yaml.v3` for YAML, `gorilla/websocket` for WebSocket, `jmoiron/sqlx` + `modernc.org/sqlite` for DB
 - Shell out to `git` for all git operations (via `git.RunGit()`)
 - Error handling: return errors, don't panic
@@ -113,7 +122,7 @@ get_code_snippet(qualified_name="yara.internal.execution.sequential.RunSequentia
 trace_call_path(function_name="handleTaskSuccess", direction="outbound")
 
 # Search string literals (graph doesn't index text — use search_code)
-search_code(pattern="YARA_SERVER_ADDR", project="yar")
+search_code(pattern="YARA_SERVER_ADDR", project="yara")
 ```
 
 **Prefer graph tools over grep/Explore for structural code questions** — single tool call vs multi-file exploration.

@@ -69,11 +69,11 @@ func (c *CopilotEngine) createPromptFile(prompt string) (string, error) {
 	}
 
 	if _, err := f.WriteString(prompt); err != nil {
-		f.Close()
-		os.Remove(f.Name())
+		_ = f.Close()
+		_ = os.Remove(f.Name())
 		return "", fmt.Errorf("failed to write prompt file: %w", err)
 	}
-	f.Close()
+	_ = f.Close()
 
 	return f.Name(), nil
 }
@@ -81,7 +81,7 @@ func (c *CopilotEngine) createPromptFile(prompt string) (string, error) {
 // cleanupPromptFile removes a temporary prompt file.
 func (c *CopilotEngine) cleanupPromptFile(filepath string) {
 	// Ignore cleanup errors — file may already be deleted
-	os.Remove(filepath)
+	_ = os.Remove(filepath)
 }
 
 // buildArgs constructs the CLI arguments for a Copilot CLI invocation.
@@ -160,10 +160,10 @@ func (c *CopilotEngine) Execute(prompt string, workDir string, options *EngineOp
 		}, nil
 	}
 
-	var cost string
-	if durationMs > 0 {
-		cost = fmt.Sprintf("duration:%d", durationMs)
-	}
+	// Always report the measured wall-clock duration. The previous `> 0` guard
+	// dropped it for sub-millisecond runs — which never happens for real engine
+	// calls, only for fast mocks (e.g. on the Linux CI runner).
+	cost := fmt.Sprintf("duration:%d", durationMs)
 
 	return &AIResult{
 		Success:      true,

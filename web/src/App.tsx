@@ -1,24 +1,14 @@
-import { BrowserRouter, Routes, Route, useLocation, Link } from 'react-router-dom';
-import { lazy, Suspense, useRef, useEffect, useState } from 'react';
-import { Sidebar } from './components/layout/Sidebar';
+import { lazy, Suspense, useState, useCallback, useEffect, useRef, useMemo, Component } from 'react';
+import type { ReactNode } from 'react';
 import { Header } from './components/layout/Header';
+import { KeyboardHelp } from './components/shared/KeyboardHelp';
+import { ToastContainer } from './components/shared/ToastContainer';
+import { useHotkeys } from './hooks/useHotkeys';
 import { useWebSocket } from './api/websocket';
+import { useLoopStore } from './stores/loopStore';
 
-function NotFoundPage() {
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] text-on-surface-variant animate-entrance">
-      <span className="material-symbols-outlined text-5xl opacity-20 mb-4" aria-hidden="true">search_off</span>
-      <p className="text-lg font-semibold text-on-surface mb-1">Page not found</p>
-      <p className="text-sm opacity-60 mb-6">The page you're looking for doesn't exist.</p>
-      <Link to="/" className="text-sm font-medium text-primary hover:underline">Back to Dashboard</Link>
-    </div>
-  );
-}
-
-const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
-const LoopDetailPage = lazy(() => import('./pages/LoopDetailPage').then((m) => ({ default: m.LoopDetailPage })));
-const ConflictsPage = lazy(() => import('./pages/ConflictsPage').then((m) => ({ default: m.ConflictsPage })));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const LoopDetailPage = lazy(() => import('./pages/LoopDetailPage').then((m) => ({ default: m.LoopDetailPage })));
 
 function PageFallback() {
   return (
@@ -29,33 +19,139 @@ function PageFallback() {
   );
 }
 
-/** Cross-fade wrapper that triggers on route change */
-function PageTransition({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
-  const [visible, setVisible] = useState(true);
-  const prevKey = useRef(location.pathname);
-
-  useEffect(() => {
-    if (location.pathname !== prevKey.current) {
-      prevKey.current = location.pathname;
-      setVisible(false);
-      const t = setTimeout(() => setVisible(true), 50);
-      return () => clearTimeout(t);
+class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-[300px] text-on-surface-variant animate-entrance">
+          <span className="material-symbols-outlined text-4xl opacity-20 mb-4" aria-hidden="true">error</span>
+          <p className="text-sm font-semibold text-on-surface mb-1">Something went wrong</p>
+          <p className="text-xs opacity-60 mb-4">{this.state.error.message}</p>
+          <button
+            onClick={() => this.setState({ error: null })}
+            className="text-sm font-medium text-primary hover:underline"
+          >
+            Try again
+          </button>
+        </div>
+      );
     }
-  }, [location.pathname]);
+    return this.props.children;
+  }
+}
+
+type View =
+  | { page: 'projects'; expandProject?: string }
+  | { page: 'loop'; loopId: string; projectName?: string };
+
+function formatUptime(seconds: number) {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return `${m}m ${s}s`;
+}
+
+function StatusFooter() {
+  const serverUptime = useLoopStore((s) => s.serverUptime);
+  const wsConnected = useLoopStore((s) => s.wsConnected);
+
+  const [localOffset, setLocalOffset] = useState(0);
+  const baseRef = useRef(serverUptime);
+  if (serverUptime !== baseRef.current) {
+    baseRef.current = serverUptime;
+    setLocalOffset(0);
+  }
+  useEffect(() => {
+    if (serverUptime === 0 || !wsConnected) return;
+    const interval = setInterval(() => setLocalOffset((o) => o + 1), 1000);
+    return () => clearInterval(interval);
+  }, [serverUptime, wsConnected]);
+  const displayUptime = serverUptime > 0 ? serverUptime + localOffset : 0;
 
   return (
-    <div
-      className="transition-opacity duration-200 ease-out"
-      style={{ opacity: visible ? 1 : 0 }}
-    >
-      {children}
-    </div>
+    <footer className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-center gap-2 py-1.5 bg-surface-dim/80 backdrop-blur-sm border-t border-outline-variant/10 text-[10px] font-mono uppercase tracking-widest">
+      {wsConnected ? (
+        <>
+          <span className="w-1.5 h-1.5 rounded-full bg-success motion-safe:animate-pulse" />
+          <span className="text-on-surface-variant/50">Uptime {formatUptime(displayUptime)}</span>
+        </>
+      ) : (
+        <>
+          <span className="w-1.5 h-1.5 rounded-full bg-error/60" />
+          <span className="text-on-surface-variant/50">Not connected to server</span>
+        </>
+      )}
+      <span className="text-on-surface-variant/25 hidden sm:inline">·</span>
+      <span className="text-on-surface-variant/25 hidden sm:inline">Press <kbd className="px-1 border border-outline-variant/20 rounded text-on-surface-variant/40">?</kbd> for shortcuts</span>
+    </footer>
   );
 }
 
-function AppLayout() {
+export default function App() {
   useWebSocket(`ws://${window.location.host}/ws`);
+
+  const [view, setView] = useState<View>({ page: 'projects' });
+  const [fadeIn, setFadeIn] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  const navigateTo = useCallback((next: View) => {
+    setFadeIn(false);
+    setTimeout(() => {
+      setView(next);
+      setFadeIn(true);
+    }, 100);
+  }, []);
+
+  const goToProjects = useCallback((expandProject?: string) => {
+    navigateTo({ page: 'projects', expandProject });
+  }, [navigateTo]);
+
+  const goToLoop = useCallback((loopId: string, projectName?: string) => {
+    navigateTo({ page: 'loop', loopId, projectName });
+  }, [navigateTo]);
+
+  // Global hotkey — ? for help
+  useHotkeys(useMemo(() => ({
+    '?': () => setHelpOpen((o) => !o),
+  }), []));
+
+  // Escape: close help overlay first, or close ConfirmDialog, or navigate back.
+  // KeyboardHelp is a div (not a <dialog>), so we check helpOpen directly.
+  // ConfirmDialog is a <dialog> — check via DOM query.
+  const helpOpenRef = useRef(helpOpen);
+  helpOpenRef.current = helpOpen;
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // If help overlay is open, close it (don't navigate)
+      if (helpOpenRef.current) { setHelpOpen(false); e.preventDefault(); return; }
+      // If a native dialog is open (ConfirmDialog), let it handle Escape
+      if (document.querySelector('dialog[open]')) return;
+      if (view.page === 'loop') {
+        e.preventDefault();
+        goToProjects();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [view.page, goToProjects]);
+
+  const breadcrumb = useMemo(() => {
+    if (view.page !== 'loop') return undefined;
+    return {
+      projectName: view.projectName,
+      loopId: view.loopId,
+      onHome: () => goToProjects(),
+      onProjectClick: view.projectName ? () => goToProjects(view.projectName) : () => goToProjects(),
+    };
+  }, [view, goToProjects]);
 
   return (
     <>
@@ -65,32 +161,33 @@ function AppLayout() {
       >
         Skip to content
       </a>
-      <Header />
-      <Sidebar />
-      <main id="main" className="mt-14 p-4 sm:p-6 lg:ml-64 lg:p-8 min-h-screen">
-        <Suspense fallback={<PageFallback />}>
-          <PageTransition>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/loops/:id" element={<LoopDetailPage />} />
-              <Route path="/conflicts" element={<ConflictsPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </PageTransition>
-        </Suspense>
+      <Header
+        breadcrumb={breadcrumb}
+        onBrandClick={goToProjects}
+      />
+      <main id="main" className="mt-14 pb-10 p-4 sm:p-6 lg:p-8 min-h-screen">
+        <PageErrorBoundary>
+          <Suspense fallback={<PageFallback />}>
+            <div
+              className="transition-opacity duration-150 ease-out"
+              style={{ opacity: fadeIn ? 1 : 0 }}
+            >
+              {view.page === 'projects' && (
+                <ProjectsPage onSelectLoop={goToLoop} expandProject={view.page === 'projects' ? view.expandProject : undefined} />
+              )}
+              {view.page === 'loop' && (
+                <LoopDetailPage loopId={view.loopId} onBack={goToProjects} />
+              )}
+            </div>
+          </Suspense>
+        </PageErrorBoundary>
       </main>
+      <StatusFooter />
       {/* Breathing ambient glow */}
-      <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
-      <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[100px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
+      <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[80px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" aria-hidden="true" />
+      <div className="fixed bottom-0 left-0 w-[300px] h-[300px] bg-tertiary/5 blur-[60px] rounded-full pointer-events-none -z-10 ambient-breathe hidden lg:block" style={{ animationDelay: '3s' }} aria-hidden="true" />
+      <ToastContainer />
+      <KeyboardHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </>
-  );
-}
-
-export default function App() {
-  return (
-    <BrowserRouter>
-      <AppLayout />
-    </BrowserRouter>
   );
 }

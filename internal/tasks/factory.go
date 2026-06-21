@@ -44,6 +44,6 @@ func CreateTaskSource(opts TaskSourceOptions) (TaskSource, error) {
 		return NewGitHubTaskSource(opts.Repo, opts.Label)
 
 	default:
-		return nil, fmt.Errorf("Unknown task source type: %s", opts.Type)
+		return nil, fmt.Errorf("unknown task source type: %s", opts.Type)
 	}
 }

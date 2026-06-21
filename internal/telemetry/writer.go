@@ -60,7 +60,7 @@ func (w *Writer) WriteSession(session interface{}) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	data, err := json.Marshal(session)
 	if err != nil {
@@ -92,7 +92,7 @@ func (w *Writer) WriteToolCalls(toolCalls []ToolCall) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	for _, call := range toolCalls {
 		data, err := json.Marshal(call)
@@ -129,7 +129,7 @@ func (w *Writer) ReadSessions() ([]interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var sessions []interface{}
 	scanner := bufio.NewScanner(f)
@@ -169,7 +169,7 @@ func (w *Writer) ReadToolCalls() ([]ToolCall, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var calls []ToolCall
 	scanner := bufio.NewScanner(f)

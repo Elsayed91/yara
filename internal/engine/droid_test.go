@@ -33,20 +33,12 @@ func TestDroidEngineBuildArgs(t *testing.T) {
 			}
 		}
 
-		if runtime.GOOS == "windows" {
-			if stdin != "do something" {
-				t.Errorf("stdin = %q, want %q", stdin, "do something")
-			}
-			if slices.Contains(args, "do something") {
-				t.Error("prompt should not be in args on Windows")
-			}
-		} else {
-			if args[len(args)-1] != "do something" {
-				t.Errorf("last arg = %q, want %q", args[len(args)-1], "do something")
-			}
-			if stdin != "" {
-				t.Errorf("stdin = %q, want empty on non-Windows", stdin)
-			}
+		// Prompt always passed via stdin to avoid ARG_MAX limits.
+		if stdin != "do something" {
+			t.Errorf("stdin = %q, want %q", stdin, "do something")
+		}
+		if slices.Contains(args, "do something") {
+			t.Error("prompt should not be in args")
 		}
 	})
 

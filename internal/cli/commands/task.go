@@ -115,7 +115,7 @@ func RunTask(task string, workDir string, options config.RuntimeOptions) error {
 				return nil, err
 			}
 
-			if !res.Success && res.Error != "" && execution.IsRetryableError(res.Error) {
+			if !res.Success && res.Error != "" && engine.IsRetryableError(res.Error) {
 				return nil, fmt.Errorf("%s", res.Error)
 			}
 

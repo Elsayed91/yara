@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skills": {
+    "caveman-distillate": {
+      "source": "dlepold/caveman-distillate",
+      "sourceType": "github",
+      "computedHash": "aa25154a5f01550b23c8adaccb9d3312b4487450bf03688ccccb70716a605623"
+    }
+  }
+}

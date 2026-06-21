@@ -100,25 +100,27 @@ func (h *Hub) BroadcastRaw(data []byte) {
 
 // wsServerMessage is the wire format for server-to-dashboard-client messages.
 type wsServerMessage struct {
-	Type         string            `json:"type"`
-	Event        *events.Event     `json:"event,omitempty"`
-	Loops        []*loopSummary    `json:"loops,omitempty"`
-	ServerUptime int64             `json:"serverUptime,omitempty"`
+	Type         string         `json:"type"`
+	Event        *events.Event  `json:"event,omitempty"`
+	Loops        []*loopSummary `json:"loops,omitempty"`
+	ServerUptime int64          `json:"serverUptime,omitempty"`
 }
 
 type loopSummary struct {
-	ID             string `json:"id"`
-	ProjectDir     string `json:"projectDir,omitempty"`
-	ProjectName    string `json:"projectName"`
-	Engine         string `json:"engine"`
-	Mode           string `json:"mode"`
-	State          string `json:"state"`
-	TasksDone      int    `json:"tasksDone"`
-	TasksTotal     int    `json:"tasksTotal"`
-	TaskFile       string `json:"taskFile,omitempty"`
-	FileState      string `json:"fileState,omitempty"`
+	ID             string  `json:"id"`
+	ProjectDir     string  `json:"projectDir,omitempty"`
+	ProjectName    string  `json:"projectName"`
+	Engine         string  `json:"engine"`
+	Mode           string  `json:"mode"`
+	State          string  `json:"state"`
+	TasksDone      int     `json:"tasksDone"`
+	TasksTotal     int     `json:"tasksTotal"`
+	TaskFile       string  `json:"taskFile,omitempty"`
+	FileState      string  `json:"fileState,omitempty"`
 	CostUSD        float64 `json:"costUSD,omitempty"`
-	DisconnectedAt string `json:"disconnectedAt,omitempty"`
+	RegisteredAt   string  `json:"registeredAt,omitempty"`
+	DisconnectedAt string  `json:"disconnectedAt,omitempty"`
+	DeletedAt      string  `json:"deletedAt,omitempty"`
 }
 
 // wsClientMessage is the wire format for dashboard-client-to-server messages.
@@ -157,7 +159,7 @@ func (c *WSClient) unsubscribe(loopID string) {
 
 // writePump sends messages from the send channel to the WebSocket connection.
 func (c *WSClient) writePump() {
-	defer c.conn.Close()
+	defer func() { _ = c.conn.Close() }()
 
 	for msg := range c.send {
 		if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
@@ -170,7 +172,7 @@ func (c *WSClient) writePump() {
 func (c *WSClient) readPump() {
 	defer func() {
 		c.hub.unregister <- c
-		c.conn.Close()
+		_ = c.conn.Close()
 	}()
 
 	for {

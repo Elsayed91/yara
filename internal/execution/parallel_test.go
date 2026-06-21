@@ -36,7 +36,7 @@ func (m *parallelMockEngine) Execute(prompt string, workDir string, options *eng
 }
 
 func (m *parallelMockEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
+	return nil, engine.ErrStreamingNotSupported
 }
 
 // initParallelTestRepo creates a git repo with an initial commit for worktree tests.
@@ -230,22 +230,6 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		result: &engine.AIResult{Success: true, Response: "completed", InputTokens: 10, OutputTokens: 20},
 	}
 
-	// Track monitor calls
-	var metaCalls []string
-	var statusCalls []string
-	origWriteMeta := writeAgentMetaFn
-	origUpdateStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {
-		metaCalls = append(metaCalls, fmt.Sprintf("%s:%s:%s", agentID, task, status))
-	}
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() {
-		writeAgentMetaFn = origWriteMeta
-		updateAgentStatusFn = origUpdateStatus
-	}()
-
 	result := runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
 		Task:           tasks.Task{ID: "1", Title: "test-task"},
@@ -253,8 +237,8 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -281,8 +265,8 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 	if result.BranchName == "" {
 		t.Error("expected non-empty BranchName")
 	}
-	if !strings.HasPrefix(result.BranchName, "yara/agent-1-") {
-		t.Errorf("BranchName %q doesn't have expected prefix", result.BranchName)
+	if !strings.HasPrefix(result.BranchName, "yara/wt-") {
+		t.Errorf("BranchName %q doesn't have expected prefix yara/wt-", result.BranchName)
 	}
 
 	// Verify .yar dir was created in worktree
@@ -299,13 +283,6 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		t.Errorf("PRD content = %q, want %q", string(prdCopy), prdContent)
 	}
 
-	// Verify monitor calls
-	if len(metaCalls) != 1 || !strings.Contains(metaCalls[0], "running") {
-		t.Errorf("expected writeAgentMeta called with running, got %v", metaCalls)
-	}
-	if len(statusCalls) != 1 || statusCalls[0] != "1:done" {
-		t.Errorf("expected updateAgentStatus 1:done, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeEngineError(t *testing.T) {
@@ -321,13 +298,6 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		execErr: fmt.Errorf("engine crashed"),
 	}
 
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
-
 	// Suppress retry sleep
 	origSleep := sleepFunc
 	sleepFunc = func(time.Duration) {}
@@ -340,8 +310,8 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -364,10 +334,6 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		t.Error("expected non-empty BranchName even on engine error")
 	}
 
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "2:failed" {
-		t.Errorf("expected updateAgentStatus 2:failed, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
@@ -380,13 +346,6 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 
 	mockEng := &parallelMockEngine{name: "test-engine"}
 
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
-
 	result := runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
 		Task:           tasks.Task{ID: "1", Title: "wt-fail"},
@@ -394,8 +353,8 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 		BaseBranch:     "main",
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -412,10 +371,6 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 		t.Errorf("expected empty WorktreeDir, got %q", result.WorktreeDir)
 	}
 
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "3:failed" {
-		t.Errorf("expected updateAgentStatus 3:failed, got %v", statusCalls)
-	}
 }
 
 func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
@@ -436,10 +391,6 @@ func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
 		},
 	}
 
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(string, string) {}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
-
 	runAgentInWorktree(agentWorktreeOptions{
 		Engine:         mockEng,
 		Task:           tasks.Task{ID: "1", Title: "opts-test"},
@@ -447,8 +398,8 @@ func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -488,285 +439,5 @@ func (e *parallelCaptureEngine) Execute(prompt string, workDir string, options *
 }
 
 func (e *parallelCaptureEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
-	return nil, ErrStreamingNotSupported
-}
-
-func TestRunAgentInSandboxSuccess(t *testing.T) {
-	dir := t.TempDir()
-	sandboxBase := filepath.Join(dir, "sandboxes")
-	if err := os.MkdirAll(sandboxBase, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// Create source files so sandbox has something to copy
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Create a PRD file
-	prdContent := "# Task PRD\nDo stuff"
-	if err := os.WriteFile(filepath.Join(dir, "PRD.md"), []byte(prdContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	mockEng := &parallelMockEngine{
-		name:   "test-engine",
-		result: &engine.AIResult{Success: true, Response: "completed", InputTokens: 10, OutputTokens: 20},
-	}
-
-	// Track monitor calls
-	var metaCalls []string
-	var statusCalls []string
-	origWriteMeta := writeAgentMetaFn
-	origUpdateStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(agentID, task, status string, agentNum int, engineName string) {
-		metaCalls = append(metaCalls, fmt.Sprintf("%s:%s:%s", agentID, task, status))
-	}
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() {
-		writeAgentMetaFn = origWriteMeta
-		updateAgentStatusFn = origUpdateStatus
-	}()
-
-	result := runAgentInSandbox(agentSandboxOptions{
-		Engine:         mockEng,
-		Task:           tasks.Task{ID: "1", Title: "sandbox-task"},
-		AgentNum:       1,
-		SandboxBase:    sandboxBase,
-		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
-		MaxRetries:     1,
-		RetryDelay:     0,
-		BrowserEnabled: config.BrowserModeFalse,
-	})
-
-	if result.Error != "" {
-		t.Fatalf("expected no error, got: %s", result.Error)
-	}
-	if result.Result == nil {
-		t.Fatal("expected non-nil result")
-	}
-	if !result.Result.Success {
-		t.Error("expected result.Success=true")
-	}
-	if result.AgentNum != 1 {
-		t.Errorf("AgentNum = %d, want 1", result.AgentNum)
-	}
-	if result.Task.Title != "sandbox-task" {
-		t.Errorf("Task.Title = %q, want %q", result.Task.Title, "sandbox-task")
-	}
-	if result.WorktreeDir == "" {
-		t.Error("expected non-empty WorktreeDir (sandbox path)")
-	}
-	if result.BranchName != "" {
-		t.Errorf("expected empty BranchName for sandbox, got %q", result.BranchName)
-	}
-	if !result.UsedSandbox {
-		t.Error("expected UsedSandbox=true")
-	}
-
-	// Verify sandbox dir was created with agent prefix
-	base := filepath.Base(result.WorktreeDir)
-	if !strings.HasPrefix(base, "agent-1-") {
-		t.Errorf("sandbox dir %q doesn't have expected prefix agent-1-", base)
-	}
-
-	// Verify .yar dir was created in sandbox
-	yarDir := filepath.Join(result.WorktreeDir, config.YarDir)
-	if _, err := os.Stat(yarDir); err != nil {
-		t.Errorf("expected .yar dir in sandbox: %v", err)
-	}
-
-	// Verify PRD was copied to sandbox
-	prdCopy, err := os.ReadFile(filepath.Join(result.WorktreeDir, "PRD.md"))
-	if err != nil {
-		t.Errorf("expected PRD.md in sandbox: %v", err)
-	} else if string(prdCopy) != prdContent {
-		t.Errorf("PRD content = %q, want %q", string(prdCopy), prdContent)
-	}
-
-	// Verify monitor calls
-	if len(metaCalls) != 1 || !strings.Contains(metaCalls[0], "running") {
-		t.Errorf("expected writeAgentMeta called with running, got %v", metaCalls)
-	}
-	if len(statusCalls) != 1 || statusCalls[0] != "1:done" {
-		t.Errorf("expected updateAgentStatus 1:done, got %v", statusCalls)
-	}
-}
-
-func TestRunAgentInSandboxEngineError(t *testing.T) {
-	dir := t.TempDir()
-	sandboxBase := filepath.Join(dir, "sandboxes")
-	if err := os.MkdirAll(sandboxBase, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	mockEng := &parallelMockEngine{
-		name:    "test-engine",
-		execErr: fmt.Errorf("engine crashed"),
-	}
-
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
-
-	// Suppress retry sleep
-	origSleep := sleepFunc
-	sleepFunc = func(time.Duration) {}
-	defer func() { sleepFunc = origSleep }()
-
-	result := runAgentInSandbox(agentSandboxOptions{
-		Engine:         mockEng,
-		Task:           tasks.Task{ID: "1", Title: "fail-task"},
-		AgentNum:       2,
-		SandboxBase:    sandboxBase,
-		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
-		MaxRetries:     1,
-		RetryDelay:     0,
-		BrowserEnabled: config.BrowserModeFalse,
-	})
-
-	if result.Error == "" {
-		t.Fatal("expected an error")
-	}
-	if !strings.Contains(result.Error, "engine crashed") {
-		t.Errorf("error = %q, want to contain 'engine crashed'", result.Error)
-	}
-	if result.Result != nil {
-		t.Error("expected nil result on error")
-	}
-	if !result.UsedSandbox {
-		t.Error("expected UsedSandbox=true even on error")
-	}
-	// Sandbox dir should still have been created before the engine error
-	if result.WorktreeDir == "" {
-		t.Error("expected non-empty WorktreeDir even on engine error")
-	}
-
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "2:failed" {
-		t.Errorf("expected updateAgentStatus 2:failed, got %v", statusCalls)
-	}
-}
-
-func TestRunAgentInSandboxCreationFails(t *testing.T) {
-	// Use a non-existent original dir so sandbox creation fails
-	sandboxBase := filepath.Join(t.TempDir(), "sandboxes")
-	if err := os.MkdirAll(sandboxBase, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	mockEng := &parallelMockEngine{name: "test-engine"}
-
-	var statusCalls []string
-	origUpdateStatus := updateAgentStatusFn
-	updateAgentStatusFn = func(agentID, status string) {
-		statusCalls = append(statusCalls, fmt.Sprintf("%s:%s", agentID, status))
-	}
-	defer func() { updateAgentStatusFn = origUpdateStatus }()
-
-	result := runAgentInSandbox(agentSandboxOptions{
-		Engine:         mockEng,
-		Task:           tasks.Task{ID: "1", Title: "fail-create"},
-		AgentNum:       3,
-		SandboxBase:    sandboxBase,
-		OriginalDir:    "/nonexistent/dir/does/not/exist",
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
-		MaxRetries:     1,
-		RetryDelay:     0,
-		BrowserEnabled: config.BrowserModeFalse,
-	})
-
-	if result.Error == "" {
-		t.Fatal("expected an error when sandbox creation fails")
-	}
-	if !result.UsedSandbox {
-		t.Error("expected UsedSandbox=true even on creation failure")
-	}
-	if result.Result != nil {
-		t.Error("expected nil result on creation failure")
-	}
-
-	// Verify agent status was set to failed
-	if len(statusCalls) != 1 || statusCalls[0] != "3:failed" {
-		t.Errorf("expected updateAgentStatus 3:failed, got %v", statusCalls)
-	}
-}
-
-func TestRunAgentInSandboxEngineOptions(t *testing.T) {
-	dir := t.TempDir()
-	sandboxBase := filepath.Join(dir, "sandboxes")
-	if err := os.MkdirAll(sandboxBase, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	var capturedOpts *engine.EngineOptions
-	capEng := &parallelCaptureEngine{
-		result: &engine.AIResult{Success: true, Response: "ok"},
-		onExecute: func(opts *engine.EngineOptions) {
-			capturedOpts = opts
-		},
-	}
-
-	origWriteMeta := writeAgentMetaFn
-	origUpdateStatus := updateAgentStatusFn
-	writeAgentMetaFn = func(string, string, string, int, string) {}
-	updateAgentStatusFn = func(string, string) {}
-	defer func() {
-		writeAgentMetaFn = origWriteMeta
-		updateAgentStatusFn = origUpdateStatus
-	}()
-
-	result := runAgentInSandbox(agentSandboxOptions{
-		Engine:         capEng,
-		Task:           tasks.Task{ID: "1", Title: "opts-task"},
-		AgentNum:       5,
-		SandboxBase:    sandboxBase,
-		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
-		MaxRetries:     1,
-		RetryDelay:     0,
-		BrowserEnabled: config.BrowserModeFalse,
-		ModelOverride:  "gpt-4",
-		EngineArgs:     []string{"--verbose"},
-	})
-
-	if result.Error != "" {
-		t.Fatalf("unexpected error: %s", result.Error)
-	}
-	if capturedOpts == nil {
-		t.Fatal("engine options not captured")
-	}
-	if capturedOpts.ModelOverride != "gpt-4" {
-		t.Errorf("ModelOverride = %q, want %q", capturedOpts.ModelOverride, "gpt-4")
-	}
-	if len(capturedOpts.EngineArgs) != 1 || capturedOpts.EngineArgs[0] != "--verbose" {
-		t.Errorf("EngineArgs = %v, want [--verbose]", capturedOpts.EngineArgs)
-	}
-	if capturedOpts.MonitorAgentID != "5" {
-		t.Errorf("MonitorAgentID = %q, want %q", capturedOpts.MonitorAgentID, "5")
-	}
-}
-
-func TestRandomSuffix(t *testing.T) {
-	s := randomSuffix(6)
-	if len(s) != 6 {
-		t.Errorf("randomSuffix(6) length = %d, want 6", len(s))
-	}
-
-	// Verify uniqueness (probabilistic, but very unlikely to collide)
-	s2 := randomSuffix(6)
-	if s == s2 {
-		t.Error("two randomSuffix calls returned the same value")
-	}
+	return nil, engine.ErrStreamingNotSupported
 }

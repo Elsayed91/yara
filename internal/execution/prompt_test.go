@@ -49,8 +49,8 @@ func TestBuildPrompt_Boundaries_SystemBoundariesPresent(t *testing.T) {
 func TestBuildPrompt_Boundaries_SpecificPrdFile(t *testing.T) {
 	workDir := setupTestDir(t)
 	result := BuildPrompt(PromptOptions{
-		Task:    "Test task",
-		WorkDir: workDir,
+		Task:     "Test task",
+		WorkDir:  workDir,
 		TaskFile: "project.prd.md",
 	})
 
@@ -273,7 +273,7 @@ func TestBuildPrompt_NoDoNotModifyAfterInstructions(t *testing.T) {
 
 func TestBuildParallelPrompt_Rules(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement feature",
+		Task: "Implement feature",
 	})
 
 	if !strings.Contains(result, "Rules (you MUST follow these):") {
@@ -286,7 +286,7 @@ func TestBuildParallelPrompt_Rules(t *testing.T) {
 
 func TestBuildParallelPrompt_Boundaries_SystemFiles(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement feature",
+		Task: "Implement feature",
 	})
 
 	for _, want := range []string{
@@ -302,8 +302,8 @@ func TestBuildParallelPrompt_Boundaries_SystemFiles(t *testing.T) {
 
 func TestBuildParallelPrompt_Boundaries_SpecificPrdFile(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement feature",
-		TaskFile:      "docs/project.prd.md",
+		Task:     "Implement feature",
+		TaskFile: "docs/project.prd.md",
 	})
 
 	if !strings.Contains(result, "- docs/project.prd.md") {
@@ -316,7 +316,7 @@ func TestBuildParallelPrompt_Boundaries_SpecificPrdFile(t *testing.T) {
 
 func TestBuildParallelPrompt_DoNotMarkTasksComplete(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement feature",
+		Task: "Implement feature",
 	})
 
 	if !strings.Contains(result, "Do NOT mark tasks complete") {
@@ -333,8 +333,8 @@ boundaries:
   - vendor/`)
 
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement feature",
-		WorkDir:      workDir,
+		Task:    "Implement feature",
+		WorkDir: workDir,
 	})
 
 	if !strings.Contains(result, "- src/legacy/**") {
@@ -359,7 +359,7 @@ boundaries:
 
 func TestBuildParallelPrompt_TaskAtTop(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Build the login page",
+		Task: "Build the login page",
 	})
 
 	if !strings.Contains(result, "TASK: Build the login page") {
@@ -369,7 +369,7 @@ func TestBuildParallelPrompt_TaskAtTop(t *testing.T) {
 
 func TestBuildParallelPrompt_InstructionsSection(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Test task",
+		Task: "Test task",
 	})
 
 	if !strings.Contains(result, "Instructions:") {
@@ -383,7 +383,7 @@ func TestBuildParallelPrompt_InstructionsSection(t *testing.T) {
 func TestBuildParallelPrompt_CommitDefault(t *testing.T) {
 	// AllowCommit not set (nil) should default to true, matching TS behavior
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Test task",
+		Task: "Test task",
 	})
 
 	if !strings.Contains(result, "Commit your changes with a descriptive message") {
@@ -393,8 +393,8 @@ func TestBuildParallelPrompt_CommitDefault(t *testing.T) {
 
 func TestBuildParallelPrompt_CommitAllowed(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Test task",
-		AllowCommit:  BoolPtr(true),
+		Task:        "Test task",
+		AllowCommit: BoolPtr(true),
 	})
 
 	if !strings.Contains(result, "Commit your changes with a descriptive message") {
@@ -404,8 +404,8 @@ func TestBuildParallelPrompt_CommitAllowed(t *testing.T) {
 
 func TestBuildParallelPrompt_CommitNotAllowed(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Test task",
-		AllowCommit:  BoolPtr(false),
+		Task:        "Test task",
+		AllowCommit: BoolPtr(false),
 	})
 
 	if !strings.Contains(result, "Do NOT run git commit") {
@@ -418,7 +418,7 @@ func TestBuildParallelPrompt_CommitNotAllowed(t *testing.T) {
 
 func TestBuildParallelPrompt_FocusReminder(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Implement the API",
+		Task: "Implement the API",
 	})
 
 	if !strings.Contains(result, "Focus only on implementing: Implement the API") {
@@ -428,7 +428,7 @@ func TestBuildParallelPrompt_FocusReminder(t *testing.T) {
 
 func TestBuildParallelPrompt_SectionOrder(t *testing.T) {
 	result := BuildParallelPrompt(ParallelPromptOptions{
-		Task:         "Test task",
+		Task: "Test task",
 	})
 
 	rulesIdx := strings.Index(result, "Rules (you MUST follow these):")

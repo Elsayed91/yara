@@ -7,12 +7,14 @@ interface ThemeStore {
   setTheme: (theme: Theme) => void;
 }
 
+function resolveSystemTheme(): 'dark' | 'light' {
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.classList.remove('dark', 'light');
-  if (theme !== 'system') {
-    root.classList.add(theme);
-  }
+  root.classList.add(theme === 'system' ? resolveSystemTheme() : theme);
   try {
     localStorage.setItem('yara-theme', theme);
   } catch { /* noop */ }
@@ -38,3 +40,10 @@ export const useThemeStore = create<ThemeStore>((set) => ({
     set({ theme });
   },
 }));
+
+// Re-apply when OS theme changes (only matters when user selected "system")
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+  if (useThemeStore.getState().theme === 'system') {
+    applyTheme('system');
+  }
+});
