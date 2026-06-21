@@ -160,10 +160,10 @@ func (c *CopilotEngine) Execute(prompt string, workDir string, options *EngineOp
 		}, nil
 	}
 
-	var cost string
-	if durationMs > 0 {
-		cost = fmt.Sprintf("duration:%d", durationMs)
-	}
+	// Always report the measured wall-clock duration. The previous `> 0` guard
+	// dropped it for sub-millisecond runs — which never happens for real engine
+	// calls, only for fast mocks (e.g. on the Linux CI runner).
+	cost := fmt.Sprintf("duration:%d", durationMs)
 
 	return &AIResult{
 		Success:      true,

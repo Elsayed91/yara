@@ -69,8 +69,10 @@ func TestRunLoop_FolderTaskSource_Detected(t *testing.T) {
 	if err == nil {
 		return // passed further validation, fine
 	}
-	// Should not be a "not found" error for a directory that exists
-	if contains(err.Error(), "not found") {
+	// Should not be a task-file "not found" error for a directory that exists.
+	// (Match the specific message — the engine-availability error also contains
+	// "CLI not found" when the engine binary isn't installed, e.g. in CI.)
+	if contains(err.Error(), "task file not found") {
 		t.Errorf("valid directory reported as not found: %v", err)
 	}
 }

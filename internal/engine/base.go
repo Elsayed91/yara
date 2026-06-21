@@ -239,16 +239,27 @@ func ExecCommandStreaming(
 		cmd.Env = append(os.Environ(), mapToEnvSlice(env)...)
 	}
 
-	stdoutPipe, err := cmd.StdoutPipe()
+	// Own the output pipes via os.Pipe rather than cmd.StdoutPipe/StderrPipe:
+	// cmd.Wait() closes the pipes returned by those helpers as soon as the
+	// process exits, which races the scanners below and can drop buffered
+	// output (it manifests as empty streams on Linux, where the timing differs
+	// from macOS). With pipes we own, Wait never touches them — the child holds
+	// the write ends and the readers see EOF once it (and its process group)
+	// exit.
+	outR, outW, err := os.Pipe()
 	if err != nil {
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
-	stderrPipe, err := cmd.StderrPipe()
+	errR, errW, err := os.Pipe()
 	if err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
 
 	if stdinContent != "" {
 		stdinPipe, err := cmd.StdinPipe()
@@ -267,9 +278,18 @@ func ExecCommandStreaming(
 	defer unregisterProcess(cmd)
 
 	if err := cmd.Start(); err != nil {
+		_ = outW.Close()
+		_ = errW.Close()
+		_ = outR.Close()
+		_ = errR.Close()
 		wrappedOnLine("Spawn error: " + err.Error())
 		return 1
 	}
+
+	// Close our copies of the write ends; the child (and any descendants in its
+	// process group) hold their own. The readers see EOF once those exit.
+	_ = outW.Close()
+	_ = errW.Close()
 
 	// Serialize onLine calls — Go has real concurrency unlike JS's single-threaded
 	// event loop, so we must protect the callback from concurrent goroutine access.
@@ -302,8 +322,8 @@ func ExecCommandStreaming(
 		}
 	}
 
-	go readLines(stdoutPipe)
-	go readLines(stderrPipe)
+	go readLines(outR)
+	go readLines(errR)
 
 	// Watchdog: kill the process on idle timeout or max wall-clock duration.
 	var idleKilled atomic.Bool
@@ -352,10 +372,11 @@ func ExecCommandStreaming(
 		}()
 	}
 
-	// Run cmd.Wait() concurrently so its WaitDelay can force-close pipes
-	// when the main process exits but child processes (MCP servers, etc.)
-	// keep the file descriptors open. Without this, <-done blocks forever
-	// because the pipe readers never see EOF.
+	// Wait for the main process, then reap its process group BEFORE draining the
+	// readers. Child processes (MCP servers, tool subprocesses) can inherit the
+	// pipe write ends and outlive the main process; killing the group makes them
+	// release those ends so the readers see EOF instead of blocking forever. For
+	// a clean exit the group is already empty and cleanupProcessGroup is a no-op.
 	var waitErr error
 	waitDone := make(chan struct{})
 	go func() {
@@ -363,9 +384,10 @@ func ExecCommandStreaming(
 		close(waitDone)
 	}()
 
-	<-done
-	<-done
 	<-waitDone
+	cleanupProcessGroup(cmd)
+	<-done
+	<-done
 
 	close(stopWatchdog)
 
@@ -377,12 +399,10 @@ func ExecCommandStreaming(
 			return 124
 		}
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			cleanupProcessGroup(cmd)
 			return exitErr.ExitCode()
 		}
 		return 1
 	}
-	cleanupProcessGroup(cmd)
 	return 0
 }
 
