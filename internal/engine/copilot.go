@@ -69,11 +69,11 @@ func (c *CopilotEngine) createPromptFile(prompt string) (string, error) {
 	}
 
 	if _, err := f.WriteString(prompt); err != nil {
-		f.Close()
-		os.Remove(f.Name())
+		_ = f.Close()
+		_ = os.Remove(f.Name())
 		return "", fmt.Errorf("failed to write prompt file: %w", err)
 	}
-	f.Close()
+	_ = f.Close()
 
 	return f.Name(), nil
 }
@@ -81,7 +81,7 @@ func (c *CopilotEngine) createPromptFile(prompt string) (string, error) {
 // cleanupPromptFile removes a temporary prompt file.
 func (c *CopilotEngine) cleanupPromptFile(filepath string) {
 	// Ignore cleanup errors — file may already be deleted
-	os.Remove(filepath)
+	_ = os.Remove(filepath)
 }
 
 // buildArgs constructs the CLI arguments for a Copilot CLI invocation.

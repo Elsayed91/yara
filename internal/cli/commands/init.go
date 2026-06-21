@@ -86,6 +86,6 @@ func trackProject(name, repoPath string) {
 	if err != nil {
 		return
 	}
-	defer store.Close()
-	store.TrackProject(name, repoPath)
+	defer func() { _ = store.Close() }()
+	_ = store.TrackProject(name, repoPath)
 }

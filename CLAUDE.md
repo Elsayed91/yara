@@ -29,6 +29,7 @@ yara server --port 8080              # Start on custom port
 yara track / yara untrack            # Register/remove project from DB
 yara profile                         # Show profile
 yara profile-edit                    # Edit profile in $EDITOR
+yara update                          # Self-update to the latest GitHub release
 
 # Connect CLI to dashboard (auto-connects to localhost:9876 by default)
 yara --tasks tasks.yaml

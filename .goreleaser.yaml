@@ -1,0 +1,73 @@
+# goreleaser config — builds cross-platform binaries on a `v*` tag.
+# See .github/workflows/release.yml for the CI that runs it.
+version: 2
+
+before:
+  hooks:
+    # The dashboard is embedded via //go:embed all:dist, so the web bundle must
+    # exist before `go build`. dist/ is gitignored, so build it here too — this
+    # keeps `goreleaser release` self-contained (needs Node on PATH).
+    - sh -c "cd web && npm ci && npm run build"
+
+builds:
+  - id: yara
+    main: ./cmd/yara
+    binary: yara
+    env:
+      - CGO_ENABLED=0 # modernc.org/sqlite is pure Go — static binaries, no cgo.
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    # Watchdog/process-group cleanup is Unix-only, so no Windows target.
+    ldflags:
+      - -s -w -X github.com/Elsayed91/yara/internal/version.VERSION={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "yara_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  draft: false
+  prerelease: auto # tags like v0.1.0-alpha.1 are marked pre-release automatically.
+
+# Publishes a Homebrew cask to a tap repo so macOS users can `brew install`.
+# (goreleaser deprecated formulae in favor of casks for binary distribution.)
+# Linux users should use the curl one-liner in the README instead.
+#
+# PREREQUISITES (one-time) before the first tagged release:
+#   1. Create a public repo named `homebrew-tap` under the Elsayed91 account.
+#   2. Create a GitHub PAT with `contents:write` on that repo and add it to THIS
+#      repo's Actions secrets as HOMEBREW_TAP_GITHUB_TOKEN (the default
+#      GITHUB_TOKEN cannot push to a different repository).
+# To ship a binaries-only release before the tap is ready, comment this block out.
+homebrew_casks:
+  - name: yara
+    repository:
+      owner: Elsayed91
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: "https://github.com/Elsayed91/yara"
+    description: "Autonomous AI coding loop, powered by Claude Code"
+    commit_author:
+      name: goreleaser-bot
+      email: bot@users.noreply.github.com
+    # The binaries are unsigned, so strip the quarantine flag on install to
+    # avoid macOS Gatekeeper blocking the freshly downloaded executable.
+    hooks:
+      post:
+        install: |
+          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/yara"]
+          end

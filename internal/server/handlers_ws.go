@@ -113,7 +113,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		slog.Debug("internal ws upgrade failed", "error", err)
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// Wait for registration message.
 	var regMsg internalWSMessage
@@ -273,7 +273,6 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("loop deregistered", "loopId", loopID)
 }
-
 
 // handleResolveConflictAI triggers AI-based conflict resolution.
 func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request) {

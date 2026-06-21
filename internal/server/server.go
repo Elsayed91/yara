@@ -65,7 +65,7 @@ func New(addr string) *Server {
 		scanner:  scanner,
 		mux:      http.NewServeMux(),
 		addr:     addr,
-		connMap: make(map[string]*websocket.Conn),
+		connMap:  make(map[string]*websocket.Conn),
 	}
 
 	s.registerRoutes()
@@ -229,7 +229,7 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "index.html not found", http.StatusInternalServerError)
 		return
 	}
-	defer indexFile.Close()
+	defer func() { _ = indexFile.Close() }()
 
 	stat, err := indexFile.Stat()
 	if err != nil {

@@ -251,8 +251,8 @@ func TestLiveMarkdownFolder(t *testing.T) {
 	file1 := filepath.Join(dir, "01-setup.md")
 	file2 := filepath.Join(dir, "02-build.md")
 
-	os.WriteFile(file1, []byte("- [ ] Install deps\n- [x] Init repo\n"), 0644)
-	os.WriteFile(file2, []byte("- [ ] Build binary\n- [ ] Run tests\n"), 0644)
+	_ = os.WriteFile(file1, []byte("- [ ] Install deps\n- [x] Init repo\n"), 0644)
+	_ = os.WriteFile(file2, []byte("- [ ] Build binary\n- [ ] Run tests\n"), 0644)
 
 	src := NewMarkdownFolderTaskSource(dir)
 

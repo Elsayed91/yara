@@ -19,7 +19,7 @@ type Scanner struct {
 	registry *daemon.Registry
 	hub      *Hub
 
-	mu        sync.RWMutex
+	mu sync.RWMutex
 	// discovered maps "projectDir::taskFile" -> DiscoveredLoop
 	discovered map[string]*daemon.DiscoveredLoop
 	// prevFileState maps loopID -> whether file existed last scan

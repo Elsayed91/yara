@@ -27,10 +27,10 @@ func TestGetGitHubToken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Set up env
 			if tt.envValue != "" {
-				os.Setenv("GITHUB_TOKEN", tt.envValue)
-				defer os.Unsetenv("GITHUB_TOKEN")
+				_ = os.Setenv("GITHUB_TOKEN", tt.envValue)
+				defer func() { _ = os.Unsetenv("GITHUB_TOKEN") }()
 			} else {
-				os.Unsetenv("GITHUB_TOKEN")
+				_ = os.Unsetenv("GITHUB_TOKEN")
 			}
 
 			got := GetGitHubToken()

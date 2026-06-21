@@ -158,7 +158,7 @@ func TestBus_PersisterFiresEvenWhenSubscriberBufferFull(t *testing.T) {
 	_ = bus.Subscribe("slow", nil)
 
 	persisted := 0
-	bus.SetPersister(func(e Event) { persisted++ })
+	bus.SetPersister(func(_ Event) { persisted++ })
 
 	// Fill buffer with stream events so fan-out drops; persister still runs.
 	for i := 0; i < defaultBufferSize+50; i++ {

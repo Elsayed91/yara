@@ -53,14 +53,14 @@ func parseCursorOutput(output string) (response string, durationMs int) {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 
 		// Check result line
 		if typeStr == "result" {
 			var resultText string
 			if raw, ok := parsed["result"]; ok {
-				json.Unmarshal(raw, &resultText)
+				_ = json.Unmarshal(raw, &resultText)
 			}
 			if resultText != "" {
 				response = resultText

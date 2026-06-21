@@ -149,6 +149,5 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 	if lastErr != nil {
 		return *new(T), lastErr
 	}
-	return *new(T), fmt.Errorf("All retry attempts failed")
+	return *new(T), fmt.Errorf("all retry attempts failed")
 }
-

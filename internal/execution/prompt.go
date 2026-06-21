@@ -15,14 +15,14 @@ type PromptOptions struct {
 	AutoCommit     *bool // default: true (matches TS)
 	WorkDir        string
 	BrowserEnabled config.BrowserMode
-	TaskFile        string
-	AgentQuestions  bool
+	TaskFile       string
+	AgentQuestions bool
 }
 
 // ParallelPromptOptions holds the options for building a parallel execution prompt.
 type ParallelPromptOptions struct {
 	Task           string
-	TaskFile        string
+	TaskFile       string
 	WorkDir        string
 	BrowserEnabled config.BrowserMode
 	AllowCommit    *bool // default: true (matches TS)

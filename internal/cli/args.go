@@ -130,12 +130,12 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		}
 		if arg == "--help" || arg == "-h" {
 			// Print usage information matching TypeScript format
-			fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, cmd.Long)
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, "Options:")
-			fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
+			_, _ = fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, cmd.Long)
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, "Options:")
+			_, _ = fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
 			cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 				if flag.Hidden {
 					return
@@ -155,9 +155,9 @@ func ParseArgs(args []string) (*ParseResult, error) {
 				if flag.DefValue != "" && flag.DefValue != "false" && flag.DefValue != "0" {
 					flagUsage += fmt.Sprintf(" (default: \"%s\")", flag.DefValue)
 				}
-				fmt.Fprintln(os.Stdout, flagUsage)
+				_, _ = fmt.Fprintln(os.Stdout, flagUsage)
 			})
-			fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
+			_, _ = fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
 			os.Exit(0)
 		}
 	}
@@ -224,7 +224,6 @@ func ParseArgs(args []string) (*ParseResult, error) {
 			taskIsFolder = true
 		}
 	}
-
 
 	// Parse integer flags
 	maxIterationsStr, _ := flags.GetString("max-iterations")
@@ -326,33 +325,33 @@ func ParseArgs(args []string) (*ParseResult, error) {
 
 	// Build RuntimeOptions
 	options := config.RuntimeOptions{
-				AIEngine:       aiEngine,
-		DryRun:         getFlagBool(flags, "dry-run"),
-		MaxIterations:  maxIterations,
-		MaxRetries:     maxRetries,
-		RetryDelay:     retryDelay,
+		AIEngine:           aiEngine,
+		DryRun:             getFlagBool(flags, "dry-run"),
+		MaxIterations:      maxIterations,
+		MaxRetries:         maxRetries,
+		RetryDelay:         retryDelay,
 		QuotaWait:          quotaWait,
 		QuotaCheckInterval: quotaCheckInterval,
-		Verbose:        getFlagBool(flags, "verbose"),
-		Worktree:       getFlagBool(flags, "worktree"),
-		BranchPerTask:  getFlagBool(flags, "branch-per-task"),
-		BaseBranch:     getFlagString(flags, "base-branch"),
-		CreatePR:       getFlagBool(flags, "create-pr"),
-		DraftPR:        getFlagBool(flags, "draft-pr"),
-		Parallel:       getFlagBool(flags, "parallel"),
-		MaxParallel:    maxParallel,
-		TaskFile:       taskFile,
-		TaskIsFolder:   taskIsFolder,
-		GitHubRepo:     getFlagString(flags, "github"),
-		GitHubLabel:    getFlagString(flags, "github-label"),
-		SyncIssue:      syncIssue,
-		AutoCommit:     autoCommit,
-		BrowserEnabled: browserEnabled,
-		ModelOverride:  modelOverride,
-		SkipMerge:      skipMerge,
-		EngineArgs:     engineArgs,
-		CostLimits:     costLimits,
-		ChangedFlags:   changedFlags,
+		Verbose:            getFlagBool(flags, "verbose"),
+		Worktree:           getFlagBool(flags, "worktree"),
+		BranchPerTask:      getFlagBool(flags, "branch-per-task"),
+		BaseBranch:         getFlagString(flags, "base-branch"),
+		CreatePR:           getFlagBool(flags, "create-pr"),
+		DraftPR:            getFlagBool(flags, "draft-pr"),
+		Parallel:           getFlagBool(flags, "parallel"),
+		MaxParallel:        maxParallel,
+		TaskFile:           taskFile,
+		TaskIsFolder:       taskIsFolder,
+		GitHubRepo:         getFlagString(flags, "github"),
+		GitHubLabel:        getFlagString(flags, "github-label"),
+		SyncIssue:          syncIssue,
+		AutoCommit:         autoCommit,
+		BrowserEnabled:     browserEnabled,
+		ModelOverride:      modelOverride,
+		SkipMerge:          skipMerge,
+		EngineArgs:         engineArgs,
+		CostLimits:         costLimits,
+		ChangedFlags:       changedFlags,
 	}
 
 	serverPort, _ := flags.GetInt("port")

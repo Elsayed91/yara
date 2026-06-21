@@ -28,22 +28,21 @@ type TelegramService struct {
 	authorizedChats map[int64]TelegramRole
 	serverURL       string // yara server REST base URL for bot commands
 
-	pendingMu       sync.Mutex
-	pendingByMsgID  map[int]string // messageID -> questionID
-	pendingByQID    map[string]int // questionID -> messageID
-	responseCh      map[string]chan Response
+	pendingMu      sync.Mutex
+	pendingByMsgID map[int]string // messageID -> questionID
+	pendingByQID   map[string]int // questionID -> messageID
+	responseCh     map[string]chan Response
 
 	guidanceMu sync.Mutex
 	guidance   []Guidance
 
-	loopRouting   map[int64]string // chatID -> default loopID
-	loopRoutingMu sync.Mutex
+	loopRouting map[int64]string // chatID -> default loopID
 
-	client  *http.Client
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	done    chan struct{}
-	offset  int
+	client *http.Client
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	done   chan struct{}
+	offset int
 }
 
 var _ InteractionService = (*TelegramService)(nil)
@@ -73,9 +72,9 @@ type tgUpdate struct {
 }
 
 type tgMessage struct {
-	MessageID      int       `json:"message_id"`
-	Chat           tgChat    `json:"chat"`
-	Text           string    `json:"text"`
+	MessageID      int        `json:"message_id"`
+	Chat           tgChat     `json:"chat"`
+	Text           string     `json:"text"`
 	ReplyToMessage *tgMessage `json:"reply_to_message,omitempty"`
 }
 
@@ -134,21 +133,21 @@ func (t *TelegramService) AskQuestion(ctx context.Context, q Question) (Response
 	// Build message text.
 	var sb strings.Builder
 	urgencyIcon := urgencyEmoji(q.Urgency)
-	sb.WriteString(fmt.Sprintf("%s <b>Question</b> [%s]\n\n", urgencyIcon, questionID[:min(8, len(questionID))]))
+	fmt.Fprintf(&sb, "%s <b>Question</b> [%s]\n\n", urgencyIcon, questionID[:min(8, len(questionID))])
 	if q.TaskTitle != "" {
-		sb.WriteString(fmt.Sprintf("<b>Task:</b> %s\n", escapeHTML(q.TaskTitle)))
+		fmt.Fprintf(&sb, "<b>Task:</b> %s\n", escapeHTML(q.TaskTitle))
 	}
-	sb.WriteString(fmt.Sprintf("\n%s", escapeHTML(q.Text)))
+	fmt.Fprintf(&sb, "\n%s", escapeHTML(q.Text))
 
 	if len(q.Context) > 0 {
 		sb.WriteString("\n\n<i>Context:</i>")
 		for k, v := range q.Context {
-			sb.WriteString(fmt.Sprintf("\n  %s: %s", escapeHTML(k), escapeHTML(v)))
+			fmt.Fprintf(&sb, "\n  %s: %s", escapeHTML(k), escapeHTML(v))
 		}
 	}
 
 	if q.Timeout > 0 {
-		sb.WriteString(fmt.Sprintf("\n\n<i>Timeout: %s</i>", q.Timeout.String()))
+		fmt.Fprintf(&sb, "\n\n<i>Timeout: %s</i>", q.Timeout.String())
 	}
 
 	// Register response channel.
@@ -204,7 +203,7 @@ func (t *TelegramService) AskQuestion(ctx context.Context, q Question) (Response
 		// Notify chats about timeout.
 		for chatID, role := range t.authorizedChats {
 			if role == TelegramRoleOperator {
-				t.sendMessage(chatID, fmt.Sprintf("Question %s timed out.", questionID[:min(8, len(questionID))]), "")
+				_, _ = t.sendMessage(chatID, fmt.Sprintf("Question %s timed out.", questionID[:min(8, len(questionID))]), "")
 			}
 		}
 		return Response{}, fmt.Errorf("question %s timed out", questionID)
@@ -284,7 +283,7 @@ func (t *TelegramService) handleUpdate(update tgUpdate) {
 	// Check authorization.
 	role, authorized := t.authorizedChats[chatID]
 	if !authorized {
-		t.sendMessage(chatID, "Unauthorized. Your chat ID is not in the authorized list.", "")
+		_, _ = t.sendMessage(chatID, "Unauthorized. Your chat ID is not in the authorized list.", "")
 		return
 	}
 
@@ -313,7 +312,7 @@ func (t *TelegramService) handleUpdate(update tgUpdate) {
 			}:
 			default:
 			}
-			t.sendMessage(chatID, fmt.Sprintf("Response recorded for question %s.", qid[:min(8, len(qid))]), "")
+			_, _ = t.sendMessage(chatID, fmt.Sprintf("Response recorded for question %s.", qid[:min(8, len(qid))]), "")
 			return
 		}
 	}
@@ -331,7 +330,7 @@ func (t *TelegramService) handleUpdate(update tgUpdate) {
 				Timestamp: time.Now(),
 			})
 			t.guidanceMu.Unlock()
-			t.sendMessage(chatID, fmt.Sprintf("Guidance sent to loop %s.", loopPrefix), "")
+			_, _ = t.sendMessage(chatID, fmt.Sprintf("Guidance sent to loop %s.", loopPrefix), "")
 			return
 		}
 	}
@@ -346,7 +345,7 @@ func (t *TelegramService) handleUpdate(update tgUpdate) {
 			Timestamp: time.Now(),
 		})
 		t.guidanceMu.Unlock()
-		t.sendMessage(chatID, "Guidance queued.", "")
+		_, _ = t.sendMessage(chatID, "Guidance queued.", "")
 	}
 }
 
@@ -406,7 +405,7 @@ func (t *TelegramService) handleCommand(chatID int64, role TelegramRole, text st
 
 	switch cmd {
 	case "/help":
-		t.sendMessage(chatID, `<b>Yara Bot Commands:</b>
+		_, _ = t.sendMessage(chatID, `<b>Yara Bot Commands:</b>
 /status — Server status
 /loops — List active loops
 /tasks &lt;loopId&gt; — Show loop task progress
@@ -426,51 +425,51 @@ func (t *TelegramService) handleCommand(chatID int64, role TelegramRole, text st
 
 	case "/tasks":
 		if len(parts) < 2 {
-			t.sendMessage(chatID, "Usage: /tasks &lt;loopId&gt;", "")
+			_, _ = t.sendMessage(chatID, "Usage: /tasks &lt;loopId&gt;", "")
 			return
 		}
 		t.handleTasksCmd(chatID, parts[1])
 
 	case "/pause":
 		if role != TelegramRoleOperator {
-			t.sendMessage(chatID, "Only operators can pause loops.", "")
+			_, _ = t.sendMessage(chatID, "Only operators can pause loops.", "")
 			return
 		}
 		if len(parts) < 2 {
-			t.sendMessage(chatID, "Usage: /pause &lt;loopId&gt;", "")
+			_, _ = t.sendMessage(chatID, "Usage: /pause &lt;loopId&gt;", "")
 			return
 		}
 		t.handleControlCmd(chatID, parts[1], "pause")
 
 	case "/resume":
 		if role != TelegramRoleOperator {
-			t.sendMessage(chatID, "Only operators can resume loops.", "")
+			_, _ = t.sendMessage(chatID, "Only operators can resume loops.", "")
 			return
 		}
 		if len(parts) < 2 {
-			t.sendMessage(chatID, "Usage: /resume &lt;loopId&gt;", "")
+			_, _ = t.sendMessage(chatID, "Usage: /resume &lt;loopId&gt;", "")
 			return
 		}
 		t.handleControlCmd(chatID, parts[1], "resume")
 
 	case "/stop":
 		if role != TelegramRoleOperator {
-			t.sendMessage(chatID, "Only operators can stop loops.", "")
+			_, _ = t.sendMessage(chatID, "Only operators can stop loops.", "")
 			return
 		}
 		if len(parts) < 2 {
-			t.sendMessage(chatID, "Usage: /stop &lt;loopId&gt;", "")
+			_, _ = t.sendMessage(chatID, "Usage: /stop &lt;loopId&gt;", "")
 			return
 		}
 		t.handleControlCmd(chatID, parts[1], "stop")
 
 	case "/answer":
 		if role != TelegramRoleOperator {
-			t.sendMessage(chatID, "Only operators can answer questions.", "")
+			_, _ = t.sendMessage(chatID, "Only operators can answer questions.", "")
 			return
 		}
 		if len(parts) < 3 {
-			t.sendMessage(chatID, "Usage: /answer &lt;questionId&gt; &lt;text&gt;", "")
+			_, _ = t.sendMessage(chatID, "Usage: /answer &lt;questionId&gt; &lt;text&gt;", "")
 			return
 		}
 		qid := parts[1]
@@ -478,7 +477,7 @@ func (t *TelegramService) handleCommand(chatID int64, role TelegramRole, text st
 		t.handleAnswerCmd(chatID, qid, answerText)
 
 	default:
-		t.sendMessage(chatID, fmt.Sprintf("Unknown command: %s. Use /help for available commands.", cmd), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Unknown command: %s. Use /help for available commands.", cmd), "")
 	}
 }
 
@@ -487,10 +486,10 @@ func (t *TelegramService) handleCommand(chatID int64, role TelegramRole, text st
 func (t *TelegramService) handleStatusCmd(chatID int64) {
 	resp, err := t.client.Get(t.serverURL + "/api/v1/server/status")
 	if err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var status struct {
 		Status       string `json:"status"`
@@ -499,11 +498,11 @@ func (t *TelegramService) handleStatusCmd(chatID int64) {
 		RunningLoops int    `json:"runningLoops"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error parsing response: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error parsing response: %s", err), "")
 		return
 	}
 
-	t.sendMessage(chatID, fmt.Sprintf(
+	_, _ = t.sendMessage(chatID, fmt.Sprintf(
 		"<b>Server Status</b>\nStatus: %s\nUptime: %ds\nTotal Loops: %d\nRunning: %d",
 		status.Status, status.Uptime, status.TotalLoops, status.RunningLoops,
 	), "")
@@ -512,10 +511,10 @@ func (t *TelegramService) handleStatusCmd(chatID int64) {
 func (t *TelegramService) handleLoopsCmd(chatID int64) {
 	resp, err := t.client.Get(t.serverURL + "/api/v1/loops")
 	if err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var loops []struct {
 		ID          string `json:"id"`
@@ -525,31 +524,31 @@ func (t *TelegramService) handleLoopsCmd(chatID int64) {
 		TasksTotal  int    `json:"tasksTotal"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&loops); err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error parsing response: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error parsing response: %s", err), "")
 		return
 	}
 
 	if len(loops) == 0 {
-		t.sendMessage(chatID, "No active loops.", "")
+		_, _ = t.sendMessage(chatID, "No active loops.", "")
 		return
 	}
 
 	var sb strings.Builder
 	sb.WriteString("<b>Active Loops</b>\n\n")
 	for _, l := range loops {
-		sb.WriteString(fmt.Sprintf("<code>%s</code> %s [%s] %d/%d\n",
-			l.ID[:min(12, len(l.ID))], l.ProjectName, l.State, l.TasksDone, l.TasksTotal))
+		fmt.Fprintf(&sb, "<code>%s</code> %s [%s] %d/%d\n",
+			l.ID[:min(12, len(l.ID))], l.ProjectName, l.State, l.TasksDone, l.TasksTotal)
 	}
-	t.sendMessage(chatID, sb.String(), "")
+	_, _ = t.sendMessage(chatID, sb.String(), "")
 }
 
 func (t *TelegramService) handleTasksCmd(chatID int64, loopID string) {
 	resp, err := t.client.Get(t.serverURL + "/api/v1/loops/" + loopID + "/events")
 	if err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
 		return
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(resp.Body)
 	var evts []struct {
@@ -557,7 +556,7 @@ func (t *TelegramService) handleTasksCmd(chatID int64, loopID string) {
 		Payload map[string]any `json:"payload"`
 	}
 	if err := json.Unmarshal(body, &evts); err != nil {
-		t.sendMessage(chatID, "Error parsing events.", "")
+		_, _ = t.sendMessage(chatID, "Error parsing events.", "")
 		return
 	}
 
@@ -577,7 +576,7 @@ func (t *TelegramService) handleTasksCmd(chatID int64, loopID string) {
 		}
 	}
 
-	t.sendMessage(chatID, fmt.Sprintf(
+	_, _ = t.sendMessage(chatID, fmt.Sprintf(
 		"<b>Loop %s</b>\nCompleted: %d\nFailed: %d\nCurrent: %s",
 		loopID[:min(12, len(loopID))], completed, failed, escapeHTML(current),
 	), "")
@@ -588,15 +587,15 @@ func (t *TelegramService) handleControlCmd(chatID int64, loopID string, action s
 	req, _ := http.NewRequest("POST", url, nil)
 	resp, err := t.client.Do(req)
 	if err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
 		return
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode == http.StatusOK {
-		t.sendMessage(chatID, fmt.Sprintf("Loop %s: %s command sent.", loopID[:min(12, len(loopID))], action), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Loop %s: %s command sent.", loopID[:min(12, len(loopID))], action), "")
 	} else {
-		t.sendMessage(chatID, fmt.Sprintf("Failed to %s loop (HTTP %d).", action, resp.StatusCode), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Failed to %s loop (HTTP %d).", action, resp.StatusCode), "")
 	}
 }
 
@@ -613,9 +612,9 @@ func (t *TelegramService) handleAnswerCmd(chatID int64, questionID string, text 
 			Decision:    DecisionFreeform,
 			RespondedBy: fmt.Sprintf("telegram:%d", chatID),
 		}:
-			t.sendMessage(chatID, fmt.Sprintf("Answer recorded for %s.", questionID[:min(8, len(questionID))]), "")
+			_, _ = t.sendMessage(chatID, fmt.Sprintf("Answer recorded for %s.", questionID[:min(8, len(questionID))]), "")
 		default:
-			t.sendMessage(chatID, "Question already answered.", "")
+			_, _ = t.sendMessage(chatID, "Question already answered.", "")
 		}
 		return
 	}
@@ -632,15 +631,15 @@ func (t *TelegramService) handleAnswerCmd(chatID int64, questionID string, text 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
-		t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Error: %s", err), "")
 		return
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if resp.StatusCode == http.StatusOK {
-		t.sendMessage(chatID, fmt.Sprintf("Answer recorded for %s.", questionID[:min(8, len(questionID))]), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Answer recorded for %s.", questionID[:min(8, len(questionID))]), "")
 	} else {
-		t.sendMessage(chatID, fmt.Sprintf("Question %s not found.", questionID[:min(8, len(questionID))]), "")
+		_, _ = t.sendMessage(chatID, fmt.Sprintf("Question %s not found.", questionID[:min(8, len(questionID))]), "")
 	}
 }
 
@@ -657,7 +656,7 @@ func (t *TelegramService) getUpdates(ctx context.Context) ([]tgUpdate, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		OK     bool       `json:"ok"`
@@ -681,8 +680,7 @@ func (t *TelegramService) sendMessage(chatID int64, text string, replyMarkup str
 		"parse_mode": "HTML",
 	}
 	if replyMarkup != "" {
-		var rm json.RawMessage
-		rm = []byte(replyMarkup)
+		var rm json.RawMessage = []byte(replyMarkup)
 		payload["reply_markup"] = rm
 	}
 
@@ -691,7 +689,7 @@ func (t *TelegramService) sendMessage(chatID int64, text string, replyMarkup str
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result tgResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -702,7 +700,7 @@ func (t *TelegramService) sendMessage(chatID int64, text string, replyMarkup str
 	}
 
 	var sent tgSendResult
-	json.Unmarshal(result.Result, &sent)
+	_ = json.Unmarshal(result.Result, &sent)
 	return sent.MessageID, nil
 }
 
@@ -719,7 +717,7 @@ func (t *TelegramService) answerCallbackQuery(callbackID string, text string) {
 	if err != nil {
 		return
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }
 
 func (t *TelegramService) cleanupQuestion(questionID string) {

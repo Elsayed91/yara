@@ -43,7 +43,7 @@ func TestUrgencyEmoji(t *testing.T) {
 }
 
 func TestNewTelegramServiceFromEnvNoToken(t *testing.T) {
-	os.Unsetenv("YARA_TELEGRAM_TOKEN")
+	_ = os.Unsetenv("YARA_TELEGRAM_TOKEN")
 	svc := NewTelegramServiceFromEnv("http://localhost:9876")
 	if svc != nil {
 		t.Fatal("expected nil when no token set")

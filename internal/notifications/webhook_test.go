@@ -88,7 +88,7 @@ func TestSendDiscordNotification_Payload(t *testing.T) {
 	var captured map[string]any
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -136,7 +136,7 @@ func TestSendDiscordNotification_Success(t *testing.T) {
 	var captured map[string]any
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -169,7 +169,7 @@ func TestSendDiscordNotification_NilResult(t *testing.T) {
 	var captured map[string]any
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -194,7 +194,7 @@ func TestSendSlackNotification_Payload(t *testing.T) {
 	var captured map[string]string
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -219,7 +219,7 @@ func TestSendCustomNotification_Payload(t *testing.T) {
 	var captured map[string]any
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -253,7 +253,7 @@ func TestSendCustomNotification_NilResult(t *testing.T) {
 	var captured map[string]any
 	HTTPClient = mockHTTPClient(func(req *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(req.Body)
-		json.Unmarshal(body, &captured)
+		_ = json.Unmarshal(body, &captured)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
@@ -326,7 +326,7 @@ func TestPostJSON_ContentType(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 
-	sendSlackNotification("http://example.com/slack", StatusCompleted, nil)
+	_ = sendSlackNotification("http://example.com/slack", StatusCompleted, nil)
 	if capturedContentType != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", capturedContentType)
 	}

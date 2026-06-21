@@ -43,7 +43,7 @@ func RunEmit(args []string) int {
 
 	for i := 1; i < len(args); i++ {
 		if args[i] == "--timeout" && i+1 < len(args) {
-			fmt.Sscanf(args[i+1], "%d", &timeout)
+			_, _ = fmt.Sscanf(args[i+1], "%d", &timeout)
 			i++
 		}
 	}
@@ -89,14 +89,14 @@ func RunEmit(args []string) int {
 	}
 	if err := os.Rename(tmpFile, questionFile); err != nil {
 		slog.Error("error writing question", "error", err)
-		os.Remove(tmpFile)
+		_ = os.Remove(tmpFile)
 		return 1
 	}
 
 	// Clean up on exit.
 	cleanup := func() {
-		os.Remove(questionFile)
-		os.Remove(responseFile)
+		_ = os.Remove(questionFile)
+		_ = os.Remove(responseFile)
 	}
 
 	sigCh := make(chan os.Signal, 1)
@@ -113,32 +113,30 @@ func RunEmit(args []string) int {
 	defer ticker.Stop()
 
 	for {
-		select {
-		case <-ticker.C:
-			if time.Now().After(deadline) {
-				slog.Warn("timeout: no response received")
-				cleanup()
-				return 1
-			}
-
-			respData, err := os.ReadFile(responseFile)
-			if err != nil {
-				continue // File doesn't exist yet.
-			}
-
-			var resp EmitResponse
-			if err := json.Unmarshal(respData, &resp); err != nil {
-				continue
-			}
-
-			if resp.ID != qID {
-				continue // Response is for a different question.
-			}
-
-			// Print response to stdout (agent captures this).
-			fmt.Print(resp.Response)
+		<-ticker.C
+		if time.Now().After(deadline) {
+			slog.Warn("timeout: no response received")
 			cleanup()
-			return 0
+			return 1
 		}
+
+		respData, err := os.ReadFile(responseFile)
+		if err != nil {
+			continue // File doesn't exist yet.
+		}
+
+		var resp EmitResponse
+		if err := json.Unmarshal(respData, &resp); err != nil {
+			continue
+		}
+
+		if resp.ID != qID {
+			continue // Response is for a different question.
+		}
+
+		// Print response to stdout (agent captures this).
+		fmt.Print(resp.Response)
+		cleanup()
+		return 0
 	}
 }

@@ -32,7 +32,7 @@ func TestAddToGitignore_ReturnsErrorOnWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		os.Chmod(gitignorePath, 0o644) // restore for cleanup
+		_ = os.Chmod(gitignorePath, 0o644) // restore for cleanup
 	})
 
 	err := addToGitignore(dir)
@@ -55,7 +55,7 @@ func TestAddToGitignore_ReturnsErrorOnCreateFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		os.Chmod(dir, 0o755) // restore for cleanup
+		_ = os.Chmod(dir, 0o755) // restore for cleanup
 	})
 
 	err := addToGitignore(dir)
@@ -127,7 +127,7 @@ func TestInitConfig_ReturnsErrorOnGitignoreFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		os.Chmod(gitignorePath, 0o644)
+		_ = os.Chmod(gitignorePath, 0o644)
 	})
 
 	_, err := InitConfig(dir)

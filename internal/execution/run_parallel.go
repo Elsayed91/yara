@@ -327,7 +327,6 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 						ui.LogError(fmt.Sprintf("Task %q failed after %d deferrals: %s", task.Title, deferrals, errMsg))
 						result.TasksFailed++
 						ui.NotifyTaskFailed(task.Title, errMsg)
-						failureReason = errMsg
 						if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
 							ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
 						}
@@ -336,13 +335,11 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 					} else {
 						ui.LogWarn(fmt.Sprintf("Task %q deferred (%d/%d): %s", task.Title, deferrals, opts.MaxRetries, errMsg))
 						result.TasksFailed++
-						failureReason = errMsg
 					}
 				} else {
 					ui.LogError(fmt.Sprintf("Task %q failed: %s", task.Title, errMsg))
 					result.TasksFailed++
 					ui.NotifyTaskFailed(task.Title, errMsg)
-					failureReason = errMsg
 					if markErr := opts.TaskSource.MarkComplete(task.ID); markErr != nil {
 						ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", markErr))
 					}

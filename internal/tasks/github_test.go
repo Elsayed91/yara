@@ -60,8 +60,8 @@ func TestGitHubNewInvalidRepo(t *testing.T) {
 			if err == nil {
 				t.Errorf("expected error for repo path %q", tt.repoPath)
 			}
-			if err != nil && !strings.Contains(err.Error(), "Invalid repo format") {
-				t.Errorf("error = %q, want it to contain 'Invalid repo format'", err.Error())
+			if err != nil && !strings.Contains(err.Error(), "invalid repo format") {
+				t.Errorf("error = %q, want it to contain 'invalid repo format'", err.Error())
 			}
 		})
 	}
@@ -268,8 +268,8 @@ func TestGitHubMarkCompleteInvalidID(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid ID")
 	}
-	if !strings.Contains(err.Error(), "Invalid issue ID") {
-		t.Errorf("error = %q, want it to contain 'Invalid issue ID'", err.Error())
+	if !strings.Contains(err.Error(), "invalid issue ID") {
+		t.Errorf("error = %q, want it to contain 'invalid issue ID'", err.Error())
 	}
 }
 

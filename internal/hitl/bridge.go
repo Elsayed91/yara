@@ -45,6 +45,8 @@ func NewBridgeService(emitter BridgeEmitter, humanCh <-chan BridgeMessage, loopI
 	}
 }
 
+// AskQuestion emits a human-question event and blocks until the dashboard
+// returns a response or the question times out.
 func (b *BridgeService) AskQuestion(ctx context.Context, q Question) (Response, error) {
 	questionID := q.ID
 	if questionID == "" {
@@ -99,7 +101,14 @@ func (b *BridgeService) AskQuestion(ctx context.Context, q Question) (Response, 
 	}
 }
 
+// SendCheckin is a no-op for the bridge service (check-ins are dashboard-driven).
 func (b *BridgeService) SendCheckin(_ context.Context, _ Checkin) error { return nil }
-func (b *BridgeService) InjectGuidance() []Guidance                     { return nil }
-func (b *BridgeService) Start(_ context.Context) error                  { return nil }
-func (b *BridgeService) Stop() error                                    { return nil }
+
+// InjectGuidance returns no guidance; the bridge delivers guidance over WebSocket.
+func (b *BridgeService) InjectGuidance() []Guidance { return nil }
+
+// Start is a no-op; the bridge is started by its owning client.
+func (b *BridgeService) Start(_ context.Context) error { return nil }
+
+// Stop is a no-op; the bridge is closed by its owning client.
+func (b *BridgeService) Stop() error { return nil }

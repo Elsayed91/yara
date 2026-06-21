@@ -61,7 +61,7 @@ func parseOpenCodeOutput(output string) openCodeResult {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 
 		switch typeStr {

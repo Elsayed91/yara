@@ -53,12 +53,12 @@ func (r *Registry) Store() *Store { return r.store }
 // NewRegistry creates an empty registry.
 func NewRegistry() *Registry {
 	return &Registry{
-		sessions:        make(map[string]*LoopSession),
-		commands:        make(map[string]chan LoopCommand),
-		conflictCh:      make(map[string]chan ConflictResolution),
-		humanCh:         make(map[string]chan HumanResponse),
+		sessions:         make(map[string]*LoopSession),
+		commands:         make(map[string]chan LoopCommand),
+		conflictCh:       make(map[string]chan ConflictResolution),
+		humanCh:          make(map[string]chan HumanResponse),
 		pendingQuestions: make(map[string]PendingQuestion),
-		recentEvents:    make(map[string]*ringBuffer),
+		recentEvents:     make(map[string]*ringBuffer),
 	}
 }
 
@@ -103,7 +103,7 @@ func NewRegistryWithStore(store *Store) (*Registry, error) {
 			repaired = true
 		}
 		if repaired {
-			store.SaveLoop(s)
+			_ = store.SaveLoop(s)
 		}
 		r.sessions[s.ID] = s
 		rb := newRingBuffer(maxRecentEvents)
@@ -126,7 +126,7 @@ func (r *Registry) persistLoop(id string) {
 		return
 	}
 	if s, ok := r.sessions[id]; ok {
-		r.store.SaveLoop(s)
+		_ = r.store.SaveLoop(s)
 	}
 }
 
@@ -135,7 +135,7 @@ func (r *Registry) persistEvent(evt events.Event) {
 	if r.store == nil {
 		return
 	}
-	r.store.SaveEvent(evt)
+	_ = r.store.SaveEvent(evt)
 }
 
 // Register adds a new loop session and creates its command channel.
@@ -152,7 +152,7 @@ func (r *Registry) Register(session *LoopSession) {
 	// Persist so a crash between register and the first state-change event
 	// doesn't leave a stale on-disk state (e.g. pending when CLI is running).
 	if r.store != nil {
-		r.store.SaveLoop(session)
+		_ = r.store.SaveLoop(session)
 	}
 }
 
@@ -195,7 +195,7 @@ func (r *Registry) DeleteLoop(loopID string) {
 	r.mu.Unlock()
 
 	if r.store != nil {
-		r.store.DeleteLoop(loopID)
+		_ = r.store.DeleteLoop(loopID)
 	}
 }
 
@@ -206,8 +206,8 @@ func (r *Registry) PruneCompleted(maxKeep int, maxAge time.Duration) int {
 	defer r.mu.Unlock()
 
 	type candidate struct {
-		id  string
-		at  time.Time
+		id string
+		at time.Time
 	}
 
 	var completed []candidate
@@ -636,8 +636,8 @@ func (r *Registry) UpdateFromEvent(evt events.Event) {
 	if !ok {
 		if evt.Type == events.EventLoopRegistered {
 			session = &LoopSession{
-				ID:          evt.LoopID,
-				State:       LoopStateRunning,
+				ID:           evt.LoopID,
+				State:        LoopStateRunning,
 				RegisteredAt: evt.Timestamp,
 			}
 			// Try typed payload first, then map.

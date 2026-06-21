@@ -52,7 +52,7 @@ func TestHandleGetPendingQuestions(t *testing.T) {
 	}
 
 	var questions []daemon.PendingQuestion
-	json.NewDecoder(w.Body).Decode(&questions)
+	_ = json.NewDecoder(w.Body).Decode(&questions)
 	if len(questions) != 1 {
 		t.Fatalf("expected 1 question, got %d", len(questions))
 	}
@@ -137,7 +137,7 @@ func TestHandleGetLoopQuestions(t *testing.T) {
 	}
 
 	var questions []daemon.PendingQuestion
-	json.NewDecoder(w.Body).Decode(&questions)
+	_ = json.NewDecoder(w.Body).Decode(&questions)
 	if len(questions) != 1 {
 		t.Fatalf("expected 1 question for loop-test, got %d", len(questions))
 	}

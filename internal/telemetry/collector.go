@@ -10,7 +10,6 @@ import (
 // Package version - set by build flags or default
 var cliVersion = "0.0.0"
 
-
 // toolCallTracker tracks an in-progress tool call
 type toolCallTracker struct {
 	callIndex     int
@@ -110,10 +109,8 @@ func (c *Collector) StartToolCall(toolName string, parameters map[string]any) {
 	c.callIndex++
 
 	parameterKeys := []string{}
-	if parameters != nil {
-		for key := range parameters {
-			parameterKeys = append(parameterKeys, key)
-		}
+	for key := range parameters {
+		parameterKeys = append(parameterKeys, key)
 	}
 
 	tracker := &toolCallTracker{

@@ -100,10 +100,10 @@ func (h *Hub) BroadcastRaw(data []byte) {
 
 // wsServerMessage is the wire format for server-to-dashboard-client messages.
 type wsServerMessage struct {
-	Type         string            `json:"type"`
-	Event        *events.Event     `json:"event,omitempty"`
-	Loops        []*loopSummary    `json:"loops,omitempty"`
-	ServerUptime int64             `json:"serverUptime,omitempty"`
+	Type         string         `json:"type"`
+	Event        *events.Event  `json:"event,omitempty"`
+	Loops        []*loopSummary `json:"loops,omitempty"`
+	ServerUptime int64          `json:"serverUptime,omitempty"`
 }
 
 type loopSummary struct {
@@ -159,7 +159,7 @@ func (c *WSClient) unsubscribe(loopID string) {
 
 // writePump sends messages from the send channel to the WebSocket connection.
 func (c *WSClient) writePump() {
-	defer c.conn.Close()
+	defer func() { _ = c.conn.Close() }()
 
 	for msg := range c.send {
 		if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
@@ -172,7 +172,7 @@ func (c *WSClient) writePump() {
 func (c *WSClient) readPump() {
 	defer func() {
 		c.hub.unregister <- c
-		c.conn.Close()
+		_ = c.conn.Close()
 	}()
 
 	for {

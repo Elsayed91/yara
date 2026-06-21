@@ -59,7 +59,7 @@ func readLastMessage(path string) string {
 		return ""
 	}
 	// Clean up the temp file
-	os.Remove(path)
+	_ = os.Remove(path)
 
 	response := taskCompletedPrefixRe.ReplaceAllString(string(data), "")
 	return strings.TrimSpace(response)
@@ -75,7 +75,7 @@ func (c *CodexEngine) Execute(prompt string, workDir string, options *EngineOpti
 	result := ExecCommand(c.Command, args, workDir, nil, stdinContent, monitorID(options))
 
 	// Ensure cleanup of temp file
-	defer os.Remove(lastMessageFile)
+	defer func() { _ = os.Remove(lastMessageFile) }()
 
 	output := result.Stdout + result.Stderr
 

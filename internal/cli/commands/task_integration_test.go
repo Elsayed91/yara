@@ -123,34 +123,7 @@ exit 0
 	}
 
 	cleanup = func() {
-		os.RemoveAll(tmpDir)
-	}
-
-	return tmpDir, cleanup
-}
-
-// createPromptCapturingMockEngine creates a mock that captures the prompt to a file.
-func createPromptCapturingMockEngine(t *testing.T, captureFile string) (scriptDir string, cleanup func()) {
-	t.Helper()
-
-	tmpDir := t.TempDir()
-	mockScript := filepath.Join(tmpDir, "claude")
-
-	scriptContent := `#!/bin/bash
-# Capture prompt to file for inspection
-cat > "` + captureFile + `"
-
-# Output success response
-echo '{"type":"result","result":"Task completed","usage":{"input_tokens":100,"output_tokens":50}}'
-exit 0
-`
-
-	if err := os.WriteFile(mockScript, []byte(scriptContent), 0755); err != nil {
-		t.Fatalf("failed to write mock script: %v", err)
-	}
-
-	cleanup = func() {
-		os.RemoveAll(tmpDir)
+		_ = os.RemoveAll(tmpDir)
 	}
 
 	return tmpDir, cleanup
@@ -171,8 +144,8 @@ func TestTaskIntegration(t *testing.T) {
 
 	// Add mock script directory to PATH
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup webhook server to capture notifications
 	var webhookCalled bool
@@ -185,7 +158,7 @@ func TestTaskIntegration(t *testing.T) {
 
 		webhookCalled = true
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &webhookPayload)
+		_ = json.Unmarshal(body, &webhookPayload)
 
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -242,8 +215,8 @@ func TestTaskIntegrationDryRun(t *testing.T) {
 
 	// Add mock script directory to PATH
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options with DryRun
 	options := config.DefaultRuntimeOptions()
@@ -299,8 +272,8 @@ exit 0
 
 	// Add to PATH
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -456,8 +429,8 @@ exit 0
 
 	// Add mock script directory to PATH
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", tmpDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", tmpDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options for parallel execution
 	options := config.DefaultRuntimeOptions()

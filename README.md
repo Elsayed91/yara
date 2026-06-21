@@ -23,11 +23,29 @@ Claude Code, OpenCode, Codex, Cursor, Qwen-Code, Factory Droid, GitHub Copilot, 
 
 ## Install
 
+**curl** (Linux/macOS, amd64/arm64):
+
 ```bash
-go install github.com/Elsayed91/yara/cmd/yara@latest
+curl -fsSL https://raw.githubusercontent.com/Elsayed91/yara/main/install.sh | sh
 ```
 
-Or build from source:
+Installs the latest release to `/usr/local/bin`. Override with `YARA_INSTALL_DIR=…` or pin a tag with `YARA_VERSION=v0.2.0`.
+
+**Homebrew** (macOS):
+
+```bash
+brew install Elsayed91/tap/yara
+```
+
+**Self-update.** Once installed, `yara` checks for newer releases on startup (at most once a day) and prints a one-line hint when one exists. Upgrade in place with:
+
+```bash
+yara update
+```
+
+Prebuilt binaries for every platform are attached to each [release](https://github.com/Elsayed91/yara/releases).
+
+Or build from source (the dashboard is embedded, so build the web bundle first):
 
 ```bash
 git clone https://github.com/Elsayed91/yara.git

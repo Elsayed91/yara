@@ -15,7 +15,7 @@ import (
 
 // HumanMessage represents a human-in-the-loop message received from the server.
 type HumanMessage struct {
-	Type       string `json:"type"`       // "human_response" or "human_guidance"
+	Type       string `json:"type"` // "human_response" or "human_guidance"
 	QuestionID string `json:"questionId,omitempty"`
 	Response   string `json:"response,omitempty"`
 	Decision   string `json:"decision,omitempty"`
@@ -39,7 +39,7 @@ type Client struct {
 	registration events.LoopRegisteredPayload
 	dead         atomic.Bool // true after permanent failure (no more sends)
 	reconnecting atomic.Bool // true while reconnection is in progress
-	warnOnce     sync.Once  // log the disconnection warning once
+	warnOnce     sync.Once   // log the disconnection warning once
 }
 
 var _ EventSink = (*Client)(nil)
@@ -97,13 +97,13 @@ func dial(serverAddr string, registration events.LoopRegisteredPayload) (*websoc
 		"payload": registration,
 	}
 	if err := conn.WriteJSON(regMsg); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, "", fmt.Errorf("send registration: %w", err)
 	}
 
 	var resp map[string]string
 	if err := conn.ReadJSON(&resp); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, "", fmt.Errorf("read registration response: %w", err)
 	}
 
@@ -178,9 +178,9 @@ func (c *Client) Emit(evt events.Event) {
 	}
 
 	c.mu.Lock()
-	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	err := c.conn.WriteJSON(msg)
-	c.conn.SetWriteDeadline(time.Time{})
+	_ = c.conn.SetWriteDeadline(time.Time{})
 	c.mu.Unlock()
 
 	if err != nil {
@@ -194,7 +194,7 @@ func (c *Client) Emit(evt events.Event) {
 			})
 
 			c.mu.Lock()
-			c.conn.Close()
+			_ = c.conn.Close()
 			c.mu.Unlock()
 
 			go c.reconnect()
@@ -216,7 +216,7 @@ func (c *Client) Close() {
 		close(c.done)
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.conn.Close()
+		_ = c.conn.Close()
 	})
 }
 

@@ -73,7 +73,7 @@ func FindOrCreateWorktree(key, displayName, baseBranch, worktreeBase, originalDi
 
 		// Invalid — tear down and recreate.
 		ui.LogDebug(fmt.Sprintf("Worktree %s failed validation, recreating", worktreeDir))
-		os.RemoveAll(worktreeDir)
+		_ = os.RemoveAll(worktreeDir)
 		if _, prunErr := RunGit(originalDir, "worktree", "prune"); prunErr != nil {
 			return "", "", false, fmt.Errorf("git worktree prune: %w", prunErr)
 		}
@@ -120,7 +120,7 @@ func LockWorktree(worktreeDir string) error {
 
 // UnlockWorktree removes the PID lock file.
 func UnlockWorktree(worktreeDir string) {
-	os.Remove(filepath.Join(worktreeDir, ".yara", "lock"))
+	_ = os.Remove(filepath.Join(worktreeDir, ".yara", "lock"))
 }
 
 // IsWorktreeLocked returns true if the worktree has a lock file whose PID is still alive.

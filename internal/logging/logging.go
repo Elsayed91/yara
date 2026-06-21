@@ -32,12 +32,12 @@ func Init() {
 			return
 		}
 		dir := filepath.Join(home, ".yara")
-		os.MkdirAll(dir, 0o755)
+		_ = os.MkdirAll(dir, 0o755)
 		logPath := filepath.Join(dir, "yara.log")
 
 		// Rotate if too large.
 		if info, err := os.Stat(logPath); err == nil && info.Size() > maxLogSize {
-			os.Rename(logPath, logPath+".old")
+			_ = os.Rename(logPath, logPath+".old")
 		}
 
 		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -64,8 +64,8 @@ func Init() {
 // Close flushes and closes the log file.
 func Close() {
 	if file != nil {
-		file.Sync()
-		file.Close()
+		_ = file.Sync()
+		_ = file.Close()
 	}
 }
 

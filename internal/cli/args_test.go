@@ -22,7 +22,7 @@ func TestCreateCommand(t *testing.T) {
 
 	// Verify key flags exist
 	flags := []string{
-		"init", "config", "add-rule", 		"claude", "ccs", "opencode",
+		"init", "config", "add-rule", "claude", "ccs", "opencode",
 		"cursor", "codex", "qwen", "droid", "copilot", "gemini",
 		"dry-run", "max-iterations", "max-retries", "retry-delay",
 		"parallel", "max-parallel", "branch-per-task",
@@ -122,9 +122,6 @@ func TestParseArgs_AddRule(t *testing.T) {
 		t.Errorf("Expected AddRule to be 'always write tests', got %s", result.AddRule)
 	}
 }
-
-
-
 
 func TestParseArgs_EngineSelection(t *testing.T) {
 	tests := []struct {
@@ -352,7 +349,6 @@ func TestParseArgs_NoMerge(t *testing.T) {
 		t.Errorf("Expected SkipMerge to be true")
 	}
 }
-
 
 func TestParseArgs_EngineArgsSeparator(t *testing.T) {
 	result, err := ParseArgs([]string{

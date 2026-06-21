@@ -33,9 +33,9 @@ type agentWorktreeOptions struct {
 	BaseBranch     string
 	WorktreeBase   string
 	OriginalDir    string
-	TaskSourceType      string
-	TaskFile        string
-	TaskIsFolder    bool
+	TaskSourceType string
+	TaskFile       string
+	TaskIsFolder   bool
 	MaxRetries     int
 	RetryDelay     float64
 	BrowserEnabled config.BrowserMode
@@ -119,7 +119,7 @@ func doRunAgentInWorktree(opts agentWorktreeOptions) (worktreeDir, branchName st
 	// Build prompt
 	prompt := BuildParallelPrompt(ParallelPromptOptions{
 		Task:           opts.Task.Title,
-		TaskFile:        opts.TaskFile,
+		TaskFile:       opts.TaskFile,
 		WorkDir:        worktreeDir,
 		BrowserEnabled: opts.BrowserEnabled,
 	})
@@ -215,13 +215,13 @@ func copyFilePreserve(src, dst string, srcInfo os.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	defer srcFile.Close()
+	defer func() { _ = srcFile.Close() }()
 
 	dstFile, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-	defer dstFile.Close()
+	defer func() { _ = dstFile.Close() }()
 
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
 		return err

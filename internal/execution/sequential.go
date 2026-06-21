@@ -26,13 +26,13 @@ func isStreamingNotSupported(err error) bool {
 
 // ExecutionOptions configures a sequential (or parallel) execution run.
 type ExecutionOptions struct {
-	Engine         engine.AIEngine
-	TaskSource     tasks.TaskSource
-	WorkDir        string
-	DryRun         bool
-	MaxIterations  int
-	MaxRetries     int
-	RetryDelay     float64
+	Engine        engine.AIEngine
+	TaskSource    tasks.TaskSource
+	WorkDir       string
+	DryRun        bool
+	MaxIterations int
+	MaxRetries    int
+	RetryDelay    float64
 	// QuotaWait makes WithRetry wait indefinitely on provider quota/rate-limit
 	// errors instead of consuming retry attempts. Transient errors keep
 	// bounded retry behavior.
@@ -40,13 +40,13 @@ type ExecutionOptions struct {
 	// QuotaCheckInterval is the seconds between quota-wait retries
 	// (default 1800 = 30 minutes when zero).
 	QuotaCheckInterval float64
-	BranchPerTask  bool
-	BaseBranch     string
-	CreatePR       bool
-	DraftPR        bool
-	AutoCommit     bool
-	BrowserEnabled config.BrowserMode
-	TaskFile       string
+	BranchPerTask      bool
+	BaseBranch         string
+	CreatePR           bool
+	DraftPR            bool
+	AutoCommit         bool
+	BrowserEnabled     config.BrowserMode
+	TaskFile           string
 	// Active settings to display in spinner.
 	ActiveSettings []string
 	// Override default model for the engine.
@@ -361,7 +361,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 				if data, err := os.ReadFile(ctxFile); err == nil && len(data) > 0 {
 					taskBody = string(data) + taskBody
 				}
-				os.Remove(ctxFile) // clean up temp file
+				_ = os.Remove(ctxFile) // clean up temp file
 			}
 		}
 		if guidanceText != "" {
@@ -372,8 +372,8 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			AutoCommit:     &opts.AutoCommit,
 			WorkDir:        opts.WorkDir,
 			BrowserEnabled: opts.BrowserEnabled,
-			TaskFile:        opts.TaskFile,
-			AgentQuestions:  opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
+			TaskFile:       opts.TaskFile,
+			AgentQuestions: opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
 		})
 
 		// Execute with spinner
@@ -396,7 +396,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		if opts.DryRun {
 			spinner.Success("(dry run) Skipped", false)
 			// Mark task complete so the source advances to the next task.
-			opts.TaskSource.MarkComplete(task.ID)
+			_ = opts.TaskSource.MarkComplete(task.ID)
 			result.TasksCompleted++
 		} else {
 			// Resolve hook configuration for this task
@@ -454,7 +454,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			beforeSHA = strings.TrimSpace(beforeSHA)
 
 			aiResult, err = executeTask(opts, task, prompt, spinner, monitorID)
-		resumeFirstTask = false // only inject context for the first (interrupted) task
+			resumeFirstTask = false // only inject context for the first (interrupted) task
 
 			var action taskAction
 			if err != nil {
@@ -619,85 +619,6 @@ func executeTask(opts ExecutionOptions, task *tasks.Task, prompt string, spinner
 			spinner.UpdateStep(fmt.Sprintf("Retry %d", attempt))
 		},
 	})
-}
-
-// handleTaskSuccess processes a successful task result.
-func handleTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *ExecutionResult, spinner *ui.ProgressSpinner, aiResult *engine.AIResult, monitorID string, branch string, beforeSHA string) {
-	spinner.Success("", true) // Show timing breakdown
-
-	result.TotalInputTokens += aiResult.InputTokens
-	result.TotalOutputTokens += aiResult.OutputTokens
-
-	// Record cost if tracker is configured
-	var taskCostUSD, sessionCostUSD float64
-	if opts.CostTracker != nil {
-		rec := opts.CostTracker.RecordTask(aiResult.InputTokens, aiResult.OutputTokens)
-		taskCostUSD = rec.CostUSD
-		sessionCostUSD = opts.CostTracker.SessionCost()
-		result.TotalCostUSD = sessionCostUSD
-	}
-
-	// Compute diff between before and after task execution
-	var diffContent string
-	var diffStatsMap map[string]any
-	afterSHA, _ := git.RunGit(opts.WorkDir, "rev-parse", "HEAD")
-	afterSHA = strings.TrimSpace(afterSHA)
-
-	if branch != "" && opts.BaseBranch != "" {
-		// Branch-per-task mode: diff base branch vs task branch
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, opts.BaseBranch, branch)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, opts.BaseBranch, branch)
-		diffStatsMap = map[string]any{
-			"filesChanged": filesChanged,
-			"insertions":   insertions,
-			"deletions":    deletions,
-		}
-	} else if beforeSHA != "" && afterSHA != "" && beforeSHA != afterSHA {
-		// Same-branch mode: diff before vs after SHA
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, beforeSHA, afterSHA)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, beforeSHA, afterSHA)
-		diffStatsMap = map[string]any{
-			"filesChanged": filesChanged,
-			"insertions":   insertions,
-			"deletions":    deletions,
-		}
-	}
-
-	emitEvent("task.completed", map[string]any{
-		"taskId":         task.ID,
-		"taskTitle":      task.Title,
-		"agentId":        monitorID,
-		"inputTokens":    aiResult.InputTokens,
-		"outputTokens":   aiResult.OutputTokens,
-		"branchName":     branch,
-		"diff":           diffContent,
-		"diffStats":      diffStatsMap,
-		"costUSD":        taskCostUSD,
-		"sessionCostUSD": sessionCostUSD,
-	})
-
-	// Mark task complete
-	if err := opts.TaskSource.MarkComplete(task.ID); err != nil {
-		ui.LogError(fmt.Sprintf("Failed to mark task complete: %s", err))
-	}
-	result.TasksCompleted++
-
-	// Sync PRD to GitHub issue if configured
-	if opts.SyncIssue > 0 && opts.TaskFile != "" {
-		git.SyncPrdToIssue(opts.TaskFile, opts.SyncIssue, opts.WorkDir)
-	}
-
-	ui.NotifyTaskComplete(task.Title)
-	_ = ClearDeferredTask(opts.TaskSource.Type(), *task, opts.WorkDir, opts.TaskFile)
-
-	// Create PR if needed
-	if opts.CreatePR && branch != "" && opts.BaseBranch != "" {
-		prBody := fmt.Sprintf("Automated PR created by Yara\n\n%s", aiResult.Response)
-		prURL := git.CreatePullRequest(branch, opts.BaseBranch, task.Title, prBody, opts.DraftPR, opts.WorkDir)
-		if prURL != "" {
-			ui.LogSuccess(fmt.Sprintf("PR created: %s", prURL))
-		}
-	}
 }
 
 // handleTaskError processes a failed task result.

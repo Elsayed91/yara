@@ -237,8 +237,8 @@ func TestRunAgentInWorktreeSuccess(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -310,8 +310,8 @@ func TestRunAgentInWorktreeEngineError(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -353,8 +353,8 @@ func TestRunAgentInWorktreeWorktreeCreationFails(t *testing.T) {
 		BaseBranch:     "main",
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -398,8 +398,8 @@ func TestRunAgentInWorktreeEngineOptions(t *testing.T) {
 		BaseBranch:     baseBranch,
 		WorktreeBase:   worktreeBase,
 		OriginalDir:    dir,
-		TaskSourceType:      "markdown",
-		TaskFile:        "PRD.md",
+		TaskSourceType: "markdown",
+		TaskFile:       "PRD.md",
 		MaxRetries:     1,
 		RetryDelay:     0,
 		BrowserEnabled: config.BrowserModeFalse,
@@ -441,4 +441,3 @@ func (e *parallelCaptureEngine) Execute(prompt string, workDir string, options *
 func (e *parallelCaptureEngine) ExecuteStreaming(prompt string, workDir string, onProgress engine.ProgressCallback, options *engine.EngineOptions) (*engine.AIResult, error) {
 	return nil, engine.ErrStreamingNotSupported
 }
-

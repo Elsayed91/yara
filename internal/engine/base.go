@@ -65,7 +65,7 @@ func KillAllProcesses() {
 		if cmd.Process != nil {
 			// Kill the entire process group (negative PID)
 			// This ensures child processes spawned by the AI engine are also killed
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
 	}
 	// Clear the registry
@@ -257,8 +257,8 @@ func ExecCommandStreaming(
 			return 1
 		}
 		go func() {
-			defer stdinPipe.Close()
-			io.WriteString(stdinPipe, stdinContent)
+			defer func() { _ = stdinPipe.Close() }()
+			_, _ = io.WriteString(stdinPipe, stdinContent)
 		}()
 	}
 
@@ -324,7 +324,7 @@ func ExecCommandStreaming(
 						safeOnLine(fmt.Sprintf("[yara] engine running for %s — exceeded max_task_duration of %s, killing process", elapsed, MaxTaskDuration))
 						durationKilled.Store(true)
 						if cmd.Process != nil {
-							syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+							_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 						}
 						return
 					}
@@ -338,7 +338,7 @@ func ExecCommandStreaming(
 							safeOnLine(fmt.Sprintf("[yara] engine idle for %s with no output — killing stuck process", idle.Round(time.Second)))
 							idleKilled.Store(true)
 							if cmd.Process != nil {
-								syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+								_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 							}
 							return
 						}
@@ -419,7 +419,7 @@ func ParseStreamJsonResult(output string) StreamJsonResult {
 
 		var typeStr string
 		if raw, ok := parsed["type"]; ok {
-			json.Unmarshal(raw, &typeStr)
+			_ = json.Unmarshal(raw, &typeStr)
 		}
 		if typeStr != "result" {
 			continue
@@ -432,7 +432,7 @@ func ParseStreamJsonResult(output string) StreamJsonResult {
 		// Extract result text
 		var resultText string
 		if raw, ok := parsed["result"]; ok {
-			json.Unmarshal(raw, &resultText)
+			_ = json.Unmarshal(raw, &resultText)
 		}
 		if resultText != "" {
 			result.Response = resultText

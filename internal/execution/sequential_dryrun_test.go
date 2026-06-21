@@ -103,11 +103,10 @@ func TestRunSequential_DryRunTerminates(t *testing.T) {
 	// TasksCompleted may be 0 (dry-run doesn't "complete"), but the loop must terminate.
 	// The key assertion: the loop ran exactly 3 iterations, not infinite.
 	remaining, _ := ts.CountRemaining()
-	if remaining == len(ts.tasks) {
-		// If all tasks still remain, dry-run didn't track progress at all.
-		// This is acceptable IF the loop terminated — but we need to verify
-		// the loop actually visited all tasks. Check that result isn't from
-		// hitting some artificial limit.
-	}
+	// If all tasks still remain, dry-run didn't track progress at all.
+	// This is acceptable IF the loop terminated — but we need to verify
+	// the loop actually visited all tasks. Check that result isn't from
+	// hitting some artificial limit.
+	_ = remaining
 	_ = result // loop terminated — that's the main assertion (no timeout/hang)
 }
