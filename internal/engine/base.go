@@ -308,7 +308,7 @@ func ExecCommandStreaming(
 	}
 
 	// resultSeen is set when a stream-json {"type":"result"} line is detected,
-	// signalling that the engine has finished its work. If the process doesn't
+	// signaling that the engine has finished its work. If the process doesn't
 	// exit within ResultGracePeriod, the process group is killed.
 	var resultSeen atomic.Bool
 	var resultTime atomic.Int64
@@ -373,7 +373,7 @@ func ExecCommandStreaming(
 							slog.Warn("engine still alive after result line", "grace", ResultGracePeriod, "command", command, "pid", cmd.Process.Pid)
 							resultKilled.Store(true)
 							if cmd.Process != nil {
-								syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+								_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 							}
 							return
 						}
@@ -772,7 +772,7 @@ func DetectStepFromOutput(line string) string {
 	return ""
 }
 
-// isResultLine checks if a stream-json line is a result event, signalling that
+// isResultLine checks if a stream-json line is a result event, signaling that
 // the engine has finished its work.
 func isResultLine(line string) bool {
 	trimmed := strings.TrimSpace(line)

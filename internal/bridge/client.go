@@ -253,7 +253,7 @@ func (c *Client) readPump() {
 					slog.Warn("bridge lost connection (read side), attempting reconnect", "error", err)
 				})
 				c.mu.Lock()
-				c.conn.Close()
+				_ = c.conn.Close()
 				c.mu.Unlock()
 				go c.reconnect()
 			}

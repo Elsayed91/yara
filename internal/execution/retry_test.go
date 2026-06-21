@@ -247,7 +247,7 @@ func TestWithRetry_MaxRetriesZeroRunsOnce(t *testing.T) {
 	// A user setting max_retries: 0 in a profile/task file means "run once, no
 	// retries" — not "never run the engine". MaxRetries<=0 must still invoke fn
 	// once. Regression guard for the file-config path that bypasses the CLI floor.
-	sleepFunc = func(d time.Duration) {}
+	sleepFunc = func(_ time.Duration) {}
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0

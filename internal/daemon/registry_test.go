@@ -244,7 +244,7 @@ func TestRegistry_SendCommand(t *testing.T) {
 	}
 }
 
-func TestRegistry_SendCommandCloseRace(t *testing.T) {
+func TestRegistry_SendCommandCloseRace(_ *testing.T) {
 	// SendCommand must not panic with "send on closed channel" when the command
 	// channel is closed concurrently — the dashboard sending a command (stop/pause)
 	// while the loop disconnects and the WS teardown closes the channel. Run -race.

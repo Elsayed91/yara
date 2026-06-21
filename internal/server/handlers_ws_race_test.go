@@ -33,7 +33,7 @@ func TestInternalWS_ConcurrentWritesNoRace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	// Register as a loop process.
 	reg := map[string]any{
