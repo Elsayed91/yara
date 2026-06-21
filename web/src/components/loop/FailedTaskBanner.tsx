@@ -14,7 +14,11 @@ export function FailedTaskBanner({ error, retryable, deferrals, onRetry }: Faile
   const handleRetry = useCallback(async () => {
     if (!onRetry) return;
     setRetrying(true);
-    try { await onRetry(); } finally { setRetrying(false); }
+    try {
+      await onRetry();
+    } finally {
+      setRetrying(false);
+    }
   }, [onRetry]);
 
   return (
@@ -27,13 +31,17 @@ export function FailedTaskBanner({ error, retryable, deferrals, onRetry }: Faile
         {error}
       </p>
       {isTimeout && (
-        <span className="text-[0.6875rem] font-mono uppercase tracking-widest text-error/40 shrink-0">timeout</span>
+        <span className="text-[0.6875rem] font-mono uppercase tracking-widest text-error/40 shrink-0">
+          timeout
+        </span>
       )}
       <span className="text-[0.6875rem] font-mono uppercase tracking-widest text-on-surface-variant/30 shrink-0">
         {retryable ? 'retryable' : 'terminal'}
       </span>
       {(deferrals ?? 0) > 0 && (
-        <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 shrink-0">{deferrals}×</span>
+        <span className="text-[0.6875rem] font-mono text-on-surface-variant/25 shrink-0">
+          {deferrals}×
+        </span>
       )}
       {onRetry && (
         <button

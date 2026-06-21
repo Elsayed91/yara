@@ -52,7 +52,7 @@ export function ConfirmDialog({
       const dialog = dialogRef.current;
       if (!dialog) return;
       const focusable = dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
       );
       if (focusable.length === 0) return;
 
@@ -67,7 +67,7 @@ export function ConfirmDialog({
         first.focus();
       }
     },
-    [onCancel]
+    [onCancel],
   );
 
   if (!open) return null;
@@ -84,8 +84,13 @@ export function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
       onKeyDown={handleKeyDown}
-      onCancel={(e) => { e.preventDefault(); onCancel(); }}
-      onClick={(e) => { if (e.target === dialogRef.current) onCancel(); }}
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancel();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onCancel();
+      }}
     >
       {/* Panel */}
       <div className="fixed inset-0 flex items-center justify-center p-4">
@@ -93,8 +98,12 @@ export function ConfirmDialog({
           className="bg-surface-container-highest/90 backdrop-blur-xl border border-outline-variant/15 rounded-lg p-6 w-full max-w-md signature-glow"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 id="confirm-dialog-title" className="text-lg font-semibold text-on-surface mb-2">{title}</h2>
-          <p id="confirm-dialog-desc" className="text-sm text-on-surface-variant mb-6">{description}</p>
+          <h2 id="confirm-dialog-title" className="text-lg font-semibold text-on-surface mb-2">
+            {title}
+          </h2>
+          <p id="confirm-dialog-desc" className="text-sm text-on-surface-variant mb-6">
+            {description}
+          </p>
           <div className="flex justify-end gap-3">
             <button
               ref={cancelRef}
@@ -111,7 +120,10 @@ export function ConfirmDialog({
             >
               {loading ? (
                 <span className="flex items-center gap-2">
-                  <span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+                  <span
+                    className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"
+                    aria-hidden="true"
+                  />
                   Processing...
                 </span>
               ) : (

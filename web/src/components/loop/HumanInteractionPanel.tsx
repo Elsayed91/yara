@@ -28,8 +28,12 @@ export function HumanInteractionPanel({ events }: Props) {
   // Check if the current question has been answered or timed out.
   const question = questionEvent ? (questionEvent.payload as HumanQuestionPayload) : null;
   const isAnswered = question
-    ? responseEvents.some((e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId) ||
-      timeoutEvents.some((e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId)
+    ? responseEvents.some(
+        (e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId,
+      ) ||
+      timeoutEvents.some(
+        (e) => eventPayload<HumanResponsePayload>(e).questionId === question.questionId,
+      )
     : true;
 
   const activeQuestion = question && !isAnswered ? question : null;
@@ -56,6 +60,9 @@ export function HumanInteractionPanel({ events }: Props) {
     if (activeQuestion) {
       inputRef.current?.focus();
     }
+    // Re-focus only when the question identity changes, not on every render that
+    // produces a new activeQuestion object — keying on questionId is intentional.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- focus is keyed on questionId, not object identity
   }, [activeQuestion?.questionId]);
 
   if (!activeQuestion) return null;
@@ -76,20 +83,33 @@ export function HumanInteractionPanel({ events }: Props) {
   };
 
   const handleOptionClick = (option: string) => {
-    const decision = option.toLowerCase() === 'approve' ? 'approve' : option.toLowerCase() === 'reject' ? 'reject' : 'freeform';
+    const decision =
+      option.toLowerCase() === 'approve'
+        ? 'approve'
+        : option.toLowerCase() === 'reject'
+          ? 'reject'
+          : 'freeform';
     handleAnswer(option, decision);
   };
 
   return (
-    <div className={`bg-surface-container-lowest border-2 border-warning/30 rounded-lg overflow-hidden animate-entrance ${urgency.bg}`}>
+    <div
+      className={`bg-surface-container-lowest border-2 border-warning/30 rounded-lg overflow-hidden animate-entrance ${urgency.bg}`}
+    >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-warning/20">
         <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-warning text-sm" aria-hidden="true">help</span>
-          <span className="text-xs font-bold font-mono uppercase tracking-wider text-warning">Human Input Required</span>
+          <span className="material-symbols-outlined text-warning text-sm" aria-hidden="true">
+            help
+          </span>
+          <span className="text-xs font-bold font-mono uppercase tracking-wider text-warning">
+            Human Input Required
+          </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`px-1.5 py-0.5 text-[9px] font-bold font-mono uppercase rounded ${urgency.bg} ${urgency.text}`}>
+          <span
+            className={`px-1.5 py-0.5 text-[9px] font-bold font-mono uppercase rounded ${urgency.bg} ${urgency.text}`}
+          >
             {urgency.label}
           </span>
           {remaining !== null && remaining > 0 && (

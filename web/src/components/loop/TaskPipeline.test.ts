@@ -1,18 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { deriveSteps } from './TaskPipeline';
+import { deriveSteps } from './TaskPipeline.utils';
 import { makeEvent } from '../../test/helpers';
 
 describe('deriveSteps', () => {
   it('returns placeholder step for empty events', () => {
     const steps = deriveSteps([]);
     expect(steps).toHaveLength(1);
-    expect(steps[0]).toEqual({ title: 'Waiting for tasks', status: 'pending', subtitle: 'PENDING' });
+    expect(steps[0]).toEqual({
+      title: 'Waiting for tasks',
+      status: 'pending',
+      subtitle: 'PENDING',
+    });
   });
 
   it('creates active step from task.started', () => {
-    const events = [
-      makeEvent('task.started', { taskTitle: 'Setup DB' }),
-    ];
+    const events = [makeEvent('task.started', { taskTitle: 'Setup DB' })];
     const steps = deriveSteps(events);
     expect(steps).toHaveLength(1);
     expect(steps[0].title).toBe('Setup DB');
@@ -54,9 +56,7 @@ describe('deriveSteps', () => {
   });
 
   it('creates new step when completed without matching started', () => {
-    const events = [
-      makeEvent('task.completed', { taskTitle: 'Orphan Task' }),
-    ];
+    const events = [makeEvent('task.completed', { taskTitle: 'Orphan Task' })];
     const steps = deriveSteps(events);
     expect(steps).toHaveLength(1);
     expect(steps[0].title).toBe('Orphan Task');
@@ -84,7 +84,11 @@ describe('deriveSteps', () => {
     ];
     const steps = deriveSteps(events);
     expect(steps).toHaveLength(1);
-    expect(steps[0]).toEqual({ title: 'Waiting for tasks', status: 'pending', subtitle: 'PENDING' });
+    expect(steps[0]).toEqual({
+      title: 'Waiting for tasks',
+      status: 'pending',
+      subtitle: 'PENDING',
+    });
   });
 
   it('supports parallel tasks (multiple active at once)', () => {

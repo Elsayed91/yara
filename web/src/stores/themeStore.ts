@@ -17,7 +17,9 @@ function applyTheme(theme: Theme) {
   root.classList.add(theme === 'system' ? resolveSystemTheme() : theme);
   try {
     localStorage.setItem('yara-theme', theme);
-  } catch { /* noop */ }
+  } catch {
+    /* noop */
+  }
 }
 
 function getInitialTheme(): Theme {
@@ -27,7 +29,9 @@ function getInitialTheme(): Theme {
       applyTheme(stored);
       return stored;
     }
-  } catch { /* noop */ }
+  } catch {
+    /* noop */
+  }
   // Default: dark (matches the original design)
   applyTheme('dark');
   return 'dark';

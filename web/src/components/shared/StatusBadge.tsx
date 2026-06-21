@@ -5,7 +5,11 @@ const stateStyles: Record<string, { bg: string; text: string; dot?: string; glow
     dot: 'bg-primary motion-safe:animate-pulse',
     glow: 'shadow-[0_0_12px_4px] shadow-primary/40 ring-1 ring-primary/30',
   },
-  paused: { bg: 'bg-secondary-container', text: 'text-on-secondary-container', dot: 'bg-secondary' },
+  paused: {
+    bg: 'bg-secondary-container',
+    text: 'text-on-secondary-container',
+    dot: 'bg-secondary',
+  },
   stopped: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
   completed: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant' },
   pending: { bg: 'bg-surface-container-highest', text: 'text-on-surface-variant/50' },

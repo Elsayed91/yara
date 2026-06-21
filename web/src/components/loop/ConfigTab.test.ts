@@ -1,5 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { maskWebhook, fmtNum, fmtCost } from './ConfigTab';
+import { maskWebhook, fmtNum, fmtCost, isHookActive, formatHookCommand } from './ConfigTab.utils';
+
+describe('isHookActive', () => {
+  it('false for undefined or empty array', () => {
+    expect(isHookActive(undefined)).toBe(false);
+    expect(isHookActive([])).toBe(false);
+    expect(isHookActive('')).toBe(false);
+  });
+
+  it('true for a non-empty array of commands', () => {
+    expect(isHookActive(['cargo sweep'])).toBe(true);
+  });
+});
+
+describe('formatHookCommand', () => {
+  it('handles the real shape — hooks are string arrays (Go []string)', () => {
+    // This is the case that crashed the CONFIG tab: cmd.split on an array.
+    expect(formatHookCommand(['/usr/local/bin/lint.sh'])).toBe('lint.sh');
+    expect(formatHookCommand(['cmd one', 'cmd two'])).toBe('2 cmds');
+  });
+
+  it('tolerates a legacy bare string and empties', () => {
+    expect(formatHookCommand('/x/y/script.sh')).toBe('script.sh');
+    expect(formatHookCommand(undefined)).toBe('');
+    expect(formatHookCommand([])).toBe('');
+  });
+});
 
 describe('maskWebhook', () => {
   it('returns empty string for undefined', () => {

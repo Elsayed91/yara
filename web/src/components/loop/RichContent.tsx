@@ -2,6 +2,13 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
 import type { Components } from 'react-markdown';
+import {
+  monolithTheme,
+  isUnifiedDiff,
+  renderSyntaxNode,
+  langFromPath,
+  type SyntaxNode,
+} from './RichContent.utils';
 
 // Import only the languages commonly seen in coding agent output
 import typescript from 'react-syntax-highlighter/dist/esm/languages/prism/typescript';
@@ -45,50 +52,8 @@ SyntaxHighlighter.registerLanguage('sql', sql);
 SyntaxHighlighter.registerLanguage('toml', toml);
 
 // ---------------------------------------------------------------------------
-// Minimal dark theme that matches the Monolith palette
-// ---------------------------------------------------------------------------
-
-export const monolithTheme: Record<string, React.CSSProperties> = {
-  'pre[class*="language-"]': { background: 'transparent', margin: 0, padding: 0 },
-  'code[class*="language-"]': { background: 'transparent', fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem', lineHeight: '1.5' },
-  comment: { color: 'rgba(171,171,171,0.35)' },
-  prolog: { color: 'rgba(171,171,171,0.35)' },
-  doctype: { color: 'rgba(171,171,171,0.35)' },
-  cdata: { color: 'rgba(171,171,171,0.35)' },
-  punctuation: { color: 'rgba(229,229,229,0.5)' },
-  property: { color: '#aec6ff' },
-  tag: { color: '#aec6ff' },
-  boolean: { color: '#aec6ff' },
-  number: { color: '#aec6ff' },
-  constant: { color: '#aec6ff' },
-  symbol: { color: '#aec6ff' },
-  selector: { color: '#6a9cff' },
-  'attr-name': { color: '#6a9cff' },
-  string: { color: 'rgba(174,198,255,0.7)' },
-  char: { color: 'rgba(174,198,255,0.7)' },
-  builtin: { color: 'rgba(174,198,255,0.7)' },
-  inserted: { color: '#4ade80' },
-  operator: { color: 'rgba(229,229,229,0.6)' },
-  entity: { color: 'rgba(229,229,229,0.6)' },
-  url: { color: 'rgba(229,229,229,0.6)' },
-  'attr-value': { color: 'rgba(174,198,255,0.7)' },
-  keyword: { color: '#6a9cff' },
-  function: { color: '#e5e5e5' },
-  'class-name': { color: '#e5e5e5' },
-  regex: { color: 'rgba(174,198,255,0.7)' },
-  important: { color: '#6a9cff' },
-  variable: { color: '#e5e5e5' },
-  deleted: { color: '#ee7d77' },
-};
-
-// ---------------------------------------------------------------------------
 // Inline diff renderer — detects unified diff and renders colored lines
 // ---------------------------------------------------------------------------
-
-export function isUnifiedDiff(text: string): boolean {
-  // Must have at least one hunk header and some +/- lines
-  return /^@@\s+-\d+/m.test(text) && /^[+-][^+-]/m.test(text);
-}
 
 function InlineDiff({ text }: { text: string }) {
   const lines = text.split('\n');
@@ -116,7 +81,12 @@ function InlineDiff({ text }: { text: string }) {
             </div>
           );
         }
-        if (line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('---') || line.startsWith('+++')) {
+        if (
+          line.startsWith('diff --git') ||
+          line.startsWith('index ') ||
+          line.startsWith('---') ||
+          line.startsWith('+++')
+        ) {
           return (
             <div key={i} className="text-on-surface-variant/50">
               {line}
@@ -160,7 +130,9 @@ const mdComponents: Components = {
             language={match[1]}
             PreTag="div"
             customStyle={{ background: 'transparent', padding: '0.375rem 0.625rem', margin: 0 }}
-            codeTagProps={{ style: { fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem' } }}
+            codeTagProps={{
+              style: { fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem' },
+            }}
           >
             {codeStr}
           </SyntaxHighlighter>
@@ -188,7 +160,10 @@ const mdComponents: Components = {
 
     // Inline code
     return (
-      <code className="font-mono text-[0.7rem] bg-surface-container-high/60 px-1 py-0.5 rounded text-on-surface/80" {...props}>
+      <code
+        className="font-mono text-[0.7rem] bg-surface-container-high/60 px-1 py-0.5 rounded text-on-surface/80"
+        {...props}
+      >
         {children}
       </code>
     );
@@ -217,10 +192,23 @@ const mdComponents: Components = {
     return <li className="text-on-surface/80">{children}</li>;
   },
   blockquote({ children }) {
-    return <blockquote className="border-l-2 border-outline-variant/20 pl-2.5 my-1 text-on-surface-variant/50 italic">{children}</blockquote>;
+    return (
+      <blockquote className="border-l-2 border-outline-variant/20 pl-2.5 my-1 text-on-surface-variant/50 italic">
+        {children}
+      </blockquote>
+    );
   },
   a({ href, children }) {
-    return <a href={href} className="text-primary/70 hover:text-primary underline underline-offset-2" target="_blank" rel="noopener noreferrer">{children}</a>;
+    return (
+      <a
+        href={href}
+        className="text-primary/70 hover:text-primary underline underline-offset-2"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+      </a>
+    );
   },
   strong({ children }) {
     return <strong className="font-semibold text-on-surface/90">{children}</strong>;
@@ -239,10 +227,18 @@ const mdComponents: Components = {
     );
   },
   th({ children }) {
-    return <th className="text-left px-2 py-1 border-b border-outline-variant/15 text-on-surface-variant/60 font-semibold">{children}</th>;
+    return (
+      <th className="text-left px-2 py-1 border-b border-outline-variant/15 text-on-surface-variant/60 font-semibold">
+        {children}
+      </th>
+    );
   },
   td({ children }) {
-    return <td className="px-2 py-0.5 border-b border-outline-variant/8 text-on-surface/70">{children}</td>;
+    return (
+      <td className="px-2 py-0.5 border-b border-outline-variant/8 text-on-surface/70">
+        {children}
+      </td>
+    );
   },
 };
 
@@ -270,31 +266,15 @@ export function RichMarkdown({ text, className }: { text: string; className?: st
   );
 }
 
-// ---------------------------------------------------------------------------
-// Shared HAST node renderer for syntax-highlighted diff lines
-// ---------------------------------------------------------------------------
-
-export interface SyntaxNode {
-  type: string;
-  value?: string | number;
-  properties?: Record<string, unknown>;
-  children?: SyntaxNode[];
-}
-
-type Stylesheet = Record<string, React.CSSProperties>;
-
-export function renderSyntaxNode(node: SyntaxNode, key: number, stylesheet: Stylesheet): React.ReactNode {
-  if (node.type === 'text') return node.value;
-  const classNames = (node.properties?.className ?? []) as string[];
-  const style = Object.assign({}, ...classNames.map(c => stylesheet[c] ?? {})) as React.CSSProperties;
-  return (
-    <span key={key} style={style}>
-      {node.children?.map((child, i) => renderSyntaxNode(child, i, stylesheet))}
-    </span>
-  );
-}
-
-function HighlightedDiffBlock({ code, language, type }: { code: string; language?: string; type: 'addition' | 'deletion' }) {
+function HighlightedDiffBlock({
+  code,
+  language,
+  type,
+}: {
+  code: string;
+  language?: string;
+  type: 'addition' | 'deletion';
+}) {
   const marker = type === 'addition' ? '+' : '−';
   const markerClass = type === 'addition' ? 'text-success/50' : 'text-error/50';
   const lineClass = type === 'addition' ? 'bg-success/8' : 'bg-error/8';
@@ -323,7 +303,9 @@ function HighlightedDiffBlock({ code, language, type }: { code: string; language
         <>
           {rows.map((row: SyntaxNode, i: number) => (
             <div key={i} className={`flex ${lineClass}`}>
-              <span className={`w-6 shrink-0 text-center ${markerClass} select-none`}>{marker}</span>
+              <span className={`w-6 shrink-0 text-center ${markerClass} select-none`}>
+                {marker}
+              </span>
               <span className="flex-1 pr-2 whitespace-pre">
                 {row.children?.map((child, j) => renderSyntaxNode(child, j, stylesheet))}
               </span>
@@ -338,11 +320,23 @@ function HighlightedDiffBlock({ code, language, type }: { code: string; language
 }
 
 /** Render Edit tool old/new strings as a side-by-side-ish colored diff. */
-export function RichEditDiff({ filePath, oldStr, newStr, className }: { filePath: string; oldStr: string; newStr: string; className?: string }) {
+export function RichEditDiff({
+  filePath,
+  oldStr,
+  newStr,
+  className,
+}: {
+  filePath: string;
+  oldStr: string;
+  newStr: string;
+  className?: string;
+}) {
   const lang = langFromPath(filePath);
 
   return (
-    <div className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}>
+    <div
+      className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}
+    >
       {/* File header */}
       <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/50 text-[10px]">
         {filePath}
@@ -355,25 +349,21 @@ export function RichEditDiff({ filePath, oldStr, newStr, className }: { filePath
   );
 }
 
-// Map file extensions to Prism language names
-const EXT_TO_LANG: Record<string, string> = {
-  ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
-  py: 'python', go: 'go', rs: 'rust', css: 'css',
-  json: 'json', yaml: 'yaml', yml: 'yaml', toml: 'toml',
-  sql: 'sql', md: 'markdown', sh: 'bash', bash: 'bash',
-  diff: 'diff',
-};
-
-export function langFromPath(filePath: string): string | undefined {
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
-  return EXT_TO_LANG[ext];
-}
-
 /** Render Write tool content with syntax highlighting based on file extension. */
-export function RichWriteContent({ filePath, content, className }: { filePath: string; content: string; className?: string }) {
+export function RichWriteContent({
+  filePath,
+  content,
+  className,
+}: {
+  filePath: string;
+  content: string;
+  className?: string;
+}) {
   const lang = langFromPath(filePath);
   return (
-    <div className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}>
+    <div
+      className={`rounded border border-outline-variant/8 bg-surface-container-lowest/60 overflow-x-auto font-mono text-xs ${className ?? ''}`}
+    >
       <div className="px-2.5 py-1 border-b border-outline-variant/8 text-on-surface-variant/50 text-[10px]">
         {filePath}
       </div>
@@ -383,7 +373,9 @@ export function RichWriteContent({ filePath, content, className }: { filePath: s
           language={lang}
           PreTag="div"
           customStyle={{ background: 'transparent', padding: '0.375rem 0.625rem', margin: 0 }}
-          codeTagProps={{ style: { fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem' } }}
+          codeTagProps={{
+            style: { fontFamily: '"JetBrains Mono", monospace', fontSize: '0.75rem' },
+          }}
         >
           {content}
         </SyntaxHighlighter>
@@ -405,7 +397,7 @@ export function RichResult({ text, className }: { text: string; className?: stri
   }
 
   // If it looks like plain output (no markdown indicators), render as pre
-  const hasMarkdown = /[*_#`\[\]|]/.test(text);
+  const hasMarkdown = /[*_#`[\]|]/.test(text);
   if (!hasMarkdown) {
     return <span className={`whitespace-pre-wrap break-all ${className ?? ''}`}>{text}</span>;
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupEventsByTask } from './TaskCard';
+import { groupEventsByTask } from './TaskCard.utils';
 import type { YaraEvent } from '../../types/events';
 
 function makeEvent(type: string, payload: Record<string, unknown>, ts?: string): YaraEvent {
@@ -16,13 +16,35 @@ describe('groupEventsByTask', () => {
   describe('sequential mode', () => {
     it('groups events into correct tasks sequentially', () => {
       const events: YaraEvent[] = [
-        makeEvent('task.started', { taskId: 'task-1', taskTitle: 'Task 1', agentId: '1', iteration: 1 }),
+        makeEvent('task.started', {
+          taskId: 'task-1',
+          taskTitle: 'Task 1',
+          agentId: '1',
+          iteration: 1,
+        }),
         makeEvent('stream.text', { agentId: '1', text: 'hello from task 1' }),
         makeEvent('stream.tool_use', { agentId: '1', tool: 'Bash' }),
-        makeEvent('task.completed', { taskId: 'task-1', taskTitle: 'Task 1', agentId: '1', inputTokens: 100, outputTokens: 50 }),
-        makeEvent('task.started', { taskId: 'task-2', taskTitle: 'Task 2', agentId: '1', iteration: 2 }),
+        makeEvent('task.completed', {
+          taskId: 'task-1',
+          taskTitle: 'Task 1',
+          agentId: '1',
+          inputTokens: 100,
+          outputTokens: 50,
+        }),
+        makeEvent('task.started', {
+          taskId: 'task-2',
+          taskTitle: 'Task 2',
+          agentId: '1',
+          iteration: 2,
+        }),
         makeEvent('stream.text', { agentId: '1', text: 'hello from task 2' }),
-        makeEvent('task.completed', { taskId: 'task-2', taskTitle: 'Task 2', agentId: '1', inputTokens: 200, outputTokens: 100 }),
+        makeEvent('task.completed', {
+          taskId: 'task-2',
+          taskTitle: 'Task 2',
+          agentId: '1',
+          inputTokens: 200,
+          outputTokens: 100,
+        }),
       ];
 
       const { tasks, preamble } = groupEventsByTask(events);
@@ -50,31 +72,101 @@ describe('groupEventsByTask', () => {
       // because they run concurrently and events arrive in non-deterministic order.
       const events: YaraEvent[] = [
         // All 3 tasks start nearly simultaneously
-        makeEvent('task.started', { taskId: 'task-A', taskTitle: 'Worker 1', agentId: '1', agentNum: 1, iteration: 1 }, '2024-01-01T10:00:00Z'),
-        makeEvent('task.started', { taskId: 'task-B', taskTitle: 'Worker 2', agentId: '2', agentNum: 2, iteration: 2 }, '2024-01-01T10:00:01Z'),
-        makeEvent('task.started', { taskId: 'task-C', taskTitle: 'Worker 3', agentId: '3', agentNum: 3, iteration: 3 }, '2024-01-01T10:00:02Z'),
+        makeEvent(
+          'task.started',
+          { taskId: 'task-A', taskTitle: 'Worker 1', agentId: '1', agentNum: 1, iteration: 1 },
+          '2024-01-01T10:00:00Z',
+        ),
+        makeEvent(
+          'task.started',
+          { taskId: 'task-B', taskTitle: 'Worker 2', agentId: '2', agentNum: 2, iteration: 2 },
+          '2024-01-01T10:00:01Z',
+        ),
+        makeEvent(
+          'task.started',
+          { taskId: 'task-C', taskTitle: 'Worker 3', agentId: '3', agentNum: 3, iteration: 3 },
+          '2024-01-01T10:00:02Z',
+        ),
 
         // Interleaved stream events from all 3 agents
-        makeEvent('stream.text', { agentId: '1', text: 'output from worker 1' }, '2024-01-01T10:00:10Z'),
-        makeEvent('stream.text', { agentId: '3', text: 'output from worker 3' }, '2024-01-01T10:00:11Z'),
+        makeEvent(
+          'stream.text',
+          { agentId: '1', text: 'output from worker 1' },
+          '2024-01-01T10:00:10Z',
+        ),
+        makeEvent(
+          'stream.text',
+          { agentId: '3', text: 'output from worker 3' },
+          '2024-01-01T10:00:11Z',
+        ),
         makeEvent('stream.tool_use', { agentId: '2', tool: 'Bash' }, '2024-01-01T10:00:12Z'),
-        makeEvent('stream.thinking', { agentId: '1', text: 'thinking from worker 1' }, '2024-01-01T10:00:13Z'),
-        makeEvent('stream.text', { agentId: '2', text: 'output from worker 2' }, '2024-01-01T10:00:14Z'),
+        makeEvent(
+          'stream.thinking',
+          { agentId: '1', text: 'thinking from worker 1' },
+          '2024-01-01T10:00:13Z',
+        ),
+        makeEvent(
+          'stream.text',
+          { agentId: '2', text: 'output from worker 2' },
+          '2024-01-01T10:00:14Z',
+        ),
         makeEvent('stream.tool_use', { agentId: '3', tool: 'Edit' }, '2024-01-01T10:00:15Z'),
 
         // Agent 2 finishes first
-        makeEvent('task.completed', { taskId: 'task-B', taskTitle: 'Worker 2', agentId: '2', inputTokens: 100, outputTokens: 50 }, '2024-01-01T10:00:20Z'),
+        makeEvent(
+          'task.completed',
+          {
+            taskId: 'task-B',
+            taskTitle: 'Worker 2',
+            agentId: '2',
+            inputTokens: 100,
+            outputTokens: 50,
+          },
+          '2024-01-01T10:00:20Z',
+        ),
 
         // More events from agents 1 and 3 (still running)
-        makeEvent('stream.text', { agentId: '1', text: 'more from worker 1' }, '2024-01-01T10:00:25Z'),
-        makeEvent('stream.text', { agentId: '3', text: 'more from worker 3' }, '2024-01-01T10:00:26Z'),
+        makeEvent(
+          'stream.text',
+          { agentId: '1', text: 'more from worker 1' },
+          '2024-01-01T10:00:25Z',
+        ),
+        makeEvent(
+          'stream.text',
+          { agentId: '3', text: 'more from worker 3' },
+          '2024-01-01T10:00:26Z',
+        ),
 
         // Agent 3 finishes
-        makeEvent('task.completed', { taskId: 'task-C', taskTitle: 'Worker 3', agentId: '3', inputTokens: 200, outputTokens: 100 }, '2024-01-01T10:00:30Z'),
+        makeEvent(
+          'task.completed',
+          {
+            taskId: 'task-C',
+            taskTitle: 'Worker 3',
+            agentId: '3',
+            inputTokens: 200,
+            outputTokens: 100,
+          },
+          '2024-01-01T10:00:30Z',
+        ),
 
         // Agent 1 finishes last
-        makeEvent('stream.text', { agentId: '1', text: 'final from worker 1' }, '2024-01-01T10:00:35Z'),
-        makeEvent('task.completed', { taskId: 'task-A', taskTitle: 'Worker 1', agentId: '1', inputTokens: 300, outputTokens: 150 }, '2024-01-01T10:00:40Z'),
+        makeEvent(
+          'stream.text',
+          { agentId: '1', text: 'final from worker 1' },
+          '2024-01-01T10:00:35Z',
+        ),
+        makeEvent(
+          'task.completed',
+          {
+            taskId: 'task-A',
+            taskTitle: 'Worker 1',
+            agentId: '1',
+            inputTokens: 300,
+            outputTokens: 150,
+          },
+          '2024-01-01T10:00:40Z',
+        ),
       ];
 
       const { tasks } = groupEventsByTask(events);
@@ -98,20 +190,26 @@ describe('groupEventsByTask', () => {
 
       // Worker 1 (task-A) should have ONLY agent 1's events
       const taskAStreamEvents = taskA!.events.filter((e) => e.type.startsWith('stream.'));
-      const taskAAgentIds = new Set(taskAStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId));
+      const taskAAgentIds = new Set(
+        taskAStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId),
+      );
       expect(taskAAgentIds).toEqual(new Set(['1']));
       // task.started + 3 stream events from agent 1 (text, thinking, text, text) + task.completed = should have agent 1 events only
       expect(taskAStreamEvents).toHaveLength(4); // text, thinking, more text, final text
 
       // Worker 2 (task-B) should have ONLY agent 2's events
       const taskBStreamEvents = taskB!.events.filter((e) => e.type.startsWith('stream.'));
-      const taskBAgentIds = new Set(taskBStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId));
+      const taskBAgentIds = new Set(
+        taskBStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId),
+      );
       expect(taskBAgentIds).toEqual(new Set(['2']));
       expect(taskBStreamEvents).toHaveLength(2); // tool_use, text
 
       // Worker 3 (task-C) should have ONLY agent 3's events
       const taskCStreamEvents = taskC!.events.filter((e) => e.type.startsWith('stream.'));
-      const taskCAgentIds = new Set(taskCStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId));
+      const taskCAgentIds = new Set(
+        taskCStreamEvents.map((e) => (e.payload as Record<string, unknown>).agentId),
+      );
       expect(taskCAgentIds).toEqual(new Set(['3']));
       expect(taskCStreamEvents).toHaveLength(3); // text, tool_use, more text
     });
@@ -124,13 +222,28 @@ describe('groupEventsByTask', () => {
         makeEvent('task.started', { taskId: 'C', taskTitle: 'Task C', agentId: '3', iteration: 3 }),
 
         makeEvent('stream.text', { agentId: '3', text: 'agent 3 work' }),
-        makeEvent('task.completed', { taskId: 'C', agentId: '3', inputTokens: 10, outputTokens: 5 }),
+        makeEvent('task.completed', {
+          taskId: 'C',
+          agentId: '3',
+          inputTokens: 10,
+          outputTokens: 5,
+        }),
 
         makeEvent('stream.text', { agentId: '1', text: 'agent 1 still working' }),
-        makeEvent('task.completed', { taskId: 'A', agentId: '1', inputTokens: 20, outputTokens: 10 }),
+        makeEvent('task.completed', {
+          taskId: 'A',
+          agentId: '1',
+          inputTokens: 20,
+          outputTokens: 10,
+        }),
 
         makeEvent('stream.text', { agentId: '2', text: 'agent 2 still working' }),
-        makeEvent('task.completed', { taskId: 'B', agentId: '2', inputTokens: 30, outputTokens: 15 }),
+        makeEvent('task.completed', {
+          taskId: 'B',
+          agentId: '2',
+          inputTokens: 30,
+          outputTokens: 15,
+        }),
       ];
 
       const { tasks } = groupEventsByTask(events);

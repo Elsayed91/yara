@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toolDisplay } from './ConversationView';
+import { toolDisplay } from './ConversationView.utils';
 
 describe('toolDisplay', () => {
   it('falls back to payload.name when tool missing', () => {

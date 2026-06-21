@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatToolDisplay, formatTimestamp } from './EventRow';
+import { formatToolDisplay, formatTimestamp } from './EventRow.utils';
 
 describe('formatToolDisplay', () => {
   it('extracts tool name from payload', () => {

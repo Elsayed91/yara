@@ -1,4 +1,10 @@
-import type { LoopSession, ConflictInfo, YaraEvent, PendingQuestion, DiscoveredLoop } from '../types/events';
+import type {
+  LoopSession,
+  ConflictInfo,
+  YaraEvent,
+  PendingQuestion,
+  DiscoveredLoop,
+} from '../types/events';
 
 export interface ProjectProfile {
   project: { name?: string; language?: string; framework?: string; description?: string };
@@ -16,12 +22,12 @@ export interface ProjectProfile {
     escalation_chain?: { channel: string; delay_minutes: number }[];
   };
   hooks?: {
-    pre_loop?: string;
-    pre_task?: string;
-    post_task?: string;
-    on_merge?: string;
-    post_loop?: string;
-    on_failure?: string;
+    pre_loop?: string[];
+    pre_task?: string[];
+    post_task?: string[];
+    on_merge?: string[];
+    post_loop?: string[];
+    on_failure?: string[];
   };
   costLimits?: {
     maxCostPerTask?: number;
@@ -52,7 +58,8 @@ export const api = {
     request<LoopSession[]>(includeDeleted ? '/loops?include_deleted=true' : '/loops'),
   getLoop: (id: string) => request<LoopSession>(`/loops/${id}`),
   getLoopEvents: (id: string) => request<YaraEvent[]>(`/loops/${id}/events`),
-  getFileTasksForLoop: (id: string) => request<{ id: string; title: string; completed: boolean }[]>(`/loops/${id}/file-tasks`),
+  getFileTasksForLoop: (id: string) =>
+    request<{ id: string; title: string; completed: boolean }[]>(`/loops/${id}/file-tasks`),
   pauseLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/pause`, { method: 'POST' }),
   resumeLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/resume`, { method: 'POST' }),
   stopLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}/stop`, { method: 'POST' }),
@@ -67,8 +74,7 @@ export const api = {
     request<{ ok: boolean }>(`/conflicts/${id}/resolve-ai`, { method: 'POST' }),
   abortConflict: (id: string) =>
     request<{ ok: boolean }>(`/conflicts/${id}/abort`, { method: 'POST' }),
-  deleteLoop: (id: string) =>
-    request<{ ok: boolean }>(`/loops/${id}`, { method: 'DELETE' }),
+  deleteLoop: (id: string) => request<{ ok: boolean }>(`/loops/${id}`, { method: 'DELETE' }),
   continueLoop: (id: string) =>
     request<{ ok: boolean; pid?: number }>(`/loops/${id}/continue`, { method: 'POST' }),
   terminateLoop: (id: string) =>
@@ -81,13 +87,12 @@ export const api = {
   getDiscovered: () => request<DiscoveredLoop[]>('/discovered'),
   getFileTasks: (projectDir: string, taskFile: string) =>
     request<{ id: string; title: string; completed: boolean }[]>(
-      `/file-tasks?projectDir=${encodeURIComponent(projectDir)}&taskFile=${encodeURIComponent(taskFile)}`
+      `/file-tasks?projectDir=${encodeURIComponent(projectDir)}&taskFile=${encodeURIComponent(taskFile)}`,
     ),
-  getProjects: () =>
-    request<{ name: string; repoPath: string; trackedAt: string }[]>('/projects'),
+  getProjects: () => request<{ name: string; repoPath: string; trackedAt: string }[]>('/projects'),
   getServerStatus: () =>
     request<{ status: string; uptime: number; totalLoops: number; runningLoops: number }>(
-      '/server/status'
+      '/server/status',
     ),
   getProjectProfile: (projectDir: string) =>
     request<ProjectProfile>(`/profile?projectDir=${encodeURIComponent(projectDir)}`),
@@ -96,7 +101,11 @@ export const api = {
   answerQuestion: (id: string, response: string, decision?: string) =>
     request<{ ok: boolean }>(`/questions/${id}/answer`, {
       method: 'POST',
-      body: JSON.stringify({ response, decision: decision ?? 'freeform', respondedBy: 'dashboard' }),
+      body: JSON.stringify({
+        response,
+        decision: decision ?? 'freeform',
+        respondedBy: 'dashboard',
+      }),
     }),
   getPendingQuestions: () => request<PendingQuestion[]>('/questions/pending'),
   getLoopQuestions: (loopId: string) => request<PendingQuestion[]>(`/loops/${loopId}/questions`),

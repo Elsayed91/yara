@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractFiles, fileIcon } from './FilesModified';
+import { extractFiles, fileIcon } from './FilesModified.utils';
 import { makeEvent } from '../../test/helpers';
 
 describe('extractFiles', () => {
@@ -9,7 +9,10 @@ describe('extractFiles', () => {
 
   it('extracts filenames from Read tool events', () => {
     const events = [
-      makeEvent('stream.tool_use', { tool: 'Read', input: { file_path: '/home/user/src/main.ts' } }),
+      makeEvent('stream.tool_use', {
+        tool: 'Read',
+        input: { file_path: '/home/user/src/main.ts' },
+      }),
     ];
     expect(extractFiles(events)).toEqual(['main.ts']);
   });
@@ -23,7 +26,10 @@ describe('extractFiles', () => {
 
   it('extracts from Edit tool', () => {
     const events = [
-      makeEvent('stream.tool_use', { tool: 'Edit', input: { file_path: '/src/components/App.tsx' } }),
+      makeEvent('stream.tool_use', {
+        tool: 'Edit',
+        input: { file_path: '/src/components/App.tsx' },
+      }),
     ];
     expect(extractFiles(events)).toEqual(['App.tsx']);
   });
