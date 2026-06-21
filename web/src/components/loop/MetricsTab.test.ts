@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fmtDur, fmtCost, fmtTokens } from './MetricsTab';
+import { fmtDur, fmtCost, fmtTokens } from './MetricsTab.utils';
 
 describe('fmtDur', () => {
   it('returns dash for zero', () => {

@@ -6,9 +6,14 @@ const MAX_GLOBAL_EVENTS = 200;
 
 // Lifecycle events are never trimmed — they're needed for task grouping.
 const LIFECYCLE_TYPES = new Set([
-  'task.started', 'task.completed', 'task.failed',
-  'batch.started', 'batch.completed',
-  'loop.registered', 'loop.deregistered', 'loop.state_changed',
+  'task.started',
+  'task.completed',
+  'task.failed',
+  'batch.started',
+  'batch.completed',
+  'loop.registered',
+  'loop.deregistered',
+  'loop.state_changed',
 ]);
 
 interface EventStore {
@@ -55,7 +60,10 @@ export const useEventStore = create<EventStore>((set) => ({
         let dropped = 0;
         updated = updated.filter((e) => {
           if (LIFECYCLE_TYPES.has(e.type)) return true;
-          if (dropped < excess) { dropped++; return false; }
+          if (dropped < excess) {
+            dropped++;
+            return false;
+          }
           return true;
         });
       }

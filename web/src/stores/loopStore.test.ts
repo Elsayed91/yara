@@ -52,7 +52,9 @@ describe('applyEvent', () => {
 
   describe('loop.deregistered', () => {
     it('transitions running loop to stopped when tasks incomplete', () => {
-      useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'running', tasksDone: 3, tasksTotal: 350 }) } });
+      useLoopStore.setState({
+        loops: { L1: makeLoop({ id: 'L1', state: 'running', tasksDone: 3, tasksTotal: 350 }) },
+      });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(makeEvent('loop.deregistered', {}, { loopId: 'L1' }));
       const loop = useLoopStore.getState().loops['L1'];
@@ -61,21 +63,27 @@ describe('applyEvent', () => {
     });
 
     it('transitions running loop to completed when all tasks done', () => {
-      useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'running', tasksDone: 5, tasksTotal: 5 }) } });
+      useLoopStore.setState({
+        loops: { L1: makeLoop({ id: 'L1', state: 'running', tasksDone: 5, tasksTotal: 5 }) },
+      });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(makeEvent('loop.deregistered', {}, { loopId: 'L1' }));
       expect(useLoopStore.getState().loops['L1'].state).toBe('completed');
     });
 
     it('transitions paused loop to stopped when tasks incomplete', () => {
-      useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'paused', tasksDone: 1, tasksTotal: 10 }) } });
+      useLoopStore.setState({
+        loops: { L1: makeLoop({ id: 'L1', state: 'paused', tasksDone: 1, tasksTotal: 10 }) },
+      });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(makeEvent('loop.deregistered', {}, { loopId: 'L1' }));
       expect(useLoopStore.getState().loops['L1'].state).toBe('stopped');
     });
 
     it('transitions waiting_human to stopped', () => {
-      useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'waiting_human', tasksDone: 0, tasksTotal: 3 }) } });
+      useLoopStore.setState({
+        loops: { L1: makeLoop({ id: 'L1', state: 'waiting_human', tasksDone: 0, tasksTotal: 3 }) },
+      });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(makeEvent('loop.deregistered', {}, { loopId: 'L1' }));
       expect(useLoopStore.getState().loops['L1'].state).toBe('stopped');
@@ -116,7 +124,13 @@ describe('applyEvent', () => {
     it('increments tasksDone and accumulates tokens', () => {
       useLoopStore.setState({
         loops: {
-          L1: makeLoop({ id: 'L1', tasksDone: 1, inputTokens: 100, outputTokens: 50, costUSD: 0.5 }),
+          L1: makeLoop({
+            id: 'L1',
+            tasksDone: 1,
+            inputTokens: 100,
+            outputTokens: 50,
+            costUSD: 0.5,
+          }),
         },
       });
       const { applyEvent } = useLoopStore.getState();
@@ -137,11 +151,7 @@ describe('applyEvent', () => {
       useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', costUSD: 0.5 }) } });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(
-        makeEvent(
-          'task.completed',
-          { taskTitle: 't', sessionCostUSD: 1.2 },
-          { loopId: 'L1' },
-        ),
+        makeEvent('task.completed', { taskTitle: 't', sessionCostUSD: 1.2 }, { loopId: 'L1' }),
       );
       expect(useLoopStore.getState().loops['L1'].costUSD).toBe(1.2);
     });
@@ -195,7 +205,11 @@ describe('applyEvent', () => {
       useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', costUSD: 0 }) } });
       const { applyEvent } = useLoopStore.getState();
       applyEvent(
-        makeEvent('tokens.update', { tasksCompleted: 1, tasksFailed: 0, sessionCostUSD: 0.99 }, { loopId: 'L1' }),
+        makeEvent(
+          'tokens.update',
+          { tasksCompleted: 1, tasksFailed: 0, sessionCostUSD: 0.99 },
+          { loopId: 'L1' },
+        ),
       );
       expect(useLoopStore.getState().loops['L1'].costUSD).toBe(0.99);
     });
@@ -228,7 +242,9 @@ describe('applyEvent', () => {
     it('sets state to waiting_human', () => {
       useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'running' }) } });
       const { applyEvent } = useLoopStore.getState();
-      applyEvent(makeEvent('human.question', { questionId: 'q1', question: 'pick one' }, { loopId: 'L1' }));
+      applyEvent(
+        makeEvent('human.question', { questionId: 'q1', question: 'pick one' }, { loopId: 'L1' }),
+      );
       expect(useLoopStore.getState().loops['L1'].state).toBe('waiting_human');
     });
   });
@@ -237,7 +253,9 @@ describe('applyEvent', () => {
     it('sets state to running', () => {
       useLoopStore.setState({ loops: { L1: makeLoop({ id: 'L1', state: 'waiting_human' }) } });
       const { applyEvent } = useLoopStore.getState();
-      applyEvent(makeEvent('human.response', { questionId: 'q1', response: 'A' }, { loopId: 'L1' }));
+      applyEvent(
+        makeEvent('human.response', { questionId: 'q1', response: 'A' }, { loopId: 'L1' }),
+      );
       expect(useLoopStore.getState().loops['L1'].state).toBe('running');
     });
   });
@@ -303,22 +321,20 @@ describe('getProjectStatus', () => {
   });
 
   it('returns completed when all terminal and done >= total', () => {
-    expect(
-      getProjectStatus(proj([{ state: 'completed', tasksDone: 3, tasksTotal: 3 }])),
-    ).toBe('completed');
+    expect(getProjectStatus(proj([{ state: 'completed', tasksDone: 3, tasksTotal: 3 }]))).toBe(
+      'completed',
+    );
   });
 
   it('returns stopped when all terminal but done < total', () => {
-    expect(
-      getProjectStatus(proj([{ state: 'stopped', tasksDone: 1, tasksTotal: 3 }])),
-    ).toBe('stopped');
+    expect(getProjectStatus(proj([{ state: 'stopped', tasksDone: 1, tasksTotal: 3 }]))).toBe(
+      'stopped',
+    );
   });
 
   it('returns stopped when any loop is stopped/paused and not all terminal', () => {
     // Mix of paused (not terminal) + stopped — allTerminal is false because paused is not terminal
-    expect(
-      getProjectStatus(proj([{ state: 'paused' }, { state: 'stopped' }])),
-    ).toBe('stopped');
+    expect(getProjectStatus(proj([{ state: 'paused' }, { state: 'stopped' }]))).toBe('stopped');
   });
 
   it('returns idle when no loops', () => {
@@ -335,10 +351,12 @@ describe('getProjectStatus', () => {
   it('never returns completed when any loop is still running', () => {
     // Regression for the "COMPLETE" badge shown on a project with a live loop.
     expect(
-      getProjectStatus(proj([
-        { state: 'completed', tasksTotal: 10, tasksDone: 10 },
-        { state: 'running', tasksTotal: 5, tasksDone: 2 },
-      ])),
+      getProjectStatus(
+        proj([
+          { state: 'completed', tasksTotal: 10, tasksDone: 10 },
+          { state: 'running', tasksTotal: 5, tasksDone: 2 },
+        ]),
+      ),
     ).toBe('active');
   });
 
@@ -346,10 +364,12 @@ describe('getProjectStatus', () => {
     // Mixed terminal states (one completed, one stopped) must not roll up
     // to "completed" — there's unfinished work in the stopped loop.
     expect(
-      getProjectStatus(proj([
-        { state: 'completed', tasksTotal: 10, tasksDone: 10 },
-        { state: 'stopped', tasksTotal: 5, tasksDone: 3 },
-      ])),
+      getProjectStatus(
+        proj([
+          { state: 'completed', tasksTotal: 10, tasksDone: 10 },
+          { state: 'stopped', tasksTotal: 5, tasksDone: 3 },
+        ]),
+      ),
     ).toBe('stopped');
   });
 });
@@ -384,7 +404,12 @@ describe('getProjectProgress', () => {
 
   it('aggregates across multiple loops', () => {
     expect(
-      getProjectProgress(proj([{ tasksDone: 2, tasksTotal: 4 }, { tasksDone: 3, tasksTotal: 6 }])),
+      getProjectProgress(
+        proj([
+          { tasksDone: 2, tasksTotal: 4 },
+          { tasksDone: 3, tasksTotal: 6 },
+        ]),
+      ),
     ).toBe(50);
   });
 });
@@ -518,7 +543,13 @@ describe('mergeDiscovered', () => {
     const projects: Project[] = [];
     const result = mergeDiscovered(projects, [
       disc({ projectDir: '/x', tasksDone: 3, tasksTotal: 10, tasksRemaining: 7 }),
-      disc({ projectDir: '/x', taskFile: 'b.yaml', tasksDone: 2, tasksTotal: 10, tasksRemaining: 8 }),
+      disc({
+        projectDir: '/x',
+        taskFile: 'b.yaml',
+        tasksDone: 2,
+        tasksTotal: 10,
+        tasksRemaining: 8,
+      }),
     ]);
     const p = result.find((pr) => pr.dir === '/x')!;
     // total=20, done=5 → 25%

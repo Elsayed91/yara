@@ -4,8 +4,10 @@ vars:
   BINARY: yara
   PKG: ./cmd/yara
   DIST: dist
+  # Prefer the most recent git tag (release builds); fall back to the dev
+  # default declared in version.go when no tag is reachable (local/dev builds).
   VERSION:
-    sh: grep 'VERSION = ' internal/version/version.go | sed 's/.*"\(.*\)".*/\1/'
+    sh: git describe --tags --abbrev=0 2>/dev/null || grep 'VERSION = ' internal/version/version.go | sed 's/.*"\(.*\)".*/\1/'
   LDFLAGS: -X github.com/Elsayed91/yara/internal/version.VERSION={{.VERSION}}
 
 tasks:

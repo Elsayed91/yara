@@ -243,6 +243,30 @@ func TestWithRetry_MaxRetries1(t *testing.T) {
 	}
 }
 
+func TestWithRetry_MaxRetriesZeroRunsOnce(t *testing.T) {
+	// A user setting max_retries: 0 in a profile/task file means "run once, no
+	// retries" — not "never run the engine". MaxRetries<=0 must still invoke fn
+	// once. Regression guard for the file-config path that bypasses the CLI floor.
+	sleepFunc = func(_ time.Duration) {}
+	defer func() { sleepFunc = time.Sleep }()
+
+	calls := 0
+	got, err := WithRetry(func() (string, error) {
+		calls++
+		return "ok", nil
+	}, RetryOptions{MaxRetries: 0, RetryDelay: 0.01})
+
+	if calls != 1 {
+		t.Fatalf("fn called %d times, want 1 (MaxRetries=0 must run once)", calls)
+	}
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if got != "ok" {
+		t.Errorf("got %q, want %q", got, "ok")
+	}
+}
+
 func TestRetryOptionsDefaults(t *testing.T) {
 	opts := RetryOptions{}
 	if retryOptExponentialBackoff(opts) != true {

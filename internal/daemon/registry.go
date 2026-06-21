@@ -283,10 +283,16 @@ func (r *Registry) GetAll() []*LoopSession {
 
 // SendCommand sends a control command to a loop. Returns error if loop not found.
 func (r *Registry) SendCommand(loopID string, cmd LoopCommand) error {
+	// Hold the read lock across the send. The channel is only ever closed under
+	// the write lock (Deregister/DeleteLoop/CloseCommandChan), so holding RLock
+	// guarantees it can't be closed mid-send — otherwise the send races the close
+	// and panics ("send on closed channel"), crashing the server. The channel is
+	// buffered (cap 8) and drained promptly by the WS forwarder, so a non-blocking
+	// send is sufficient; a full buffer means the connection is wedged.
 	r.mu.RLock()
-	ch, ok := r.commands[loopID]
-	r.mu.RUnlock()
+	defer r.mu.RUnlock()
 
+	ch, ok := r.commands[loopID]
 	if !ok {
 		return ErrLoopNotFound
 	}
@@ -294,7 +300,7 @@ func (r *Registry) SendCommand(loopID string, cmd LoopCommand) error {
 	select {
 	case ch <- cmd:
 		return nil
-	case <-time.After(2 * time.Second):
+	default:
 		return fmt.Errorf("command channel full for loop %s", loopID)
 	}
 }

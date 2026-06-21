@@ -97,6 +97,44 @@ func TestHandleAnswerQuestion(t *testing.T) {
 	}
 }
 
+// Answering must also broadcast a human.response on the bus so dashboard
+// clients clear the question panel — the connMap write only reaches the loop
+// process, not the UI. Without this the answered question stays on screen.
+func TestHandleAnswerQuestionBroadcastsResponse(t *testing.T) {
+	s := setupTestServer()
+	sub := s.bus.Subscribe("test-dashboard", nil)
+	defer s.bus.Unsubscribe("test-dashboard")
+
+	s.registry.RegisterQuestion("q-bcast", daemon.PendingQuestion{
+		QuestionID: "q-bcast",
+		LoopID:     "loop-test",
+		Question:   "Proceed?",
+		AskedAt:    time.Now(),
+	})
+
+	body := `{"response":"Yes","decision":"approve","respondedBy":"dashboard"}`
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/v1/questions/q-bcast/answer", bytes.NewBufferString(body))
+	r.SetPathValue("id", "q-bcast")
+	s.handleAnswerQuestion(w, r)
+
+	select {
+	case evt := <-sub.Ch:
+		if evt.Type != events.EventHumanResponse {
+			t.Fatalf("expected %s broadcast, got %s", events.EventHumanResponse, evt.Type)
+		}
+		p, ok := evt.Payload.(events.HumanResponsePayload)
+		if !ok {
+			t.Fatalf("expected HumanResponsePayload, got %T", evt.Payload)
+		}
+		if p.QuestionID != "q-bcast" || p.Response != "Yes" {
+			t.Fatalf("unexpected payload: %+v", p)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no human.response broadcast — dashboard question panel would stay stale")
+	}
+}
+
 func TestHandleAnswerQuestionNotFound(t *testing.T) {
 	s := setupTestServer()
 

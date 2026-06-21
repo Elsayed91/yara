@@ -15,13 +15,11 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
   const [sending, setSending] = useState(false);
 
   // Only show for active loops.
-  const isActive = loopState === 'running' || loopState === 'paused' || loopState === 'waiting_human';
+  const isActive =
+    loopState === 'running' || loopState === 'paused' || loopState === 'waiting_human';
 
   // Show guidance history from events.
-  const guidanceEvents = useMemo(
-    () => events.filter((e) => e.type === 'human.guidance'),
-    [events]
-  );
+  const guidanceEvents = useMemo(() => events.filter((e) => e.type === 'human.guidance'), [events]);
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -43,11 +41,20 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
     <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant/10">
         <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-on-surface-variant/50 text-sm" aria-hidden="true">chat</span>
-          <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">Guidance</span>
+          <span
+            className="material-symbols-outlined text-on-surface-variant/50 text-sm"
+            aria-hidden="true"
+          >
+            chat
+          </span>
+          <span className="text-[10px] font-mono text-on-surface-variant/50 uppercase tracking-widest">
+            Guidance
+          </span>
         </div>
         {guidanceEvents.length > 0 && (
-          <span className="text-[10px] font-mono text-on-surface-variant/50">{guidanceEvents.length} sent</span>
+          <span className="text-[10px] font-mono text-on-surface-variant/50">
+            {guidanceEvents.length} sent
+          </span>
         )}
       </div>
 
@@ -59,7 +66,11 @@ export function GuidanceInput({ loopId, events, loopState }: Props) {
             return (
               <div key={evt.id} className="flex gap-2 text-[10px] font-mono">
                 <span className="text-on-surface-variant/50 shrink-0">
-                  {new Date(evt.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })}
+                  {new Date(evt.timestamp).toLocaleTimeString('en-US', {
+                    hour12: false,
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
                 </span>
                 <span className="text-on-surface-variant/50">{p.source ?? 'user'}:</span>
                 <span className="text-on-surface-variant truncate">{p.text}</span>

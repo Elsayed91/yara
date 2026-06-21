@@ -1,5 +1,15 @@
 import { create } from 'zustand';
-import type { LoopSummary, YaraEvent, LoopSession, LoopRegisteredPayload, LoopStateChangedPayload, TaskCompletedPayload, TokensUpdatePayload, CostLimitPayload, DiscoveredLoop } from '../types/events';
+import type {
+  LoopSummary,
+  YaraEvent,
+  LoopSession,
+  LoopRegisteredPayload,
+  LoopStateChangedPayload,
+  TaskCompletedPayload,
+  TokensUpdatePayload,
+  CostLimitPayload,
+  DiscoveredLoop,
+} from '../types/events';
 import { eventPayload } from '../types/events';
 
 interface LoopStore {
@@ -81,11 +91,14 @@ export const useLoopStore = create<LoopStore>((set) => ({
         case 'loop.deregistered': {
           if (loop) {
             let newState = loop.state;
-            if (loop.state === 'running' || loop.state === 'paused' || loop.state === 'waiting_human') {
+            if (
+              loop.state === 'running' ||
+              loop.state === 'paused' ||
+              loop.state === 'waiting_human'
+            ) {
               // Only mark "completed" if all tasks were actually done.
-              newState = loop.tasksTotal > 0 && loop.tasksDone >= loop.tasksTotal
-                ? 'completed'
-                : 'stopped';
+              newState =
+                loop.tasksTotal > 0 && loop.tasksDone >= loop.tasksTotal ? 'completed' : 'stopped';
             }
             loops[event.loopId] = {
               ...loop,
@@ -261,7 +274,16 @@ export function selectProjects(state: { loops: Record<string, LoopSummary> }): P
     const dir = loop.projectDir || loop.projectName;
     const name = deriveProjectName(loop);
     if (!byDir.has(dir)) {
-      byDir.set(dir, { name, dir, loops: [], discoveredFiles: [], running: 0, completed: 0, totalProgress: 0, status: 'idle' });
+      byDir.set(dir, {
+        name,
+        dir,
+        loops: [],
+        discoveredFiles: [],
+        running: 0,
+        completed: 0,
+        totalProgress: 0,
+        status: 'idle',
+      });
     }
     const proj = byDir.get(dir)!;
     proj.loops.push(loop);

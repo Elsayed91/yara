@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 /*
  * Design System: "The Monolith"
@@ -11,10 +11,10 @@
 
 @theme {
   /* Typography */
-  --font-headline: "Inter", sans-serif;
-  --font-body: "Inter", sans-serif;
-  --font-label: "JetBrains Mono", monospace;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-headline: 'Inter', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-label: 'JetBrains Mono', monospace;
+  --font-mono: 'JetBrains Mono', monospace;
 
   /* Border radius - sharp, precision feel */
   --radius-DEFAULT: 0.125rem;
@@ -241,10 +241,20 @@ body {
 }
 
 /* Custom scrollbar - 4px thin, matching the monolith aesthetic */
-::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--color-outline-variant); border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: var(--color-outline); }
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-outline-variant);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-outline);
+}
 
 /* Material Symbols config */
 .material-symbols-outlined {
@@ -259,7 +269,11 @@ body {
   word-wrap: normal;
   direction: ltr;
   -webkit-font-smoothing: antialiased;
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  font-variation-settings:
+    'FILL' 0,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
   font-size: 1.25rem;
 }
 
@@ -302,8 +316,12 @@ dialog::backdrop {
 }
 
 @keyframes fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes slide-in-left {
@@ -318,18 +336,32 @@ dialog::backdrop {
 }
 
 @keyframes shimmer-sweep {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 @keyframes breathe {
-  0%, 100% { opacity: 0.04; }
-  50% { opacity: 0.08; }
+  0%,
+  100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.08;
+  }
 }
 
 @keyframes glow-pulse {
-  0%, 100% { box-shadow: 0 0 4px 0 currentColor; }
-  50% { box-shadow: 0 0 8px 2px currentColor; }
+  0%,
+  100% {
+    box-shadow: 0 0 4px 0 currentColor;
+  }
+  50% {
+    box-shadow: 0 0 8px 2px currentColor;
+  }
 }
 
 @keyframes expand-down {
@@ -358,14 +390,30 @@ dialog::backdrop {
 }
 
 /* Stagger delays — apply to children */
-.stagger-1 { animation-delay: 0.04s; }
-.stagger-2 { animation-delay: 0.08s; }
-.stagger-3 { animation-delay: 0.12s; }
-.stagger-4 { animation-delay: 0.16s; }
-.stagger-5 { animation-delay: 0.20s; }
-.stagger-6 { animation-delay: 0.24s; }
-.stagger-7 { animation-delay: 0.28s; }
-.stagger-8 { animation-delay: 0.32s; }
+.stagger-1 {
+  animation-delay: 0.04s;
+}
+.stagger-2 {
+  animation-delay: 0.08s;
+}
+.stagger-3 {
+  animation-delay: 0.12s;
+}
+.stagger-4 {
+  animation-delay: 0.16s;
+}
+.stagger-5 {
+  animation-delay: 0.2s;
+}
+.stagger-6 {
+  animation-delay: 0.24s;
+}
+.stagger-7 {
+  animation-delay: 0.28s;
+}
+.stagger-8 {
+  animation-delay: 0.32s;
+}
 
 /* Gradient progress bar fill */
 .gradient-progress {
@@ -393,8 +441,12 @@ dialog::backdrop {
 
 /* Skeleton loading shimmer */
 @keyframes skeleton-shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 .skeleton {
   background: linear-gradient(
@@ -425,11 +477,12 @@ dialog::backdrop {
 .expand-grid {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.3s cubic-bezier(0.16, 1, 0.3, 1),
-              opacity 0.25s ease-out;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.25s ease-out;
   opacity: 0;
 }
-.expand-grid[data-open="true"] {
+.expand-grid[data-open='true'] {
   grid-template-rows: 1fr;
   opacity: 1;
 }
@@ -462,12 +515,12 @@ dialog::backdrop {
   opacity: 0.6;
   transition: opacity 0.3s ease;
 }
-.glass-header[data-scrolled="true"] {
+.glass-header[data-scrolled='true'] {
   background: color-mix(in srgb, var(--color-background) 92%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
-.glass-header[data-scrolled="true"]::after {
+.glass-header[data-scrolled='true']::after {
   opacity: 1;
 }
 

@@ -49,7 +49,12 @@ export function ResolutionPanel({
               <span className="font-bold">Resolve with AI</span>
               <span className="text-[10px] opacity-70">Autonomous merge resolution</span>
             </div>
-            <span className="material-symbols-outlined motion-safe:animate-pulse" aria-hidden="true">auto_awesome</span>
+            <span
+              className="material-symbols-outlined motion-safe:animate-pulse"
+              aria-hidden="true"
+            >
+              auto_awesome
+            </span>
           </button>
 
           {/* Keep Current */}
@@ -59,7 +64,9 @@ export function ResolutionPanel({
             className="w-full flex items-center justify-between p-3 bg-surface-container-lowest text-on-surface-variant rounded-md hover:text-on-surface transition-colors border border-outline-variant/15 text-xs font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span>Keep Current (Ours)</span>
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">keyboard_arrow_right</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">
+              keyboard_arrow_right
+            </span>
           </button>
 
           {/* Accept Incoming */}
@@ -69,7 +76,9 @@ export function ResolutionPanel({
             className="w-full flex items-center justify-between p-3 bg-surface-container-lowest text-on-surface-variant rounded-md hover:text-on-surface transition-colors border border-outline-variant/15 text-xs font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span>Accept Incoming (Theirs)</span>
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">keyboard_arrow_right</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">
+              keyboard_arrow_right
+            </span>
           </button>
         </div>
 
@@ -77,7 +86,9 @@ export function ResolutionPanel({
         <div className="pt-4 border-t border-outline-variant/10">
           <div className="flex items-center justify-between text-xs">
             <span className="text-outline">Risk Level</span>
-            <span className={`font-mono ${riskLevel === 'HIGH' ? 'text-error' : 'text-on-surface-variant'}`}>
+            <span
+              className={`font-mono ${riskLevel === 'HIGH' ? 'text-error' : 'text-on-surface-variant'}`}
+            >
               {riskLevel}
             </span>
           </div>
@@ -89,7 +100,9 @@ export function ResolutionPanel({
           disabled={!!loading}
           className="w-full flex items-center justify-center gap-2 px-4 py-2 border border-error-dim/40 text-error-dim rounded-md text-sm font-medium hover:bg-error-container/20 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <span className="material-symbols-outlined text-sm" aria-hidden="true">cancel</span>
+          <span className="material-symbols-outlined text-sm" aria-hidden="true">
+            cancel
+          </span>
           Abort Merge
         </button>
       </div>

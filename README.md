@@ -1,25 +1,12 @@
 # Yara
 
-Yet Another RAlph loop — an autonomous AI coding loop with a web dashboard.
+Autonomous AI coding loop for [Claude Code](https://docs.claude.com/en/docs/claude-code), with a web dashboard.
 
-Inspired by tools like [ralphy](https://github.com/davidsword/ralphy) and [ralph-claude-code](https://github.com/QuantGeekDev/ralph-claude-code), built to go further.
+Hand it a list of tasks. It runs them one at a time — or in parallel git worktrees — commits each, and shows the whole thing live in a dashboard you can pause and steer. It waits out rate limits and kills stuck processes, so a long run survives the night.
 
-## What it does
+Inspired by [ralphy](https://github.com/davidsword/ralphy) and [ralph-claude-code](https://github.com/QuantGeekDev/ralph-claude-code).
 
-- Run multi-task AI coding loops from YAML/JSON/Markdown task files or GitHub issues
-- Sequential, parallel (git worktrees or sandboxes), pipeline, and DAG execution modes
-- Per-task engine/model overrides — mix Claude, Codex, Cursor, Gemini, Copilot, etc.
-- Live web dashboard with pause/stop/resume controls
-- Human-in-the-loop messaging (Telegram, webhooks, dashboard)
-- Validation hooks with self-healing (`ai-fix`)
-- Cost tracking and budget limits
-- Task dependencies with DAG execution
-- Discord/Slack/webhook notifications
-- Conflict detection and resolution for parallel branches
-
-## Supported engines
-
-Claude Code, OpenCode, Codex, Cursor, Qwen-Code, Factory Droid, GitHub Copilot, Gemini, CCS-Claude
+> **Status: alpha.** The core I use and stand behind is the sequential loop, parallel worktrees, and the dashboard — all on Claude. Everything else is experimental. Other engines (Codex, Cursor, Gemini, …) are in the tree but disabled for now.
 
 ## Install
 
@@ -43,69 +30,62 @@ brew install Elsayed91/tap/yara
 yara update
 ```
 
-Prebuilt binaries for every platform are attached to each [release](https://github.com/Elsayed91/yara/releases).
+Or grab a prebuilt binary directly from the [releases page](https://github.com/Elsayed91/yara/releases) — untar and put `yara` on your `PATH`.
 
-Or build from source (the dashboard is embedded, so build the web bundle first):
+Or build from source. The dashboard is embedded in the binary, so the web bundle is built first:
 
 ```bash
 git clone https://github.com/Elsayed91/yara.git
-cd yara
-cd web && npm ci && npm run build && cd ..
+cd yara/web && npm ci && npm run build && cd ..
 go build -o yara ./cmd/yara/
 ```
+
+Needs Go 1.26+, Node 20+, and the `claude` CLI on your `PATH`. (`go install …@latest` won't work — the embedded web assets aren't committed, so they're absent from the published module. Use a release binary or build from source.)
 
 ## Quick start
 
 ```bash
-# Initialize a project
-yara --init
-
-# Run a single task
-yara "refactor the auth module"
-
-# Run from a task file
-yara --tasks tasks.yaml
-
-# Run in parallel with worktrees
-yara --tasks tasks.yaml --parallel
-
-# Start the web dashboard
-yara server
+cd your-project
+yara --init                          # writes .yara/profile.yaml + .yara/tasks/
+yara "fix the flaky auth test"       # one-off task
+yara --tasks tasks.yaml              # run a task file
+yara --tasks tasks.yaml --parallel   # a worktree + branch per task, merged back
 ```
 
-## Task file example
+## Task files
 
 ```yaml
 tasks:
   - id: schema
-    title: "Add database schema"
+    title: "Add the database schema"
   - id: api
-    title: "Build API endpoints"
+    title: "Build the REST endpoints"
     depends_on: [schema]
-    engine: claude
     model: opus
-  - id: frontend
-    title: "Build UI components"
-    depends_on: [api]
-    engine: codex
 ```
+
+Each task becomes its own branch and commit. `depends_on` orders them; `--parallel` runs independent tasks concurrently in separate worktrees and merges the results. YAML and Markdown task files are supported.
 
 ## Dashboard
 
-Run `yara server` in one terminal, run tasks in another. The CLI finds the dashboard automatically.
+Run the server in one terminal and your loop in another — the CLI finds the server automatically.
 
 ```bash
 yara server
 yara --tasks tasks.yaml
 ```
 
-Custom port if you need it:
+Watch progress, cost, and per-task diffs live; pause, resume, stop, or message the agent mid-run. Custom port:
 
 ```bash
 yara server --port 8080
 YARA_SERVER_ADDR=localhost:8080 yara --tasks tasks.yaml
 ```
 
+## Surviving long runs
+
+Loops hit walls. Yara waits out Claude usage limits (`--quota-wait`, on by default — pass `--quota-wait=false` to disable), retries transient failures, and runs a watchdog that reaps stuck or runaway processes so one bad task can't hang the run.
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

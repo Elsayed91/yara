@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/Elsayed91/yara/internal/config"
@@ -214,5 +215,90 @@ func TestBuildDeferredKey(t *testing.T) {
 				t.Errorf("buildDeferredKey = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestWriteDeferredState_NoTornReads verifies that a reader concurrent with a
+// stream of writes never observes a half-written (torn) file. With a
+// truncate-in-place write, a reader could catch the file mid-write, fail to
+// parse it, and silently fall back to empty state — wiping every task's defer
+// count. The atomic temp-file + rename write makes that impossible: a read
+// always sees a complete prior version. Run with -race for full effect.
+func TestWriteDeferredState_NoTornReads(t *testing.T) {
+	dir := t.TempDir()
+
+	// Seed one entry so any "empty" read after this point is a torn read,
+	// not a legitimately-empty initial state.
+	seed := DeferredState{Tasks: map[string]DeferredEntry{
+		"yaml:seed": {Count: 1, Last: "2025-01-01T00:00:00.000Z", Title: "seed"},
+	}}
+	if err := writeDeferredState(dir, seed); err != nil {
+		t.Fatalf("seed write: %v", err)
+	}
+
+	const iterations = 200
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Writer: continually rewrites the file with a growing entry.
+	go func() {
+		defer wg.Done()
+		for i := 0; i < iterations; i++ {
+			state := DeferredState{Tasks: map[string]DeferredEntry{
+				"yaml:seed": {Count: i + 1, Last: "2025-01-01T00:00:00.000Z", Title: "seed"},
+			}}
+			if err := writeDeferredState(dir, state); err != nil {
+				t.Errorf("write %d: %v", i, err)
+				return
+			}
+		}
+	}()
+
+	// Reader: must never see an empty/torn state once the seed exists.
+	go func() {
+		defer wg.Done()
+		for i := 0; i < iterations; i++ {
+			state := LoadDeferredState(dir)
+			if _, ok := state.Tasks["yaml:seed"]; !ok {
+				t.Errorf("read %d observed torn/empty state: %+v", i, state.Tasks)
+				return
+			}
+		}
+	}()
+
+	wg.Wait()
+}
+
+// TestRecordDeferredTask_ConcurrentNoLostUpdates verifies that concurrent
+// record calls against the same key do not lose increments. Each call is a
+// load→increment→write cycle; without the cross-process lock these interleave
+// and the final count comes out lower than the number of calls. The flock in
+// acquireDeferredLock serializes the cycle (it is exclusive per open-file
+// description, so it also serializes goroutines within one process). Run with
+// -race for full effect.
+func TestRecordDeferredTask_ConcurrentNoLostUpdates(t *testing.T) {
+	dir := t.TempDir()
+	task := tasks.Task{ID: "race", Title: "Race task"}
+
+	const n = 50
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			if _, err := RecordDeferredTask(tasks.TaskSourceYAML, task, dir, ""); err != nil {
+				t.Errorf("RecordDeferredTask: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	state := LoadDeferredState(dir)
+	entry, ok := state.Tasks["yaml:race"]
+	if !ok {
+		t.Fatal("expected entry for key yaml:race")
+	}
+	if entry.Count != n {
+		t.Errorf("count = %d, want %d (lost updates from unsynchronized read-modify-write)", entry.Count, n)
 	}
 }

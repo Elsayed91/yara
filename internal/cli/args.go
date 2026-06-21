@@ -31,9 +31,8 @@ type ParseResult struct {
 func CreateCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "yara [task]",
-		Short: "Autonomous AI Coding Loop - Supports Claude Code, OpenCode, Codex, Cursor, Qwen-Code, Factory Droid and GitHub Copilot",
-		Long: `Autonomous AI Coding Loop - Supports Claude Code, OpenCode, Codex, Cursor,
-Qwen-Code, Factory Droid and GitHub Copilot
+		Short: "Autonomous AI coding loop, powered by Claude Code",
+		Long: `Autonomous AI coding loop, powered by Claude Code.
 
 Arguments:
   task    Single task to execute (brownfield mode)`,
@@ -57,6 +56,8 @@ Arguments:
 	cmd.Flags().Bool("config", false, "Show current configuration")
 	cmd.Flags().String("add-rule", "", "Add a rule to config")
 	cmd.Flags().Bool("claude", false, "Use Claude Code (default)")
+	// Demoted engines: registered + still wired, but hidden from help and
+	// rejected at selection (see engine.CheckEngineEnabled). Unhide to re-add.
 	cmd.Flags().Bool("ccs", false, "Use Claude Code via CCS (work profile)")
 	cmd.Flags().Bool("opencode", false, "Use OpenCode")
 	cmd.Flags().Bool("cursor", false, "Use Cursor Agent")
@@ -65,11 +66,14 @@ Arguments:
 	cmd.Flags().Bool("droid", false, "Use Factory Droid")
 	cmd.Flags().Bool("copilot", false, "Use GitHub Copilot")
 	cmd.Flags().Bool("gemini", false, "Use Gemini CLI")
+	for _, name := range []string{"ccs", "opencode", "cursor", "codex", "qwen", "droid", "copilot", "gemini"} {
+		_ = cmd.Flags().MarkHidden(name)
+	}
 	cmd.Flags().Bool("dry-run", false, "Show what would be done without executing")
 	cmd.Flags().String("max-iterations", "0", "Maximum iterations (0 = unlimited)")
 	cmd.Flags().String("max-retries", "3", "Maximum retries per task")
 	cmd.Flags().String("retry-delay", "5", "Delay between retries in seconds")
-	cmd.Flags().Bool("quota-wait", false, "Wait indefinitely on provider quota/rate-limit errors (bypasses --max-retries for quota errors only)")
+	cmd.Flags().Bool("quota-wait", true, "Wait indefinitely on provider quota/rate-limit errors (bypasses --max-retries for quota errors only). Pass --quota-wait=false to disable.")
 	cmd.Flags().String("quota-check-interval", "1800", "Seconds between quota-wait retries (default: 1800 = 30 minutes)")
 	cmd.Flags().Bool("parallel", false, "Run tasks in parallel using worktrees")
 	cmd.Flags().Bool("all", false, "Remove all worktrees (for clean-worktrees command)")

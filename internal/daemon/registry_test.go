@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -240,6 +241,28 @@ func TestRegistry_SendCommand(t *testing.T) {
 		}
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("timed out waiting for command")
+	}
+}
+
+func TestRegistry_SendCommandCloseRace(_ *testing.T) {
+	// SendCommand must not panic with "send on closed channel" when the command
+	// channel is closed concurrently — the dashboard sending a command (stop/pause)
+	// while the loop disconnects and the WS teardown closes the channel. Run -race.
+	for i := 0; i < 200; i++ {
+		reg := NewRegistry()
+		reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning})
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = reg.SendCommand("loop-1", CmdStop)
+		}()
+		go func() {
+			defer wg.Done()
+			reg.CloseCommandChan("loop-1")
+		}()
+		wg.Wait()
 	}
 }
 

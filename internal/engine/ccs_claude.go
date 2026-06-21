@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"runtime"
 	"strings"
 )
 
@@ -22,7 +23,7 @@ func NewCcsClaudeEngine() *CcsClaudeEngine {
 }
 
 // buildArgs constructs the CLI arguments for a CCS Claude Code invocation.
-// Returns the args slice and optional stdin content (used on Windows).
+// Returns the args slice and optional stdin content.
 func (c *CcsClaudeEngine) buildArgs(prompt string, options *EngineOptions) (args []string, stdinContent string) {
 	args = []string{"claude", "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"}
 
@@ -33,9 +34,12 @@ func (c *CcsClaudeEngine) buildArgs(prompt string, options *EngineOptions) (args
 		args = append(args, options.EngineArgs...)
 	}
 
-	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
-	args = append(args, "-p")
-	stdinContent = prompt
+	if runtime.GOOS == "windows" || len(prompt) > stdinPromptThreshold {
+		args = append(args, "-p")
+		stdinContent = prompt
+	} else {
+		args = append(args, "-p", prompt)
+	}
 
 	return args, stdinContent
 }

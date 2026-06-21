@@ -10,7 +10,7 @@ import { eventPayload } from '../../types/events';
 import type { TaskGroup } from './TaskCard';
 import { HumanInteractionPanel } from './HumanInteractionPanel';
 import { GuidanceInput } from './GuidanceInput';
-import { fmtDur, fmtCost, fmtTokens } from './MetricsTab';
+import { fmtDur, fmtCost, fmtTokens } from './MetricsTab.utils';
 
 /* ── Props ─────────────────────────────────────────────────────── */
 
@@ -40,17 +40,24 @@ interface Props {
 
 /* ── State tone map ────────────────────────────────────────────── */
 
-const STATE_META: Record<
-  string,
-  { label: string; tone: string; dot: string; pulse: boolean }
-> = {
+const STATE_META: Record<string, { label: string; tone: string; dot: string; pulse: boolean }> = {
   running: { label: 'Running', tone: 'text-primary', dot: 'bg-primary', pulse: true },
-  paused: { label: 'Paused', tone: 'text-on-surface-variant', dot: 'bg-on-surface-variant', pulse: false },
+  paused: {
+    label: 'Paused',
+    tone: 'text-on-surface-variant',
+    dot: 'bg-on-surface-variant',
+    pulse: false,
+  },
   stopped: { label: 'Stopped', tone: 'text-warning', dot: 'bg-warning', pulse: false },
   completed: { label: 'Complete', tone: 'text-success', dot: 'bg-success', pulse: false },
   failed: { label: 'Failed', tone: 'text-error', dot: 'bg-error', pulse: false },
   waiting_human: { label: 'Needs input', tone: 'text-warning', dot: 'bg-warning', pulse: true },
-  pending: { label: 'Idle', tone: 'text-on-surface-variant/60', dot: 'bg-outline-variant', pulse: false },
+  pending: {
+    label: 'Idle',
+    tone: 'text-on-surface-variant/60',
+    dot: 'bg-outline-variant',
+    pulse: false,
+  },
 };
 
 /* ── Component ─────────────────────────────────────────────────── */
@@ -65,12 +72,10 @@ export function OverviewV3Tab({
   onNavigateToTasks,
 }: Props) {
   const loopActive =
-    loop?.state === 'running' ||
-    loop?.state === 'paused' ||
-    loop?.state === 'waiting_human';
+    loop?.state === 'running' || loop?.state === 'paused' || loop?.state === 'waiting_human';
 
   // Live-ticking wall clock.
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!loopActive) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -85,7 +90,7 @@ export function OverviewV3Tab({
         ? new Date(loop.disconnectedAt).getTime()
         : now;
     return end - start;
-  }, [loop?.registeredAt, loop?.disconnectedAt, loopActive, now]);
+  }, [loop, loopActive, now]);
 
   // Resolve the task to headline: the running one, else the last-touched.
   const headlineTask = useMemo<TaskGroup | undefined>(() => {
@@ -135,7 +140,7 @@ export function OverviewV3Tab({
     });
 
     let cost = sessionCost > 0 ? sessionCost : aggCost;
-    if (cost <= 0 && (loop?.costUSD ?? 0) > 0) cost = loop!.costUSD;
+    if (cost <= 0 && (loop?.costUSD ?? 0) > 0) cost = loop?.costUSD ?? 0;
     if (cost <= 0 && input + output > 0) {
       cost = (input * 3 + output * 15) / 1_000_000;
     }
@@ -153,21 +158,17 @@ export function OverviewV3Tab({
       toolCalls: tools.reduce((s, t) => s + t.count, 0),
       fastest: durations.length ? Math.min(...durations) : 0,
       slowest: durations.length ? Math.max(...durations) : 0,
-      avgDur: durations.length
-        ? durations.reduce((s, d) => s + d, 0) / durations.length
-        : 0,
+      avgDur: durations.length ? durations.reduce((s, d) => s + d, 0) / durations.length : 0,
       // Newest first, cap at 12 rows.
       toolUseLog: toolUseLog.slice(-12).reverse(),
     };
-  }, [events, loop?.costUSD]);
+  }, [events, loop]);
 
   const stateKey = (loop?.state ?? 'pending') as keyof typeof STATE_META;
   const stateMeta = STATE_META[stateKey] ?? STATE_META.pending;
 
   const terminal =
-    loop?.state === 'completed' ||
-    loop?.state === 'stopped' ||
-    loop?.state === 'failed';
+    loop?.state === 'completed' || loop?.state === 'stopped' || loop?.state === 'failed';
 
   const projectPath = loop?.projectDir ?? loop?.projectName ?? '';
   const projectLabel = loop?.projectName ?? projectPath.split('/').pop() ?? '';
@@ -198,15 +199,23 @@ export function OverviewV3Tab({
             </span>,
             loop?.mode ? <span key="m">{loop.mode}</span> : null,
             loop?.engine ? <span key="e">{loop.engine}</span> : null,
-            <span key="id" className="tabular-nums">{shortId}</span>,
+            <span key="id" className="tabular-nums">
+              {shortId}
+            </span>,
           ]}
         />
         <MetaRow
           items={[
-            <span key="t" className={loopActive ? 'text-on-surface/75 tabular-nums' : 'tabular-nums'}>
+            <span
+              key="t"
+              className={loopActive ? 'text-on-surface/75 tabular-nums' : 'tabular-nums'}
+            >
               {elapsed > 0 ? fmtDur(elapsed) : '—'}
             </span>,
-            <span key="c" className={`tabular-nums ${metrics.cost > 0 ? 'text-on-surface/75' : ''}`}>
+            <span
+              key="c"
+              className={`tabular-nums ${metrics.cost > 0 ? 'text-on-surface/75' : ''}`}
+            >
               {fmtCost(metrics.cost)}
             </span>,
           ]}
@@ -269,7 +278,7 @@ export function OverviewV3Tab({
           <h1 className="font-light text-[2rem] md:text-[2.75rem] lg:text-[3rem] leading-[1.05] tracking-[-0.02em] text-on-surface max-w-[28ch]">
             {terminal
               ? terminalHeadline(loop, progressStats, elapsed)
-              : headlineTask?.title ?? projectLabel ?? 'Ready'}
+              : (headlineTask?.title ?? projectLabel ?? 'Ready')}
           </h1>
 
           {projectLabel && (
@@ -291,9 +300,7 @@ export function OverviewV3Tab({
         {/* Swiss page number — done / total */}
         <div className="col-span-12 md:col-span-4 flex md:block items-baseline md:text-right">
           <div className="font-mono font-light tabular-nums leading-none text-5xl md:text-6xl lg:text-7xl">
-            <span className="text-on-surface">
-              {String(progressStats.done).padStart(2, '0')}
-            </span>
+            <span className="text-on-surface">{String(progressStats.done).padStart(2, '0')}</span>
             <span className="text-on-surface-variant/25">/</span>
             <span className="text-on-surface-variant/45">
               {String(progressStats.effectiveTotal).padStart(2, '0')}
@@ -317,13 +324,16 @@ export function OverviewV3Tab({
       <div className="grid grid-cols-12 gap-10 mt-16">
         {/* Telemetry + Tool signature */}
         <section className="col-span-12 lg:col-span-7">
-          <SectionHeader label="Telemetry" trailing={
-            metrics.toolCalls > 0 ? (
-              <span className="text-[0.6875rem] font-mono text-on-surface-variant/40 tabular-nums">
-                {metrics.toolCalls} calls
-              </span>
-            ) : null
-          } />
+          <SectionHeader
+            label="Telemetry"
+            trailing={
+              metrics.toolCalls > 0 ? (
+                <span className="text-[0.6875rem] font-mono text-on-surface-variant/40 tabular-nums">
+                  {metrics.toolCalls} calls
+                </span>
+              ) : null
+            }
+          />
 
           {metrics.toolUseLog.length === 0 ? (
             <div className="mt-5 py-10 text-[0.6875rem] font-mono uppercase tracking-[0.14em] text-on-surface-variant/30">
@@ -339,15 +349,7 @@ export function OverviewV3Tab({
                     opacity: 1 - Math.min(0.55, i * 0.06),
                   }}
                 >
-                  <span
-                    className={
-                      i === 0
-                        ? 'text-primary'
-                        : 'text-on-surface-variant/30'
-                    }
-                  >
-                    ▸
-                  </span>
+                  <span className={i === 0 ? 'text-primary' : 'text-on-surface-variant/30'}>▸</span>
                   <span
                     className={`truncate ${
                       i === 0 ? 'text-primary' : 'text-on-surface-variant/70'
@@ -399,12 +401,8 @@ export function OverviewV3Tab({
                 changeSummary.filesChanged > 0 ? (
                   <>
                     <span className="text-on-surface">{changeSummary.filesChanged}</span>
-                    <span className="text-success/75 ml-2">
-                      +{changeSummary.insertions}
-                    </span>
-                    <span className="text-error/75 ml-1.5">
-                      −{changeSummary.deletions}
-                    </span>
+                    <span className="text-success/75 ml-2">+{changeSummary.insertions}</span>
+                    <span className="text-error/75 ml-1.5">−{changeSummary.deletions}</span>
                   </>
                 ) : (
                   '—'
@@ -429,9 +427,7 @@ export function OverviewV3Tab({
             {loop?.state === 'waiting_human' && (
               <li className="flex items-start gap-4 pl-4 border-l-[2px] border-warning/50">
                 <div className="flex-1">
-                  <div className="text-sm text-on-surface">
-                    Loop is waiting for human input
-                  </div>
+                  <div className="text-sm text-on-surface">Loop is waiting for human input</div>
                   <div className="text-[0.6875rem] font-mono uppercase tracking-[0.14em] text-on-surface-variant/45 mt-1">
                     Respond below to continue
                   </div>
@@ -485,8 +481,7 @@ export function OverviewV3Tab({
       <div
         className="mt-16 pt-10"
         style={{
-          borderTop:
-            '1px solid color-mix(in srgb, var(--color-outline-variant) 12%, transparent)',
+          borderTop: '1px solid color-mix(in srgb, var(--color-outline-variant) 12%, transparent)',
         }}
       >
         <GuidanceInput loopId={id} events={events} loopState={loop?.state} />
@@ -520,13 +515,7 @@ function MetaRow({ items }: { items: (React.ReactNode | null)[] }) {
   );
 }
 
-function SectionHeader({
-  label,
-  trailing,
-}: {
-  label: string;
-  trailing?: React.ReactNode;
-}) {
+function SectionHeader({ label, trailing }: { label: string; trailing?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3">
       <div className="text-[0.6875rem] font-mono uppercase tracking-[0.14em] text-on-surface-variant/45 shrink-0">
@@ -538,15 +527,7 @@ function SectionHeader({
   );
 }
 
-function Vital({
-  label,
-  value,
-  dim,
-}: {
-  label: string;
-  value: React.ReactNode;
-  dim?: boolean;
-}) {
+function Vital({ label, value, dim }: { label: string; value: React.ReactNode; dim?: boolean }) {
   return (
     <>
       <dt className="text-on-surface-variant/45 uppercase tracking-[0.1em] text-[0.6875rem]">
@@ -587,7 +568,7 @@ function PipelineRail({
   // completed tasks (e.g. loop joined mid-flight), backfill the missing
   // leading slots with synthetic "completed" markers so the rail matches
   // the authoritative counts in the footer.
-  const slots: ({ status: TaskGroup['status']; task: TaskGroup | null })[] = useMemo(() => {
+  const slots: { status: TaskGroup['status']; task: TaskGroup | null }[] = useMemo(() => {
     const byIter = new Map<number, TaskGroup>();
     for (const t of tasks) byIter.set(t.iteration, t);
     const eventDone = tasks.filter((t) => t.status === 'completed').length;
@@ -619,7 +600,10 @@ function PipelineRail({
   const doneCount = progressStats.done;
   const runningCount = progressStats.running;
   const failedCount = progressStats.failed;
-  const pendingCount = Math.max(0, progressStats.effectiveTotal - doneCount - runningCount - failedCount);
+  const pendingCount = Math.max(
+    0,
+    progressStats.effectiveTotal - doneCount - runningCount - failedCount,
+  );
 
   return (
     <div>
@@ -649,7 +633,9 @@ function PipelineRail({
                 isHovered ? 'opacity-100' : ''
               } cursor-pointer hover:opacity-80`}
               aria-label={
-                task ? `Task ${task.iteration}: ${task.title} — ${status}` : `Task ${i + 1}: ${status}`
+                task
+                  ? `Task ${task.iteration}: ${task.title} — ${status}`
+                  : `Task ${i + 1}: ${status}`
               }
               title={task ? `#${task.iteration} · ${task.title}` : `Task ${i + 1} · ${status}`}
             />
@@ -668,18 +654,24 @@ function PipelineRail({
           <>
             <span>
               <span className="text-on-surface">{doneCount}</span>{' '}
-              <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">complete</span>
+              <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">
+                complete
+              </span>
             </span>
             {runningCount > 0 && (
               <span>
                 <span className="text-primary">{runningCount}</span>{' '}
-                <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">running</span>
+                <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">
+                  running
+                </span>
               </span>
             )}
             {failedCount > 0 && (
               <span>
                 <span className="text-error">{failedCount}</span>{' '}
-                <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">failed</span>
+                <span className="text-on-surface-variant/45 uppercase tracking-[0.1em]">
+                  failed
+                </span>
               </span>
             )}
             <span>
@@ -713,9 +705,7 @@ function ToolHistogram({ tools }: { tools: { name: string; count: number }[] }) 
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <span className="text-right tabular-nums text-on-surface-variant/60">
-              {t.count}
-            </span>
+            <span className="text-right tabular-nums text-on-surface-variant/60">{t.count}</span>
           </div>
         );
       })}

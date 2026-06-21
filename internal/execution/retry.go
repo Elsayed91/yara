@@ -104,7 +104,16 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 	quotaWaitEnabled := opts.QuotaWait && opts.IsQuotaError != nil
 	quotaIntervalMs := int(retryOptQuotaCheckInterval(opts) * 1000)
 
-	for attempt := 1; attempt <= opts.MaxRetries; attempt++ {
+	// MaxRetries is the attempt count, not a retry count. <=0 means "run once,
+	// no retries" — never "don't run at all". The CLI floors its flag to 3, but
+	// a profile/task file can set 0 directly (run.go applies file config raw),
+	// which would otherwise skip the engine and fail every task.
+	maxRetries := opts.MaxRetries
+	if maxRetries < 1 {
+		maxRetries = 1
+	}
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
 		result, err := fn()
 		if err == nil {
 			return result, nil
@@ -126,7 +135,7 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 			continue
 		}
 
-		if attempt < opts.MaxRetries {
+		if attempt < maxRetries {
 			// Calculate delay with exponential backoff
 			var delayMs int
 			if exponentialBackoff {
@@ -136,7 +145,7 @@ func WithRetry[T any](fn func() (T, error), opts RetryOptions) (T, error) {
 			}
 
 			delaySecs := fmt.Sprintf("%.1f", float64(delayMs)/1000)
-			ui.LogWarn(fmt.Sprintf("Attempt %d/%d failed: %s", attempt, opts.MaxRetries, errorMsg))
+			ui.LogWarn(fmt.Sprintf("Attempt %d/%d failed: %s", attempt, maxRetries, errorMsg))
 			if opts.OnRetry != nil {
 				opts.OnRetry(attempt, errorMsg, delayMs)
 			}

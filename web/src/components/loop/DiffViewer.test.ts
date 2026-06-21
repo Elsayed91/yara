@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDiff } from './DiffViewer';
+import { parseDiff } from './DiffViewer.utils';
 
 describe('parseDiff', () => {
   it('returns empty array for empty string', () => {
@@ -79,7 +79,7 @@ index abc1234..def5678 100644
     expect(hunk.lines[0].type).toBe('hunk-header');
     // Context line
     expect(hunk.lines[1].type).toBe('context');
-    expect(hunk.lines[1].content).toBe('import { start } from \'./start\';');
+    expect(hunk.lines[1].content).toBe("import { start } from './start';");
     // Deletion
     expect(hunk.lines[2].type).toBe('deletion');
     expect(hunk.lines[2].content).toBe('const port = 3000;');
@@ -108,7 +108,7 @@ index abc1234..def5678 100644
  line seven`;
 
     const files = parseDiff(raw);
-    const lines = files[0].hunks[0].lines.filter(l => l.type !== 'hunk-header');
+    const lines = files[0].hunks[0].lines.filter((l) => l.type !== 'hunk-header');
 
     // 3 context lines at start: oldLine 1,2,3 / newLine 1,2,3
     expect(lines[0]).toMatchObject({ type: 'context', oldLine: 1, newLine: 1 });
@@ -189,7 +189,7 @@ index abc1234..def5678 100644
 
     // The trailing newline from template literal creates an empty "" line at the end of the hunk.
     const files = parseDiff(raw);
-    const hunkLines = files[0].hunks[0].lines.filter(l => l.type !== 'hunk-header');
+    const hunkLines = files[0].hunks[0].lines.filter((l) => l.type !== 'hunk-header');
     // No blank/empty lines should appear as context
     for (const l of hunkLines) {
       if (l.type === 'context') {
@@ -210,7 +210,7 @@ index abc1234..def5678 100644
  const also_kept = true;`;
 
     const files = parseDiff(raw);
-    const contextLines = files[0].hunks[0].lines.filter(l => l.type === 'context');
+    const contextLines = files[0].hunks[0].lines.filter((l) => l.type === 'context');
     expect(contextLines).toHaveLength(2);
     expect(contextLines[0].content).toBe('const kept = true;');
     expect(contextLines[1].content).toBe('const also_kept = true;');
@@ -254,7 +254,7 @@ index abc1234..def5678 100644
     expect(hunk.header).toContain('@@ -10,5 +10,7 @@');
 
     // Line numbers should start from 10 (as specified in the hunk header)
-    const contentLines = hunk.lines.filter(l => l.type !== 'hunk-header');
+    const contentLines = hunk.lines.filter((l) => l.type !== 'hunk-header');
     expect(contentLines[0]).toMatchObject({ type: 'context', oldLine: 10, newLine: 10 });
   });
 
@@ -272,7 +272,7 @@ similarity index 95%
     expect(files).toHaveLength(1);
     // Only one hunk, and metadata lines like "similarity index" should not appear
     expect(files[0].hunks).toHaveLength(1);
-    const allContent = files[0].hunks[0].lines.map(l => l.content);
+    const allContent = files[0].hunks[0].lines.map((l) => l.content);
     expect(allContent.join('\n')).not.toContain('similarity');
   });
 

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"runtime"
 	"strings"
 )
 
@@ -19,8 +20,12 @@ func NewClaudeEngine() *ClaudeEngine {
 	}
 }
 
+// stdinPromptThreshold is the prompt size above which we switch from CLI
+// argument to stdin delivery. macOS ARG_MAX is ~1MB; we use 256KB to be safe.
+const stdinPromptThreshold = 256 * 1024
+
 // buildArgs constructs the CLI arguments for a Claude Code invocation.
-// Returns the args slice and optional stdin content (used on Windows).
+// Returns the args slice and optional stdin content.
 func (c *ClaudeEngine) buildArgs(prompt string, options *EngineOptions) (args []string, stdinContent string) {
 	args = []string{"--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"}
 
@@ -31,10 +36,16 @@ func (c *ClaudeEngine) buildArgs(prompt string, options *EngineOptions) (args []
 		args = append(args, options.EngineArgs...)
 	}
 
-	// Always pass prompt via stdin to avoid ARG_MAX limits on all platforms.
-	// Claude reads the prompt from stdin when -p is used without an argument.
-	args = append(args, "-p")
-	stdinContent = prompt
+	// Pass prompt as CLI argument when possible — stdin mode can cause Claude
+	// to hang after completing (process stays alive, blocking pipe readers).
+	// Fall back to stdin only on Windows (cmd.exe arg issues) or for very
+	// large prompts that would exceed ARG_MAX.
+	if runtime.GOOS == "windows" || len(prompt) > stdinPromptThreshold {
+		args = append(args, "-p")
+		stdinContent = prompt
+	} else {
+		args = append(args, "-p", prompt)
+	}
 
 	return args, stdinContent
 }

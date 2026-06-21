@@ -254,6 +254,9 @@ func RunLoop(workDir string, options config.RuntimeOptions) error {
 	resolvedHooks := hooks.ResolveLoopHooks(profileHooks, loopConfig.Hooks)
 
 	// Check engine availability
+	if err := engine.CheckEngineEnabled(options.AIEngine); err != nil {
+		return err
+	}
 	eng, err := engine.CreateEngine(engine.AIEngineName(options.AIEngine))
 	if err != nil {
 		return fmt.Errorf("create engine: %w", err)

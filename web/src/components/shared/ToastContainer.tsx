@@ -42,7 +42,9 @@ export function ToastContainer() {
             className="ml-2 text-on-surface-variant/40 hover:text-on-surface-variant transition-colors"
             aria-label="Dismiss"
           >
-            <span className="material-symbols-outlined text-xs" aria-hidden="true">close</span>
+            <span className="material-symbols-outlined text-xs" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
       ))}

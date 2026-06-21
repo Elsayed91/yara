@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isUnifiedDiff, langFromPath } from './RichContent';
+import { isUnifiedDiff, langFromPath } from './RichContent.utils';
 
 describe('isUnifiedDiff', () => {
   it('returns true for valid unified diff', () => {

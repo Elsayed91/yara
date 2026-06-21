@@ -65,7 +65,7 @@ export function KeyboardHelp({ open, onClose }: { open: boolean; onClose: () => 
       const panel = panelRef.current;
       if (!panel) return;
       const focusable = panel.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
       );
       if (focusable.length === 0) {
         e.preventDefault();
@@ -83,7 +83,7 @@ export function KeyboardHelp({ open, onClose }: { open: boolean; onClose: () => 
         first.focus();
       }
     },
-    [onClose]
+    [onClose],
   );
 
   if (!open) return null;
@@ -115,7 +115,9 @@ export function KeyboardHelp({ open, onClose }: { open: boolean; onClose: () => 
             className="p-1 text-on-surface-variant/50 hover:text-on-surface-variant transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             aria-label="Close"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 

@@ -34,12 +34,20 @@ func TestCcsClaudeEngineBuildArgs(t *testing.T) {
 			}
 		}
 
-		// Prompt always passed via stdin to avoid ARG_MAX limits.
 		if !slices.Contains(args, "-p") {
 			t.Error("expected -p flag")
 		}
-		if stdin != "do something" {
-			t.Errorf("stdin = %q, want %q", stdin, "do something")
+		if runtime.GOOS != "windows" {
+			if stdin != "" {
+				t.Errorf("stdin = %q, want empty (prompt should be CLI arg)", stdin)
+			}
+			if !slices.Contains(args, "do something") {
+				t.Error("expected prompt as CLI argument")
+			}
+		} else {
+			if stdin != "do something" {
+				t.Errorf("stdin = %q, want %q", stdin, "do something")
+			}
 		}
 	})
 

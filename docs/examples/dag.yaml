@@ -1,0 +1,28 @@
+# Example: dag loop.
+#
+#   yara --tasks docs/examples/dag.yaml
+#
+# Tasks have ids and depends_on. The scheduler runs everything whose deps are done,
+# in waves. depends_on alone turns on dag mode — no config block needed.
+# A failed task blocks its descendants; unrelated branches keep going.
+#
+# Graph here:
+#   schema ──► api ──► ui
+#        └───► docs
+#   (api and docs both wait on schema; once schema is done they run in parallel)
+
+tasks:
+  - id: schema
+    title: "Design the DB schema for exports and write the migration"
+
+  - id: api
+    title: "Build the /export API endpoint on top of the schema"
+    depends_on: [schema]
+
+  - id: ui
+    title: "Build the export UI against the /export endpoint"
+    depends_on: [api]
+
+  - id: docs
+    title: "Document the export schema and endpoint"
+    depends_on: [schema]

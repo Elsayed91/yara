@@ -8,7 +8,13 @@ interface BreadcrumbProps {
   onProjectClick: () => void;
 }
 
-export const Header = memo(function Header({ breadcrumb, onBrandClick }: { breadcrumb?: BreadcrumbProps; onBrandClick?: () => void }) {
+export const Header = memo(function Header({
+  breadcrumb,
+  onBrandClick,
+}: {
+  breadcrumb?: BreadcrumbProps;
+  onBrandClick?: () => void;
+}) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
 
@@ -29,14 +35,18 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
   }, []);
 
   const toggleTheme = () => {
-    const resolved = theme === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-      : theme;
+    const resolved =
+      theme === 'system'
+        ? window.matchMedia('(prefers-color-scheme: light)').matches
+          ? 'light'
+          : 'dark'
+        : theme;
     setTheme(resolved === 'dark' ? 'light' : 'dark');
   };
 
   const themeIcon = theme === 'dark' ? 'dark_mode' : theme === 'light' ? 'light_mode' : 'routine';
-  const themeLabel = theme === 'light' ? 'Light mode (click for dark)' : 'Dark mode (click for light)';
+  const themeLabel =
+    theme === 'light' ? 'Light mode (click for dark)' : 'Dark mode (click for light)';
 
   return (
     <header
@@ -49,22 +59,33 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
           onClick={onBrandClick}
           className="flex flex-col items-center text-on-surface tracking-tight shrink-0 hover:text-primary transition-colors leading-none"
         >
-          <span className="material-symbols-outlined text-lg" aria-hidden="true">all_inclusive</span>
+          <span className="material-symbols-outlined text-lg" aria-hidden="true">
+            all_inclusive
+          </span>
           <span className="text-[8px] font-semibold uppercase tracking-widest">yara</span>
         </button>
 
         {/* Breadcrumb — when viewing a loop */}
         {breadcrumb && (
-          <nav className="flex items-center gap-2 text-sm min-w-0 overflow-hidden" aria-label="Breadcrumb">
-            <span className="text-on-surface-variant/15" aria-hidden="true">/</span>
+          <nav
+            className="flex items-center gap-2 text-sm min-w-0 overflow-hidden"
+            aria-label="Breadcrumb"
+          >
+            <span className="text-on-surface-variant/15" aria-hidden="true">
+              /
+            </span>
             <button
               onClick={breadcrumb.onProjectClick}
               className="text-on-surface-variant/50 hover:text-primary transition-colors font-mono text-xs truncate max-w-[150px]"
             >
               {breadcrumb.projectName || 'Projects'}
             </button>
-            <span className="text-on-surface-variant/15" aria-hidden="true">/</span>
-            <span className="text-on-surface/70 text-xs font-mono truncate">{breadcrumb.loopId}</span>
+            <span className="text-on-surface-variant/15" aria-hidden="true">
+              /
+            </span>
+            <span className="text-on-surface/70 text-xs font-mono truncate">
+              {breadcrumb.loopId}
+            </span>
           </nav>
         )}
       </div>
@@ -75,7 +96,9 @@ export const Header = memo(function Header({ breadcrumb, onBrandClick }: { bread
           aria-label={themeLabel}
           className="p-2 text-on-surface-variant hover:text-primary hover:bg-surface-container/50 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <span className="material-symbols-outlined" aria-hidden="true">{themeIcon}</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {themeIcon}
+          </span>
         </button>
       </div>
     </header>

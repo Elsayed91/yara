@@ -1,25 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/rest';
 import type { ProjectProfile } from '../../api/rest';
-
-/* ── Helpers ───────────────────────────────────────────────────── */
-
-export function maskWebhook(url?: string): string {
-  if (!url) return '';
-  try { return new URL(url).host; } catch { return url.slice(0, 24); }
-}
-
-export function fmtNum(v: number): string {
-  if (v >= 999_950) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1000) return `${(v / 1000).toFixed(0)}k`;
-  return String(v);
-}
-
-export function fmtCost(v: number): string {
-  if (v <= 0) return '$0.00';
-  if (v < 0.01) return `$${v.toFixed(4)}`;
-  return `$${v.toFixed(2)}`;
-}
+import { fmtCost, fmtNum, formatHookCommand, isHookActive, maskWebhook } from './ConfigTab.utils';
 
 /* ── Component ─────────────────────────────────────────────────── */
 
@@ -33,17 +15,33 @@ export function ConfigTab({
   currentTokensOut?: number;
 }) {
   const [profile, setProfile] = useState<ProjectProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Reset the fetch state when projectDir changes by adjusting state during
+  // render (storing the previous projectDir) instead of mirroring it into
+  // state from an effect. This keeps the effect free of synchronous setState
+  // calls that would trigger cascading renders.
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [prevProjectDir, setPrevProjectDir] = useState(projectDir);
+  if (prevProjectDir !== projectDir) {
+    setPrevProjectDir(projectDir);
+    setProfile(null);
+    setFetching(true);
+    setFetchError(null);
+  }
 
   useEffect(() => {
-    if (!projectDir) { setLoading(false); setError('No project directory'); return; }
-    setLoading(true);
-    api.getProjectProfile(projectDir)
+    if (!projectDir) return;
+    api
+      .getProjectProfile(projectDir)
       .then(setProfile)
-      .catch(() => setError('Could not load profile'))
-      .finally(() => setLoading(false));
+      .catch(() => setFetchError('Could not load profile'))
+      .finally(() => setFetching(false));
   }, [projectDir]);
+
+  const loading = projectDir ? fetching : false;
+  const error = projectDir ? fetchError : 'No project directory';
 
   if (loading) {
     return (
@@ -81,9 +79,10 @@ export function ConfigTab({
   const hitl = profile.hitl;
 
   const hasLimits = limits && (limits.maxCostPerSession != null || limits.maxCostPerTask != null);
-  const budgetPct = (hasLimits && limits!.maxCostPerSession != null && currentCost != null && currentCost > 0)
-    ? Math.min((currentCost / limits!.maxCostPerSession) * 100, 100)
-    : null;
+  const budgetPct =
+    hasLimits && limits!.maxCostPerSession != null && currentCost != null && currentCost > 0
+      ? Math.min((currentCost / limits!.maxCostPerSession) * 100, 100)
+      : null;
   const budgetOver = budgetPct != null && budgetPct >= 90;
 
   const integrations = [
@@ -91,7 +90,7 @@ export function ConfigTab({
     { name: 'Slack', url: profile.notifications?.slack_webhook },
     { name: 'Webhook', url: profile.notifications?.custom_webhook },
   ];
-  const connectedCount = integrations.filter(i => i.url).length;
+  const connectedCount = integrations.filter((i) => i.url).length;
 
   const hookEntries = [
     { key: 'pre_loop' as const, label: 'Pre-loop' },
@@ -101,15 +100,16 @@ export function ConfigTab({
     { key: 'post_loop' as const, label: 'Post-loop' },
     { key: 'on_failure' as const, label: 'On failure' },
   ];
-  const activeHookCount = hookEntries.filter(h => profile.hooks?.[h.key]).length;
+  const activeHookCount = hookEntries.filter((h) => isHookActive(profile.hooks?.[h.key])).length;
 
   return (
     <div className="flex-1 animate-entrance flex flex-col gap-5">
-
       {/* ══ Identity Strip ════════════════════════════════════════ */}
       <div className="flex items-baseline gap-3 flex-wrap pb-4 border-b border-outline-variant/10">
         <span className="text-2xl font-light text-on-surface tracking-tight">{engine}</span>
-        {model && <span className="text-[0.8125rem] font-mono text-on-surface-variant/50">{model}</span>}
+        {model && (
+          <span className="text-[0.8125rem] font-mono text-on-surface-variant/50">{model}</span>
+        )}
         <div className="flex items-center gap-2 ml-auto text-[0.6875rem] font-mono text-on-surface-variant/40">
           {[projectName, lang, framework].filter(Boolean).map((v, i) => (
             <span key={i}>{v}</span>
@@ -122,7 +122,6 @@ export function ConfigTab({
           Each panel is a self-contained ghost-bordered unit.
           Clear visual separation. Scannable at a glance.      */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-
         {/* ── Limits ──────────────────────────────────────────── */}
         <Panel>
           <PanelHead label="Limits" />
@@ -147,8 +146,12 @@ export function ConfigTab({
                 {budgetPct != null && (
                   <div className="mt-2.5 pt-2.5 border-t border-outline-variant/10">
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[0.5625rem] font-mono text-on-surface-variant/40 uppercase tracking-wider">Budget used</span>
-                      <span className={`text-[0.625rem] font-mono tabular-nums ${budgetOver ? 'text-warning' : 'text-on-surface-variant/50'}`}>
+                      <span className="text-[0.5625rem] font-mono text-on-surface-variant/40 uppercase tracking-wider">
+                        Budget used
+                      </span>
+                      <span
+                        className={`text-[0.625rem] font-mono tabular-nums ${budgetOver ? 'text-warning' : 'text-on-surface-variant/50'}`}
+                      >
                         {fmtCost(currentCost ?? 0)} / {fmtCost(limits!.maxCostPerSession!)}
                       </span>
                     </div>
@@ -162,7 +165,9 @@ export function ConfigTab({
                         }}
                       />
                     </div>
-                    <span className={`text-[0.625rem] font-mono tabular-nums mt-1 block ${budgetOver ? 'text-warning' : 'text-on-surface-variant/35'}`}>
+                    <span
+                      className={`text-[0.625rem] font-mono tabular-nums mt-1 block ${budgetOver ? 'text-warning' : 'text-on-surface-variant/35'}`}
+                    >
                       {budgetPct.toFixed(0)}%
                     </span>
                   </div>
@@ -176,15 +181,27 @@ export function ConfigTab({
 
         {/* ── Connections ─────────────────────────────────────── */}
         <Panel>
-          <PanelHead label="Connections" right={connectedCount > 0 ? `${connectedCount}` : undefined} />
+          <PanelHead
+            label="Connections"
+            right={connectedCount > 0 ? `${connectedCount}` : undefined}
+          />
           <div className="px-4 pb-3">
             <div className="space-y-1.5">
               {integrations.map(({ name, url }) => (
                 <div key={name} className="flex items-center gap-2 text-[0.6875rem] font-mono">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${url ? 'bg-success/60' : 'bg-outline-variant/20'}`} />
-                  <span className={url ? 'text-on-surface/80' : 'text-on-surface-variant/30'}>{name}</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${url ? 'bg-success/60' : 'bg-outline-variant/20'}`}
+                  />
+                  <span className={url ? 'text-on-surface/80' : 'text-on-surface-variant/30'}>
+                    {name}
+                  </span>
                   {url && (
-                    <span className="text-[0.625rem] text-on-surface-variant/35 ml-auto truncate" title={url}>{maskWebhook(url)}</span>
+                    <span
+                      className="text-[0.625rem] text-on-surface-variant/35 ml-auto truncate"
+                      title={url}
+                    >
+                      {maskWebhook(url)}
+                    </span>
                   )}
                 </div>
               ))}
@@ -200,22 +217,35 @@ export function ConfigTab({
             {hitl && hitl.enabled ? (
               <div className="space-y-0.5 text-[0.6875rem] font-mono">
                 <Row label="Status" value="Active" accent="text-success/70" />
-                {hitl.default_timeout > 0 && <Row label="Timeout" value={`${hitl.default_timeout}s`} />}
-                {hitl.checkin_interval > 0 && <Row label="Check-in" value={`${hitl.checkin_interval}m`} />}
+                {hitl.default_timeout > 0 && (
+                  <Row label="Timeout" value={`${hitl.default_timeout}s`} />
+                )}
+                {hitl.checkin_interval > 0 && (
+                  <Row label="Check-in" value={`${hitl.checkin_interval}m`} />
+                )}
                 <Row label="Questions" value={hitl.agent_questions ? 'Yes' : 'No'} />
                 {(hitl.approval_gates?.length ?? 0) > 0 && (
                   <div className="mt-2 pt-2 border-t border-outline-variant/10 space-y-0.5">
-                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">Gates</span>
+                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">
+                      Gates
+                    </span>
                     {hitl.approval_gates!.map((g, i) => (
-                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">{g.name} <span className="text-on-surface-variant/25">→</span> {g.trigger}</div>
+                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">
+                        {g.name} <span className="text-on-surface-variant/25">→</span> {g.trigger}
+                      </div>
                     ))}
                   </div>
                 )}
                 {(hitl.escalation_chain?.length ?? 0) > 0 && (
                   <div className="mt-2 pt-2 border-t border-outline-variant/10 space-y-0.5">
-                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">Escalation</span>
+                    <span className="text-[0.5625rem] font-mono text-on-surface-variant/35 uppercase tracking-wider">
+                      Escalation
+                    </span>
                     {hitl.escalation_chain!.map((s, i) => (
-                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">{s.channel} <span className="text-on-surface-variant/25">@</span> {s.delay_minutes}m</div>
+                      <div key={i} className="text-[0.625rem] text-on-surface-variant/50">
+                        {s.channel} <span className="text-on-surface-variant/25">@</span>{' '}
+                        {s.delay_minutes}m
+                      </div>
                     ))}
                   </div>
                 )}
@@ -228,19 +258,32 @@ export function ConfigTab({
 
         {/* ── Hooks ───────────────────────────────────────────── */}
         <Panel>
-          <PanelHead label="Hooks" right={activeHookCount > 0 ? `${activeHookCount}/6` : undefined} />
+          <PanelHead
+            label="Hooks"
+            right={activeHookCount > 0 ? `${activeHookCount}/6` : undefined}
+          />
           <div className="px-4 pb-3">
             {activeHookCount > 0 ? (
               <div className="space-y-1">
                 {hookEntries.map(({ key, label }) => {
                   const cmd = profile.hooks?.[key];
+                  const active = isHookActive(cmd);
                   return (
                     <div key={key} className="flex items-center gap-2 text-[0.6875rem] font-mono">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cmd ? 'bg-primary/50' : 'bg-outline-variant/20'}`} />
-                      <span className={cmd ? 'text-on-surface/70' : 'text-on-surface-variant/30'}>{label}</span>
-                      {cmd && (
-                        <span className="text-[0.5625rem] text-on-surface-variant/30 ml-auto truncate font-mono" title={cmd}>
-                          {cmd.split('/').pop()?.slice(0, 16) ?? 'script'}
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? 'bg-primary/50' : 'bg-outline-variant/20'}`}
+                      />
+                      <span
+                        className={active ? 'text-on-surface/70' : 'text-on-surface-variant/30'}
+                      >
+                        {label}
+                      </span>
+                      {active && (
+                        <span
+                          className="text-[0.5625rem] text-on-surface-variant/30 ml-auto truncate font-mono"
+                          title={Array.isArray(cmd) ? cmd.join('; ') : cmd}
+                        >
+                          {formatHookCommand(cmd)}
                         </span>
                       )}
                     </div>
@@ -259,13 +302,20 @@ export function ConfigTab({
           Two columns when both exist, single column otherwise.
           Each in its own bordered container for separation.     */}
       {(rules.length > 0 || boundaries.length > 0) && (
-        <div className={`grid gap-4 ${rules.length > 0 && boundaries.length > 0 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
+        <div
+          className={`grid gap-4 ${rules.length > 0 && boundaries.length > 0 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}
+        >
           {rules.length > 0 && (
             <Panel>
               <PanelHead label="Rules" right={`${rules.length}`} />
               <div className="px-4 pb-3 space-y-1">
                 {rules.map((rule, i) => (
-                  <div key={i} className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5">{rule}</div>
+                  <div
+                    key={i}
+                    className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5"
+                  >
+                    {rule}
+                  </div>
                 ))}
               </div>
             </Panel>
@@ -275,7 +325,12 @@ export function ConfigTab({
               <PanelHead label="Boundaries" right={`${boundaries.length}`} />
               <div className="px-4 pb-3 space-y-1">
                 {boundaries.map((b, i) => (
-                  <div key={i} className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5">{b}</div>
+                  <div
+                    key={i}
+                    className="text-[0.75rem] text-on-surface-variant/60 leading-relaxed py-0.5"
+                  >
+                    {b}
+                  </div>
                 ))}
               </div>
             </Panel>
@@ -286,7 +341,9 @@ export function ConfigTab({
       {/* ══ Description ══════════════════════════════════════════ */}
       {profile.project?.description && (
         <div className="pt-3 border-t border-outline-variant/10">
-          <p className="text-[0.8125rem] text-on-surface-variant/50 leading-relaxed max-w-2xl">{profile.project.description}</p>
+          <p className="text-[0.8125rem] text-on-surface-variant/50 leading-relaxed max-w-2xl">
+            {profile.project.description}
+          </p>
         </div>
       )}
     </div>
@@ -306,8 +363,14 @@ function Panel({ children }: { children: React.ReactNode }) {
 function PanelHead({ label, right }: { label: string; right?: string }) {
   return (
     <div className="flex items-baseline justify-between px-4 pt-3 pb-1.5 border-b border-outline-variant/10">
-      <span className="text-[0.625rem] font-mono uppercase tracking-[0.12em] text-on-surface-variant/60">{label}</span>
-      {right && <span className="text-[0.5625rem] font-mono text-on-surface-variant/30 tabular-nums">{right}</span>}
+      <span className="text-[0.625rem] font-mono uppercase tracking-[0.12em] text-on-surface-variant/60">
+        {label}
+      </span>
+      {right && (
+        <span className="text-[0.5625rem] font-mono text-on-surface-variant/30 tabular-nums">
+          {right}
+        </span>
+      )}
     </div>
   );
 }
@@ -322,5 +385,9 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
 }
 
 function Dim({ children, className }: { children: string; className?: string }) {
-  return <span className={`text-[0.6875rem] font-mono text-on-surface-variant/25 ${className ?? ''}`}>{children}</span>;
+  return (
+    <span className={`text-[0.6875rem] font-mono text-on-surface-variant/25 ${className ?? ''}`}>
+      {children}
+    </span>
+  );
 }

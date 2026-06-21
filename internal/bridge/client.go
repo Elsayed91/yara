@@ -237,6 +237,26 @@ func (c *Client) readPump() {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				slog.Debug("bridge: connection closed", "error", err)
 			}
+			// Graceful shutdown — don't reconnect.
+			select {
+			case <-c.done:
+				return
+			default:
+			}
+			// Reconnect from the read side too. The write side (Emit) only notices
+			// a drop on the next event; during an idle window (between tasks, or a
+			// 30-min quota wait) there may be none, leaving the loop uncontrollable
+			// (pause/stop lost) until something is emitted. Same CAS guard as Emit
+			// ensures only one reconnect runs.
+			if !c.dead.Load() && c.reconnecting.CompareAndSwap(false, true) {
+				c.warnOnce.Do(func() {
+					slog.Warn("bridge lost connection (read side), attempting reconnect", "error", err)
+				})
+				c.mu.Lock()
+				_ = c.conn.Close()
+				c.mu.Unlock()
+				go c.reconnect()
+			}
 			return
 		}
 

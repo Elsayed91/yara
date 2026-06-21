@@ -5,24 +5,76 @@ import type { TaskGroup } from './TaskCard';
 import { FailedTaskBanner } from './FailedTaskBanner';
 import { api } from '../../api/rest';
 import { toast } from '../../stores/toastStore';
+import { toolDisplay } from './ConversationView.utils';
 
 // Lazy-load rich content to keep the base bundle small
-const RichMarkdownLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichMarkdown })));
-const RichResultLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichResult })));
-const RichEditDiffLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichEditDiff })));
-const RichWriteContentLazy = lazy(() => import('./RichContent').then(m => ({ default: m.RichWriteContent })));
+const RichMarkdownLazy = lazy(() =>
+  import('./RichContent').then((m) => ({ default: m.RichMarkdown })),
+);
+const RichResultLazy = lazy(() => import('./RichContent').then((m) => ({ default: m.RichResult })));
+const RichEditDiffLazy = lazy(() =>
+  import('./RichContent').then((m) => ({ default: m.RichEditDiff })),
+);
+const RichWriteContentLazy = lazy(() =>
+  import('./RichContent').then((m) => ({ default: m.RichWriteContent })),
+);
 
 function RichMarkdown(props: { text: string; className?: string }) {
-  return <Suspense fallback={<span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>{props.text}</span>}><RichMarkdownLazy {...props} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>
+          {props.text}
+        </span>
+      }
+    >
+      <RichMarkdownLazy {...props} />
+    </Suspense>
+  );
 }
 function RichResult(props: { text: string; className?: string }) {
-  return <Suspense fallback={<span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>{props.text}</span>}><RichResultLazy {...props} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <span className={`whitespace-pre-wrap break-all ${props.className ?? ''}`}>
+          {props.text}
+        </span>
+      }
+    >
+      <RichResultLazy {...props} />
+    </Suspense>
+  );
 }
-function RichEditDiff(props: { filePath: string; oldStr: string; newStr: string; className?: string }) {
-  return <Suspense fallback={<pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">{props.oldStr ? `─ old:\n${props.oldStr}\n` : ''}+ new:\n{props.newStr}</pre>}><RichEditDiffLazy {...props} /></Suspense>;
+function RichEditDiff(props: {
+  filePath: string;
+  oldStr: string;
+  newStr: string;
+  className?: string;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">
+          {props.oldStr ? `─ old:\n${props.oldStr}\n` : ''}+ new:\n{props.newStr}
+        </pre>
+      }
+    >
+      <RichEditDiffLazy {...props} />
+    </Suspense>
+  );
 }
 function RichWriteContent(props: { filePath: string; content: string; className?: string }) {
-  return <Suspense fallback={<pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">{props.content}</pre>}><RichWriteContentLazy {...props} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all text-xs">
+          {props.content}
+        </pre>
+      }
+    >
+      <RichWriteContentLazy {...props} />
+    </Suspense>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -32,77 +84,16 @@ function RichWriteContent(props: { filePath: string; content: string; className?
 function formatTime(ts: string): string {
   try {
     const d = new Date(ts);
-    return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return d.toLocaleTimeString('en-US', {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   } catch {
     return '';
   }
 }
-
-/** Extract clean summary + expandable detail from tool payloads. */
-export function toolDisplay(payload: Record<string, unknown>): { tool: string; summary: string; detail: string; editOld?: string; editNew?: string; editFile?: string; writeFile?: string; writeContent?: string; isBash?: boolean } {
-  const tool = String(payload.tool ?? payload.name ?? 'unknown');
-  let input = payload.input;
-  if (typeof input === 'string') {
-    try { input = JSON.parse(input); } catch { /* keep */ }
-  }
-  if (!input || typeof input !== 'object') {
-    return { tool, summary: payload.summary ? ` ${String(payload.summary)}` : '', detail: '' };
-  }
-  const obj = input as Record<string, unknown>;
-  const filePath = String(obj.file_path ?? obj.path ?? '');
-  const command = String(obj.command ?? '');
-  const content = String(obj.content ?? '');
-  const pattern = String(obj.pattern ?? '');
-  const old_string = String(obj.old_string ?? '');
-  const new_string = String(obj.new_string ?? '');
-
-  // Summary: same one-liner the monitor tab shows via p.summary
-  let summary = payload.summary ? ` ${String(payload.summary)}` : '';
-  if (!summary) {
-    if (command) summary = ` ${command}`;
-    else if (filePath) summary = ` ${filePath}`;
-    else if (pattern) summary = ` /${pattern}/`;
-  }
-
-  // Detail: expanded view with full tool input
-  let detail = '';
-  if (tool === 'Write' && content) {
-    detail = `file: ${filePath}\n───\n${content}`;
-    return { tool, summary, detail, writeFile: filePath, writeContent: content };
-  } else if (tool === 'Edit' && (old_string || new_string)) {
-    detail = `file: ${filePath}`;
-    if (old_string) detail += `\n─ old:\n${old_string}`;
-    if (new_string) detail += `\n+ new:\n${new_string}`;
-    return { tool, summary, detail, editOld: old_string, editNew: new_string, editFile: filePath };
-  } else if (tool === 'Bash' && command) {
-    const desc = obj.description ? `# ${obj.description}\n` : '';
-    detail = `${desc}$ ${command}`;
-    return { tool, summary, detail, isBash: true };
-  } else if (tool === 'Read' && filePath) {
-    detail = filePath;
-  } else if (tool === 'Grep' && pattern) {
-    detail = `pattern: ${pattern}`;
-    if (filePath) detail += `\npath: ${filePath}`;
-  } else if (tool === 'TodoWrite' && Array.isArray(obj.todos)) {
-    const todos = obj.todos as Array<Record<string, unknown>>;
-    summary = ` ${todos.length} item${todos.length === 1 ? '' : 's'}`;
-    const statusIcon = (s: unknown) => {
-      if (s === 'completed') return '✓';
-      if (s === 'in_progress') return '▸';
-      return '○';
-    };
-    detail = todos
-      .map((t) => `${statusIcon(t.status)} ${t.content ?? t.title ?? ''}`)
-      .join('\n');
-  } else {
-    detail = Object.entries(obj)
-      .filter(([, v]) => v !== undefined && v !== null && v !== '')
-      .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
-      .join('\n');
-  }
-  return { tool, summary, detail };
-}
-
 
 // ---------------------------------------------------------------------------
 // ConversationLine — 1:1 MonitorLine style + expand/truncate controls
@@ -122,7 +113,10 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
 
   const expandBtn = canExpand ? (
     <button
-      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
       className="shrink-0 ml-1 text-on-surface-variant/50 hover:text-on-surface-variant/60 text-[10px] font-mono transition-colors select-none"
       aria-label={expanded ? 'Collapse' : 'Expand'}
     >
@@ -143,12 +137,12 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
           ) : (
             <span className="text-on-surface/80 whitespace-pre-wrap break-all flex-1">{text}</span>
           )
+        ) : rich ? (
+          <div className="text-on-surface/80 truncate flex-1">
+            <RichMarkdown text={text.split('\n')[0]} className="inline [&>p]:inline" />
+          </div>
         ) : (
-          rich ? (
-            <div className="text-on-surface/80 truncate flex-1"><RichMarkdown text={text.split('\n')[0]} className="inline [&>p]:inline" /></div>
-          ) : (
-            <span className="text-on-surface/80 truncate flex-1">{text.split('\n')[0]}</span>
-          )
+          <span className="text-on-surface/80 truncate flex-1">{text.split('\n')[0]}</span>
         )}
         {expandBtn}
       </div>
@@ -187,7 +181,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
 
   // ── stream.tool_use ── collapsed: just "⚡ Tool: Read", expanded: full detail
   if (event.type === 'stream.tool_use') {
-    const { tool, summary, detail, editOld, editNew, editFile, writeFile, writeContent } = toolDisplay(p);
+    const { tool, summary, detail, editOld, editNew, editFile, writeFile, writeContent } =
+      toolDisplay(p);
     const hasDetail = detail.length > 0;
     const isEdit = editOld !== undefined || editNew !== undefined;
     const isWrite = writeFile !== undefined && writeContent !== undefined;
@@ -195,21 +190,34 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <div className="text-primary/80 flex-1 min-w-0">
-          <span className="mr-1" aria-hidden="true">⚡</span>
+          <span className="mr-1" aria-hidden="true">
+            ⚡
+          </span>
           Tool: {tool}
-          {expanded && hasDetail && (
-            rich && isEdit ? (
-              <RichEditDiff filePath={editFile ?? ''} oldStr={editOld ?? ''} newStr={editNew ?? ''} className="mt-1 text-xs" />
+          {expanded &&
+            hasDetail &&
+            (rich && isEdit ? (
+              <RichEditDiff
+                filePath={editFile ?? ''}
+                oldStr={editOld ?? ''}
+                newStr={editNew ?? ''}
+                className="mt-1 text-xs"
+              />
             ) : rich && isWrite ? (
-              <RichWriteContent filePath={writeFile} content={writeContent} className="mt-1 text-xs" />
+              <RichWriteContent
+                filePath={writeFile}
+                content={writeContent}
+                className="mt-1 text-xs"
+              />
             ) : rich ? (
-              <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all mt-1 text-xs font-mono">{detail}</pre>
+              <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all mt-1 text-xs font-mono">
+                {detail}
+              </pre>
             ) : (
               <pre className="text-on-surface-variant/50 whitespace-pre-wrap break-all mt-1 text-xs">
                 {detail}
               </pre>
-            )
-          )}
+            ))}
           {expanded && !hasDetail && <span>{summary}</span>}
         </div>
         {hasDetail && expandBtn}
@@ -228,7 +236,9 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
           rich ? (
             <RichResult text={text} className="text-on-surface-variant/50 flex-1 min-w-0" />
           ) : (
-            <span className="text-on-surface-variant/50 whitespace-pre-wrap break-all flex-1">{text}</span>
+            <span className="text-on-surface-variant/50 whitespace-pre-wrap break-all flex-1">
+              {text}
+            </span>
           )
         ) : (
           <span className="text-on-surface-variant/50 truncate flex-1">{text.split('\n')[0]}</span>
@@ -305,7 +315,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <span className="text-on-surface-variant/50">
-          hook.{label}{hookName ? `: ${hookName}` : ''}
+          hook.{label}
+          {hookName ? `: ${hookName}` : ''}
         </span>
       </div>
     );
@@ -327,7 +338,8 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
       <div className="flex gap-3 py-0.5 leading-relaxed">
         <span className="text-on-surface-variant/50 shrink-0 tabular-nums">{ts}</span>
         <span className="text-on-surface-variant/50">
-          agent {event.type === 'agent.done' ? 'done' : 'failed'} #{String(p.agentNum ?? p.agentId ?? '')}
+          agent {event.type === 'agent.done' ? 'done' : 'failed'} #
+          {String(p.agentNum ?? p.agentId ?? '')}
           {event.type === 'agent.failed' && p.error ? ` — ${String(p.error)}` : ''}
         </span>
       </div>
@@ -335,7 +347,11 @@ function ConversationLine({ event, expanded, onToggle, canExpand, rich }: LinePr
   }
 
   // Skip task lifecycle events — shown in container header
-  if (event.type === 'task.started' || event.type === 'task.completed' || event.type === 'task.failed') {
+  if (
+    event.type === 'task.started' ||
+    event.type === 'task.completed' ||
+    event.type === 'task.failed'
+  ) {
     return null;
   }
 
@@ -368,7 +384,21 @@ interface TaskContainerProps {
   fileState?: string;
 }
 
-function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpanded, onLocalExpandedChange, savedScrollTop, onScroll, rich, loopId, loopState, taskFile, fileState }: TaskContainerProps) {
+function TaskContainer({
+  task,
+  globalExpanded,
+  sortAsc,
+  onSortToggle,
+  localExpanded,
+  onLocalExpandedChange,
+  savedScrollTop,
+  onScroll,
+  rich,
+  loopId,
+  loopState,
+  taskFile,
+  fileState,
+}: TaskContainerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Restore scroll position on mount
@@ -377,16 +407,23 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
       scrollRef.current.scrollTop = savedScrollTop;
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleEvent = useCallback((id: string) => {
-    const current = localExpanded[id] ?? null;
-    const effective = current ?? globalExpanded;
-    onLocalExpandedChange({ ...localExpanded, [id]: !effective });
-  }, [globalExpanded, localExpanded, onLocalExpandedChange]);
+  const toggleEvent = useCallback(
+    (id: string) => {
+      const current = localExpanded[id] ?? null;
+      const effective = current ?? globalExpanded;
+      onLocalExpandedChange({ ...localExpanded, [id]: !effective });
+    },
+    [globalExpanded, localExpanded, onLocalExpandedChange],
+  );
 
   // All events except task lifecycle (shown in header) and usage (hidden like monitor tab)
   const events = useMemo(() => {
     return task.events.filter(
-      (e) => e.type !== 'task.started' && e.type !== 'task.completed' && e.type !== 'task.failed' && e.type !== 'stream.usage'
+      (e) =>
+        e.type !== 'task.started' &&
+        e.type !== 'task.completed' &&
+        e.type !== 'task.failed' &&
+        e.type !== 'stream.usage',
     );
   }, [task.events]);
 
@@ -398,6 +435,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
   // before measureElement fires. This prevents overlap on expand toggle.
   const estimatedHeight = globalExpanded ? 120 : 24;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns functions the React Compiler can't memoize; opting out of compilation here is fine.
   const virtualizer = useVirtualizer({
     count: sorted.length,
     getScrollElement: () => scrollRef.current,
@@ -415,11 +453,15 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
   }, [globalExpanded, localExpanded, virtualizer]);
 
   const statusLabel =
-    task.status === 'pending' ? 'pending' :
-    task.status === 'running' ? 'running' :
-    task.status === 'completed' ? 'completed' :
-    task.status === 'interrupted' ? 'interrupted' :
-    'failed';
+    task.status === 'pending'
+      ? 'pending'
+      : task.status === 'running'
+        ? 'running'
+        : task.status === 'completed'
+          ? 'completed'
+          : task.status === 'interrupted'
+            ? 'interrupted'
+            : 'failed';
 
   // File-only tasks (no events): show compact header-only card
   if (task.events.length === 0 && (task.status === 'completed' || task.status === 'pending')) {
@@ -433,9 +475,7 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             <span className="text-[10px] font-mono text-on-surface-variant/50 truncate max-w-xs">
               {task.title}
             </span>
-            <span className="text-[10px] font-mono text-on-surface-variant/40">
-              {statusLabel}
-            </span>
+            <span className="text-[10px] font-mono text-on-surface-variant/40">{statusLabel}</span>
           </div>
         </div>
       </div>
@@ -453,12 +493,22 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
           <span className="text-[10px] font-mono text-on-surface-variant/50 truncate max-w-xs">
             {task.title}
           </span>
-          <span className={`text-[10px] font-mono ${
-            task.status === 'running' ? 'text-primary/60' :
-            task.status === 'completed' ? 'text-on-surface-variant/50' :
-            task.status === 'interrupted' ? 'text-warning/70' :
-            'text-error/60'
-          }`} title={task.status === 'interrupted' ? 'Loop ended without a task.completed event — task was interrupted or the completion signal was lost' : undefined}>
+          <span
+            className={`text-[10px] font-mono ${
+              task.status === 'running'
+                ? 'text-primary/60'
+                : task.status === 'completed'
+                  ? 'text-on-surface-variant/50'
+                  : task.status === 'interrupted'
+                    ? 'text-warning/70'
+                    : 'text-error/60'
+            }`}
+            title={
+              task.status === 'interrupted'
+                ? 'Loop ended without a task.completed event — task was interrupted or the completion signal was lost'
+                : undefined
+            }
+          >
             {statusLabel}
           </span>
           {task.status === 'running' && (
@@ -474,8 +524,20 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
             aria-label={sortAsc ? 'Sort newest first' : 'Sort oldest first'}
             title={sortAsc ? 'Oldest first' : 'Newest first'}
           >
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" className={`transition-transform duration-200 ${sortAsc ? '' : 'rotate-180'}`}>
-              <path d="M6 2v8M6 2L3 5M6 2l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 12 12"
+              fill="none"
+              className={`transition-transform duration-200 ${sortAsc ? '' : 'rotate-180'}`}
+            >
+              <path
+                d="M6 2v8M6 2L3 5M6 2l3 3"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </svg>
           </button>
         </div>
@@ -485,26 +547,36 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
       </div>
 
       {/* Error banner for failed tasks */}
-      {task.status === 'failed' && task.failedError && (() => {
-        const canRetry = (loopState === 'completed' || loopState === 'stopped' || loopState === 'failed')
-          && !!taskFile && fileState === 'exists';
-        return (
-          <FailedTaskBanner
-            error={task.failedError}
-            retryable={task.failedRetryable}
-            deferrals={task.failedDeferrals}
-            onRetry={canRetry ? async () => {
-              await api.continueLoop(loopId ?? '');
-              toast.success('Loop continued');
-            } : undefined}
-          />
-        );
-      })()}
+      {task.status === 'failed' &&
+        task.failedError &&
+        (() => {
+          const canRetry =
+            (loopState === 'completed' || loopState === 'stopped' || loopState === 'failed') &&
+            !!taskFile &&
+            fileState === 'exists';
+          return (
+            <FailedTaskBanner
+              error={task.failedError}
+              retryable={task.failedRetryable}
+              deferrals={task.failedDeferrals}
+              onRetry={
+                canRetry
+                  ? async () => {
+                      await api.continueLoop(loopId ?? '');
+                      toast.success('Loop continued');
+                    }
+                  : undefined
+              }
+            />
+          );
+        })()}
 
       {/* Events — virtualized scroll container */}
       <div
         ref={scrollRef}
-        onScroll={() => { if (scrollRef.current) onScroll(scrollRef.current.scrollTop); }}
+        onScroll={() => {
+          if (scrollRef.current) onScroll(scrollRef.current.scrollTop);
+        }}
         className="max-h-[calc(100vh-20rem)] overflow-y-auto p-2 font-mono text-xs"
       >
         {sorted.length === 0 ? (
@@ -519,9 +591,12 @@ function TaskContainer({ task, globalExpanded, sortAsc, onSortToggle, localExpan
               const localState = localExpanded[evt.id] ?? null;
               const effective = localState ?? globalExpanded;
 
-              const isToolEvent = evt.type === 'stream.tool_use' || evt.type === 'stream.tool_result';
+              const isToolEvent =
+                evt.type === 'stream.tool_use' || evt.type === 'stream.tool_result';
               const prevEvt = idx > 0 ? sorted[idx - 1] : null;
-              const prevIsTool = prevEvt && (prevEvt.type === 'stream.tool_use' || prevEvt.type === 'stream.tool_result');
+              const prevIsTool =
+                prevEvt &&
+                (prevEvt.type === 'stream.tool_use' || prevEvt.type === 'stream.tool_result');
               const needsSpacer = idx > 0 && isToolEvent !== prevIsTool;
 
               return (
@@ -581,14 +656,22 @@ export interface ConversationViewProps {
 }
 
 export function ConversationView({
-  taskGroups, isLive: _isLive,
-  globalExpanded, onGlobalExpandedChange,
-  taskFilter, onTaskFilterChange,
-  localExpanded, onLocalExpandedChange,
-  sortAsc, onSortAscChange,
-  scrollPositions, onScrollPositionsChange,
+  taskGroups,
+  globalExpanded,
+  onGlobalExpandedChange,
+  taskFilter,
+  onTaskFilterChange,
+  localExpanded,
+  onLocalExpandedChange,
+  sortAsc,
+  onSortAscChange,
+  scrollPositions,
+  onScrollPositionsChange,
   rich,
-  loopId, loopState, taskFile, fileState,
+  loopId,
+  loopState,
+  taskFile,
+  fileState,
 }: ConversationViewProps) {
   // Filter tasks — hide pending tasks (no events) to avoid clutter
   const activeTasks = useMemo(
@@ -618,17 +701,25 @@ export function ConversationView({
               <button
                 onClick={() => onTaskFilterChange('all')}
                 className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
-                  taskFilter === 'all' ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/50 hover:text-on-surface-variant'
+                  taskFilter === 'all'
+                    ? 'bg-surface-container-high text-on-surface'
+                    : 'text-on-surface-variant/50 hover:text-on-surface-variant'
                 }`}
-              >All</button>
+              >
+                All
+              </button>
               {[...activeTasks].reverse().map((t) => (
                 <button
                   key={t.id}
                   onClick={() => onTaskFilterChange(t.id)}
                   className={`px-2 py-0.5 text-[10px] font-mono rounded transition-all ${
-                    taskFilter === t.id ? 'bg-surface-container-high text-on-surface' : 'text-on-surface-variant/50 hover:text-on-surface-variant'
+                    taskFilter === t.id
+                      ? 'bg-surface-container-high text-on-surface'
+                      : 'text-on-surface-variant/50 hover:text-on-surface-variant'
                   }`}
-                >#{t.iteration}</button>
+                >
+                  #{t.iteration}
+                </button>
               ))}
             </div>
           )}
@@ -641,7 +732,9 @@ export function ConversationView({
             >
               <option value="all">All tasks</option>
               {[...activeTasks].reverse().map((t) => (
-                <option key={t.id} value={t.id}>#{t.iteration} — {t.title.slice(0, 50)}</option>
+                <option key={t.id} value={t.id}>
+                  #{t.iteration} — {t.title.slice(0, 50)}
+                </option>
               ))}
             </select>
           )}
@@ -659,7 +752,6 @@ export function ConversationView({
           >
             {globalExpanded ? 'collapse' : 'expand'}
           </button>
-
         </div>
       </div>
 
@@ -680,7 +772,9 @@ export function ConversationView({
               task={task}
               globalExpanded={globalExpanded}
               sortAsc={sortAsc[task.id] ?? true}
-              onSortToggle={() => onSortAscChange((prev) => ({ ...prev, [task.id]: !(prev[task.id] ?? true) }))}
+              onSortToggle={() =>
+                onSortAscChange((prev) => ({ ...prev, [task.id]: !(prev[task.id] ?? true) }))
+              }
               localExpanded={localExpanded}
               onLocalExpandedChange={(updated) => onLocalExpandedChange(updated)}
               savedScrollTop={scrollPositions[task.id]}

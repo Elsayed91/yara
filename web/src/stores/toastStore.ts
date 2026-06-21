@@ -32,9 +32,17 @@ export const useToastStore = create<ToastStore>((set) => ({
     set((s) => ({ toasts: [...s.toasts, { id, message, variant }] }));
     scheduleDismiss(id, variant === 'error' ? 6000 : 4000);
   },
-  dismiss: (id) => { pausedToasts.delete(id); set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })); },
-  pause: (id) => { pausedToasts.add(id); },
-  resume: (id) => { pausedToasts.delete(id); scheduleDismiss(id, 2000); },
+  dismiss: (id) => {
+    pausedToasts.delete(id);
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  },
+  pause: (id) => {
+    pausedToasts.add(id);
+  },
+  resume: (id) => {
+    pausedToasts.delete(id);
+    scheduleDismiss(id, 2000);
+  },
 }));
 
 /** Convenience for use outside React components (e.g. in catch blocks). */

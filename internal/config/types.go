@@ -146,7 +146,7 @@ func DefaultRuntimeOptions() RuntimeOptions {
 		MaxIterations:      0,
 		MaxRetries:         3,
 		RetryDelay:         5,
-		QuotaWait:          false,
+		QuotaWait:          true,
 		QuotaCheckInterval: 1800, // 30 minutes
 		Verbose:            false,
 		BranchPerTask:      false,

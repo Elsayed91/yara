@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, memo } from 'react';
+import { useMemo, useRef, useState, useCallback, memo } from 'react';
 import { useLoopStore, selectProjects, mergeDiscovered } from '../stores/loopStore';
 import type { Project, DiscoveredFile } from '../stores/loopStore';
 import type { LoopSummary } from '../types/events';
@@ -6,10 +6,30 @@ import { useDiscoveredStore } from '../stores/discoveredStore';
 import { useHotkeys } from '../hooks/useHotkeys';
 
 const statusConfig = {
-  active: { label: 'Active', dotClass: 'bg-primary', badgeClass: 'bg-primary/10 border-primary/20 text-primary', barClass: 'bg-primary' },
-  stopped: { label: 'Stopped', dotClass: 'bg-warning', badgeClass: 'bg-warning/10 border-warning/20 text-warning', barClass: 'bg-warning' },
-  completed: { label: 'Complete', dotClass: 'bg-on-surface-variant/40', badgeClass: 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant', barClass: 'bg-on-surface-variant/30' },
-  idle: { label: 'Idle', dotClass: 'bg-outline-variant', badgeClass: 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant', barClass: 'bg-outline-variant/30' },
+  active: {
+    label: 'Active',
+    dotClass: 'bg-primary',
+    badgeClass: 'bg-primary/10 border-primary/20 text-primary',
+    barClass: 'bg-primary',
+  },
+  stopped: {
+    label: 'Stopped',
+    dotClass: 'bg-warning',
+    badgeClass: 'bg-warning/10 border-warning/20 text-warning',
+    barClass: 'bg-warning',
+  },
+  completed: {
+    label: 'Complete',
+    dotClass: 'bg-on-surface-variant/40',
+    badgeClass: 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant',
+    barClass: 'bg-on-surface-variant/30',
+  },
+  idle: {
+    label: 'Idle',
+    dotClass: 'bg-outline-variant',
+    badgeClass: 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant',
+    barClass: 'bg-outline-variant/30',
+  },
 };
 
 const loopStateIcons: Record<string, { icon: string; className: string }> = {
@@ -26,10 +46,13 @@ const loopStateIcons: Record<string, { icon: string; className: string }> = {
 
 type StatusFilter = 'all' | 'active' | 'stopped' | 'completed';
 
-
 // ── Memoized row components ────────────────────────────────────────────────
 
-const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
+const LoopRow = memo(function LoopRow({
+  loop,
+  projectName,
+  onSelectLoop,
+}: {
   loop: LoopSummary;
   projectName: string;
   onSelectLoop?: (loopId: string, projectName?: string) => void;
@@ -45,8 +68,16 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
       className={`w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${isDeleted ? 'opacity-40' : ''}`}
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-        <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={loop.state}>{stateIcon.icon}</span>
-        <span className="text-xs font-mono text-on-surface-variant truncate" title={loop.taskFile || loop.id}>
+        <span
+          className={`material-symbols-outlined text-sm ${stateIcon.className}`}
+          aria-label={loop.state}
+        >
+          {stateIcon.icon}
+        </span>
+        <span
+          className="text-xs font-mono text-on-surface-variant truncate"
+          title={loop.taskFile || loop.id}
+        >
           {loop.taskFile ? loop.taskFile.split('/').pop() : loop.id}
         </span>
       </div>
@@ -65,7 +96,11 @@ const LoopRow = memo(function LoopRow({ loop, projectName, onSelectLoop }: {
   );
 });
 
-const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectName, onSelectLoop }: {
+const DiscoveredFileRow = memo(function DiscoveredFileRow({
+  file,
+  projectName,
+  onSelectLoop,
+}: {
   file: DiscoveredFile;
   projectName: string;
   onSelectLoop?: (loopId: string, projectName?: string) => void;
@@ -73,14 +108,15 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectName, o
   const denom = Math.max(file.tasksTotal, file.tasksDone);
   const progress = denom > 0 ? Math.min(100, Math.round((file.tasksDone / denom) * 100)) : 0;
   const fileName = file.taskFile.split('/').pop() ?? file.taskFile;
-  const derivedState = file.tasksRemaining === 0 ? 'completed'
-    : file.tasksDone > 0 ? 'stopped'
-    : 'pending';
+  const derivedState =
+    file.tasksRemaining === 0 ? 'completed' : file.tasksDone > 0 ? 'stopped' : 'pending';
   const stateIcon = loopStateIcons[derivedState] ?? loopStateIcons.pending;
 
   // Derive ID matching the Go server's slug logic.
   const derivedId = (fileName.replace(/\.[^.]+$/, '') || 'loop')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 
   return (
     <button
@@ -88,7 +124,12 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectName, o
       className="w-full text-left flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-colors border-b border-outline-variant/5 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
     >
       <div className="sm:col-span-5 flex items-center gap-3 sm:pl-7">
-        <span className={`material-symbols-outlined text-sm ${stateIcon.className}`} aria-label={derivedState}>{stateIcon.icon}</span>
+        <span
+          className={`material-symbols-outlined text-sm ${stateIcon.className}`}
+          aria-label={derivedState}
+        >
+          {stateIcon.icon}
+        </span>
         <span className="text-xs font-mono text-on-surface-variant truncate" title={file.taskFile}>
           {fileName}
         </span>
@@ -108,7 +149,12 @@ const DiscoveredFileRow = memo(function DiscoveredFileRow({ file, projectName, o
   );
 });
 
-const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onSelectLoop }: {
+const ProjectRow = memo(function ProjectRow({
+  project,
+  isExpanded,
+  onToggle,
+  onSelectLoop,
+}: {
   project: Project;
   isExpanded: boolean;
   onToggle: (dir: string) => void;
@@ -123,7 +169,12 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
       <div
         role="button"
         tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(project.dir); } }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggle(project.dir);
+          }
+        }}
         aria-expanded={isExpanded}
         aria-label={`${project.name} — ${cfg.label}, ${project.totalProgress}% complete`}
         className="flex flex-col gap-3 px-4 py-4 sm:grid sm:grid-cols-12 sm:items-center sm:gap-0 sm:px-6 hover:bg-surface-container-low/50 transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/50"
@@ -138,15 +189,24 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
             chevron_right
           </span>
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-semibold text-on-surface block truncate">{project.name}</span>
-            <span className="text-[10px] font-mono text-on-surface-variant/50 block truncate" title={project.dir}>
+            <span className="text-sm font-semibold text-on-surface block truncate">
+              {project.name}
+            </span>
+            <span
+              className="text-[10px] font-mono text-on-surface-variant/50 block truncate"
+              title={project.dir}
+            >
               {project.dir}
             </span>
           </div>
           {/* Status badge inline on mobile */}
           <div className="sm:hidden">
-            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`}
+              />
               {cfg.label}
             </span>
           </div>
@@ -160,7 +220,9 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
               <span className="text-primary ml-1">({project.running} running)</span>
             )}
           </span>
-          <span className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}`}>
+          <span
+            className={`text-xs font-mono ${project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}`}
+          >
             {project.totalProgress}%
           </span>
           <div className="flex-1 h-1 bg-surface-container-high rounded-full overflow-hidden">
@@ -173,8 +235,12 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
 
         {/* Desktop columns — hidden on mobile */}
         <div className="hidden sm:block sm:col-span-2">
-          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`} />
+          <span
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-tight ${cfg.badgeClass}`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${project.status === 'active' ? 'motion-safe:animate-pulse' : ''}`}
+            />
             {cfg.label}
           </span>
         </div>
@@ -190,9 +256,17 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between text-[10px] font-mono">
               <span className="text-on-surface-variant/50">
-                {project.totalProgress === 100 ? 'Complete' : project.status === 'active' ? 'Processing...' : ''}
+                {project.totalProgress === 100
+                  ? 'Complete'
+                  : project.status === 'active'
+                    ? 'Processing...'
+                    : ''}
               </span>
-              <span className={project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'}>
+              <span
+                className={
+                  project.status === 'active' ? 'text-primary' : 'text-on-surface-variant/50'
+                }
+              >
                 {project.totalProgress}%
               </span>
             </div>
@@ -210,12 +284,22 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
       {isExpanded && (
         <div className="bg-surface-container/30 border-t border-outline-variant/5">
           {project.loops.map((loop) => (
-            <LoopRow key={loop.id} loop={loop} projectName={project.name} onSelectLoop={onSelectLoop} />
+            <LoopRow
+              key={loop.id}
+              loop={loop}
+              projectName={project.name}
+              onSelectLoop={onSelectLoop}
+            />
           ))}
 
           {/* Discovered task files (not yet running) */}
           {project.discoveredFiles.map((file) => (
-            <DiscoveredFileRow key={file.taskFile} file={file} projectName={project.name} onSelectLoop={onSelectLoop} />
+            <DiscoveredFileRow
+              key={file.taskFile}
+              file={file}
+              projectName={project.name}
+              onSelectLoop={onSelectLoop}
+            />
           ))}
         </div>
       )}
@@ -225,10 +309,19 @@ const ProjectRow = memo(function ProjectRow({ project, isExpanded, onToggle, onS
 
 // ── Main page component ────────────────────────────────────────────────────
 
-export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (loopId: string, projectName?: string) => void; expandProject?: string }) {
+export function ProjectsPage({
+  onSelectLoop,
+  expandProject,
+}: {
+  onSelectLoop?: (loopId: string, projectName?: string) => void;
+  expandProject?: string;
+}) {
   const baseProjects = useLoopStore(selectProjects);
   const discovered = useDiscoveredStore((s) => s.discovered);
-  const projects = useMemo(() => mergeDiscovered(baseProjects, discovered), [baseProjects, discovered]);
+  const projects = useMemo(
+    () => mergeDiscovered(baseProjects, discovered),
+    [baseProjects, discovered],
+  );
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -237,9 +330,14 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
   const searchRef = useRef<HTMLInputElement>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useHotkeys(useMemo(() => ({
-    '/': () => searchRef.current?.focus(),
-  }), []));
+  useHotkeys(
+    useMemo(
+      () => ({
+        '/': () => searchRef.current?.focus(),
+      }),
+      [],
+    ),
+  );
 
   const handleSearchChange = useCallback((value: string) => {
     setSearchInput(value);
@@ -257,30 +355,38 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
     clearTimeout(debounceTimer.current);
   }, []);
 
-  // Auto-expand a project when navigated to from breadcrumb
-  const expandedOnce = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (expandProject && expandProject !== expandedOnce.current) {
-      expandedOnce.current = expandProject;
-      const match = projects.find((p) => p.name === expandProject || p.dir === expandProject);
-      if (match) {
-        setExpanded(new Set([match.dir]));
-      }
+  // Auto-expand a project when navigated to from breadcrumb.
+  // "Adjust state during render when a prop changes" pattern: compare against
+  // the previously-seen expandProject held in state, so we expand exactly once
+  // per navigation without a set-state-in-effect cascade.
+  const [seenExpandProject, setSeenExpandProject] = useState<string | undefined>(undefined);
+  if (expandProject && expandProject !== seenExpandProject) {
+    setSeenExpandProject(expandProject);
+    const match = projects.find((p) => p.name === expandProject || p.dir === expandProject);
+    if (match) {
+      setExpanded(new Set([match.dir]));
     }
-  }, [expandProject, projects]);
+  }
 
   const deletedCount = useMemo(
-    () => projects.reduce((n, p) => n + p.loops.filter((l) => !!(l as LoopSummary & { deletedAt?: string }).deletedAt).length, 0),
+    () =>
+      projects.reduce(
+        (n, p) =>
+          n + p.loops.filter((l) => !!(l as LoopSummary & { deletedAt?: string }).deletedAt).length,
+        0,
+      ),
     [projects],
   );
 
   const visibleProjects = useMemo(() => {
     if (showDeleted) return projects;
-    return projects.map((p) => {
-      const live = p.loops.filter((l) => !(l as LoopSummary & { deletedAt?: string }).deletedAt);
-      if (live.length === p.loops.length) return p;
-      return { ...p, loops: live };
-    }).filter((p) => p.loops.length > 0 || p.discoveredFiles.length > 0);
+    return projects
+      .map((p) => {
+        const live = p.loops.filter((l) => !(l as LoopSummary & { deletedAt?: string }).deletedAt);
+        if (live.length === p.loops.length) return p;
+        return { ...p, loops: live };
+      })
+      .filter((p) => p.loops.length > 0 || p.discoveredFiles.length > 0);
   }, [projects, showDeleted]);
 
   const filtered = useMemo(() => {
@@ -315,7 +421,12 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
       {/* Search + filter bar */}
       <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0">
         <div className="flex items-center bg-surface-container-lowest border border-outline-variant/15 rounded-lg px-3 py-2 flex-1 min-w-[200px] max-w-sm">
-          <span className="material-symbols-outlined text-on-surface-variant/50 text-sm mr-2" aria-hidden="true">search</span>
+          <span
+            className="material-symbols-outlined text-on-surface-variant/50 text-sm mr-2"
+            aria-hidden="true"
+          >
+            search
+          </span>
           <input
             ref={searchRef}
             type="text"
@@ -330,7 +441,9 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
               onClick={clearSearch}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center text-on-surface-variant/50 hover:text-on-surface-variant"
             >
-              <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
+              <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                close
+              </span>
             </button>
           )}
         </div>
@@ -357,22 +470,34 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
       {/* Table container */}
       {filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center flex-1 text-on-surface-variant">
-          <span className="material-symbols-outlined text-5xl opacity-20 mb-6" aria-hidden="true">inventory_2</span>
+          <span className="material-symbols-outlined text-5xl opacity-20 mb-6" aria-hidden="true">
+            inventory_2
+          </span>
           <p className="text-sm font-mono uppercase tracking-widest opacity-40">
             {projects.length === 0 ? 'No projects' : 'No matches'}
           </p>
           <p className="text-xs mt-2 opacity-25">
-            {projects.length === 0 ? 'Track a project with `yara track` to get started' : 'Try a different search or filter'}
+            {projects.length === 0
+              ? 'Track a project with `yara track` to get started'
+              : 'Try a different search or filter'}
           </p>
         </div>
       ) : (
         <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/10 overflow-hidden flex flex-col min-h-0 flex-1">
           {/* Column headers — hidden on mobile */}
           <div className="hidden sm:grid grid-cols-12 px-6 py-3 border-b border-outline-variant/10 shrink-0">
-            <div className="col-span-5 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Project / Path</div>
-            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Status</div>
-            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Loops</div>
-            <div className="col-span-3 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">Progress</div>
+            <div className="col-span-5 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">
+              Project / Path
+            </div>
+            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">
+              Status
+            </div>
+            <div className="col-span-2 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">
+              Loops
+            </div>
+            <div className="col-span-3 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/50">
+              Progress
+            </div>
           </div>
 
           {/* Scrollable rows */}
@@ -391,10 +516,14 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
           {/* Footer */}
           <div className="px-6 py-3 border-t border-outline-variant/10 shrink-0 flex items-center justify-between">
             {(() => {
-              const lc = filtered.reduce((s, p) => s + p.loops.length + p.discoveredFiles.length, 0);
+              const lc = filtered.reduce(
+                (s, p) => s + p.loops.length + p.discoveredFiles.length,
+                0,
+              );
               return (
                 <span className="text-[10px] text-on-surface-variant/50 font-mono">
-                  {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {lc} loop{lc !== 1 ? 's' : ''}
+                  {filtered.length} project{filtered.length !== 1 ? 's' : ''} · {lc} loop
+                  {lc !== 1 ? 's' : ''}
                 </span>
               );
             })()}
@@ -408,7 +537,8 @@ export function ProjectsPage({ onSelectLoop, expandProject }: { onSelectLoop?: (
                   {showDeleted ? 'visibility' : 'visibility_off'}
                 </span>
                 <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 text-[10px] font-mono whitespace-nowrap rounded bg-inverse-surface text-inverse-on-surface opacity-0 group-hover:opacity-100 transition-opacity">
-                  {showDeleted ? 'Hide' : 'Show'} {deletedCount} deleted loop{deletedCount !== 1 ? 's' : ''}
+                  {showDeleted ? 'Hide' : 'Show'} {deletedCount} deleted loop
+                  {deletedCount !== 1 ? 's' : ''}
                 </span>
               </button>
             )}

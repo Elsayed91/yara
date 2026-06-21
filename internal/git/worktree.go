@@ -79,12 +79,28 @@ func FindOrCreateWorktree(key, displayName, baseBranch, worktreeBase, originalDi
 		}
 	}
 
-	// Create new worktree. -B creates/resets the branch atomically.
+	// Create the worktree. If the branch already exists — its worktree was removed
+	// but the branch kept (after a retryable failure, an unmerged abort, or in
+	// --no-merge mode) — attach to it WITHOUT -B so the agent's prior commits
+	// survive. `-B` would reset the branch to baseBranch and silently discard them.
+	// Only create the branch fresh from baseBranch when it doesn't exist yet.
+	if branchExists(originalDir, branchName) {
+		if _, gitErr := RunGit(originalDir, "worktree", "add", worktreeDir, branchName); gitErr != nil {
+			return "", "", false, fmt.Errorf("git worktree add (existing branch): %w", gitErr)
+		}
+		return worktreeDir, branchName, true, nil
+	}
 	if _, gitErr := RunGit(originalDir, "worktree", "add", "-B", branchName, worktreeDir, baseBranch); gitErr != nil {
 		return "", "", false, fmt.Errorf("git worktree add: %w", gitErr)
 	}
 
 	return worktreeDir, branchName, false, nil
+}
+
+// branchExists reports whether a local branch ref exists in the repo at dir.
+func branchExists(dir, branch string) bool {
+	_, err := RunGit(dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	return err == nil
 }
 
 // ErrWorktreeLocked is returned when a worktree is locked by another running process.

@@ -1,0 +1,49 @@
+# Example: a fully-populated .yara/profile.yaml
+#
+# `yara --init` writes the first three sections; the rest you add as needed.
+# Everything shown here actually does something in the alpha. CLI flags and a
+# task file's `config:` block override these.
+
+project:
+  name: "myapp"
+  language: "go"
+  framework: ""
+  description: "Internal reporting service"
+
+rules:
+  - "Match the existing code style; no new dependencies without a clear reason"
+  - "Every new package gets table-driven tests"
+  - "Use log/slog, never the standard log package"
+
+boundaries:
+  - "migrations/**"
+  - "vendor/**"
+  - "*.lock"
+
+engine: claude          # claude | ccs-claude
+model: sonnet
+
+idle_timeout: 900        # kill a task after 15 min of no output
+max_task_duration: 0     # no hard wall-clock cap
+
+hooks:
+  post_task:
+    - "go build ./..."
+    - "go test ./..."
+  on_failure: ai-fix
+  max_fix_attempts: 3
+  timeout: 300
+
+cost_limits:
+  max_cost_per_session: 10.00
+  max_cost_per_task: 2.00
+  on_limit: stop
+
+notifications:
+  discord_webhook: ""    # paste a webhook URL to get a summary when a run ends
+  slack_webhook: ""
+  custom_webhook: ""
+
+hitl:
+  enabled: false
+  agent_questions: false

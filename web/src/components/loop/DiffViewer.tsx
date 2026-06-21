@@ -1,99 +1,11 @@
 import { useState, useMemo } from 'react';
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { monolithTheme, langFromPath, renderSyntaxNode } from './RichContent';
+import { monolithTheme, langFromPath, renderSyntaxNode } from './RichContent.utils';
+import { parseDiff } from './DiffViewer.utils';
+import type { FileDiff, Hunk, DiffLine } from './DiffViewer.utils';
 
 interface DiffViewerProps {
   diff: string;
-}
-
-interface FileDiff {
-  path: string;
-  status: 'modified' | 'new' | 'deleted';
-  hunks: Hunk[];
-  insertions: number;
-  deletions: number;
-}
-
-interface Hunk {
-  header: string;
-  lines: DiffLine[];
-}
-
-interface DiffLine {
-  type: 'context' | 'addition' | 'deletion' | 'hunk-header';
-  content: string;
-  oldLine?: number;
-  newLine?: number;
-}
-
-export function parseDiff(raw: string): FileDiff[] {
-  const files: FileDiff[] = [];
-  // Split on "diff --git" boundaries
-  const fileSections = raw.split(/^diff --git /m).filter(Boolean);
-
-  for (const section of fileSections) {
-    const lines = section.split('\n');
-    // First line: "a/path b/path"
-    const headerMatch = lines[0]?.match(/a\/(.+?) b\/(.+)/);
-    if (!headerMatch) continue;
-
-    const oldPath = headerMatch[1];
-    const newPath = headerMatch[2];
-
-    // Determine status
-    let status: FileDiff['status'] = 'modified';
-    const joinedHeader = lines.slice(0, 6).join('\n');
-    if (/--- \/dev\/null/.test(joinedHeader)) {
-      status = 'new';
-    } else if (/\+\+\+ \/dev\/null/.test(joinedHeader)) {
-      status = 'deleted';
-    }
-
-    const filePath = status === 'deleted' ? oldPath : newPath;
-    const hunks: Hunk[] = [];
-    let currentHunk: Hunk | null = null;
-    let oldLine = 0;
-    let newLine = 0;
-    let insertions = 0;
-    let deletions = 0;
-
-    for (const line of lines) {
-      const hunkMatch = line.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)/);
-      if (hunkMatch) {
-        currentHunk = {
-          header: line,
-          lines: [{ type: 'hunk-header', content: line }],
-        };
-        hunks.push(currentHunk);
-        oldLine = parseInt(hunkMatch[1], 10);
-        newLine = parseInt(hunkMatch[2], 10);
-        continue;
-      }
-
-      if (!currentHunk) continue;
-
-      if (line.startsWith('+')) {
-        currentHunk.lines.push({ type: 'addition', content: line.slice(1), newLine });
-        newLine++;
-        insertions++;
-      } else if (line.startsWith('-')) {
-        currentHunk.lines.push({ type: 'deletion', content: line.slice(1), oldLine });
-        oldLine++;
-        deletions++;
-      } else if (line.startsWith(' ') || line === '') {
-        // Only add context lines if we're inside a hunk and line starts with space
-        if (line.startsWith(' ')) {
-          currentHunk.lines.push({ type: 'context', content: line.slice(1), oldLine, newLine });
-          oldLine++;
-          newLine++;
-        }
-      }
-    }
-
-    files.push({ path: filePath, status, hunks, insertions, deletions });
-  }
-
-  return files;
 }
 
 function FileHeader({
@@ -138,19 +50,15 @@ function FileHeader({
   );
 }
 
-import type { SyntaxNode } from './RichContent';
+import type { SyntaxNode } from './RichContent.utils';
 
 function DiffLines({ hunk, language }: { hunk: Hunk; language?: string }) {
-  const hunkHeader = hunk.lines.find(l => l.type === 'hunk-header');
-  const codeLines = hunk.lines.filter(l => l.type !== 'hunk-header');
+  const hunkHeader = hunk.lines.find((l) => l.type === 'hunk-header');
+  const codeLines = hunk.lines.filter((l) => l.type !== 'hunk-header');
 
   const renderLine = (line: DiffLine, content: React.ReactNode, key: number) => {
     const bgClass =
-      line.type === 'addition'
-        ? 'bg-success/10'
-        : line.type === 'deletion'
-          ? 'bg-error/10'
-          : '';
+      line.type === 'addition' ? 'bg-success/10' : line.type === 'deletion' ? 'bg-error/10' : '';
 
     const markerClass =
       line.type === 'addition'
@@ -159,8 +67,7 @@ function DiffLines({ hunk, language }: { hunk: Hunk; language?: string }) {
           ? 'text-error'
           : 'text-transparent';
 
-    const marker =
-      line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' ';
+    const marker = line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' ';
 
     return (
       <div key={key} className={`flex font-mono text-xs leading-5 ${bgClass}`}>
@@ -170,9 +77,7 @@ function DiffLines({ hunk, language }: { hunk: Hunk; language?: string }) {
         <span className="w-10 shrink-0 text-right pr-2 text-on-surface-variant/50 select-none">
           {line.type !== 'deletion' ? line.newLine : ''}
         </span>
-        <span className={`w-4 shrink-0 text-center select-none ${markerClass}`}>
-          {marker}
-        </span>
+        <span className={`w-4 shrink-0 text-center select-none ${markerClass}`}>{marker}</span>
         <span className="flex-1 whitespace-pre pr-3 text-on-surface/80">{content}</span>
       </div>
     );
@@ -199,13 +104,13 @@ function DiffLines({ hunk, language }: { hunk: Hunk; language?: string }) {
                 return renderLine(
                   line,
                   row.children?.map((child, j) => renderSyntaxNode(child, j, stylesheet)),
-                  i
+                  i,
                 );
               })}
             </>
           )}
         >
-          {codeLines.map(l => l.content).join('\n')}
+          {codeLines.map((l) => l.content).join('\n')}
         </SyntaxHighlighter>
       ) : (
         codeLines.map((line, i) => renderLine(line, line.content, i))
@@ -253,8 +158,13 @@ export function DiffViewer({ diff }: DiffViewerProps) {
       {/* Summary line */}
       <div className="px-3 py-2 text-[10px] font-mono text-on-surface-variant bg-surface-container-lowest border-b border-outline-variant/10">
         {totals.filesChanged} file{totals.filesChanged !== 1 ? 's' : ''} changed,{' '}
-        <span className="text-success">{totals.insertions} insertion{totals.insertions !== 1 ? 's' : ''}</span>,{' '}
-        <span className="text-error">{totals.deletions} deletion{totals.deletions !== 1 ? 's' : ''}</span>
+        <span className="text-success">
+          {totals.insertions} insertion{totals.insertions !== 1 ? 's' : ''}
+        </span>
+        ,{' '}
+        <span className="text-error">
+          {totals.deletions} deletion{totals.deletions !== 1 ? 's' : ''}
+        </span>
       </div>
 
       {/* File diffs */}

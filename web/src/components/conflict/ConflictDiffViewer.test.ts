@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseConflictMarkers, simpleDiff } from './ConflictDiffViewer';
+import { parseConflictMarkers, simpleDiff } from './ConflictDiffViewer.utils';
 
 describe('parseConflictMarkers', () => {
   it('returns empty array for empty string', () => {
@@ -79,26 +79,20 @@ describe('parseConflictMarkers', () => {
     ].join('\n');
 
     const result = parseConflictMarkers(input);
-    const types = result.map(r => r.type);
+    const types = result.map((r) => r.type);
     expect(types).toEqual([
-      'context',   // context before
-      'removed',   // ours-1
-      'added',     // theirs-1
-      'context',   // middle context
-      'removed',   // ours-2
-      'added',     // theirs-2
-      'context',   // context after
+      'context', // context before
+      'removed', // ours-1
+      'added', // theirs-1
+      'context', // middle context
+      'removed', // ours-2
+      'added', // theirs-2
+      'context', // context after
     ]);
   });
 
   it('falls back to context when closing >>>>>>> is missing', () => {
-    const input = [
-      '<<<<<<< HEAD',
-      'ours',
-      '=======',
-      'theirs line 1',
-      'theirs line 2',
-    ].join('\n');
+    const input = ['<<<<<<< HEAD', 'ours', '=======', 'theirs line 1', 'theirs line 2'].join('\n');
 
     const result = parseConflictMarkers(input);
     // Unclosed conflict → orphaned lines reclassified as context
@@ -126,13 +120,7 @@ describe('parseConflictMarkers', () => {
   });
 
   it('skips marker lines from output', () => {
-    const input = [
-      '<<<<<<< HEAD',
-      'ours',
-      '=======',
-      'theirs',
-      '>>>>>>> branch',
-    ].join('\n');
+    const input = ['<<<<<<< HEAD', 'ours', '=======', 'theirs', '>>>>>>> branch'].join('\n');
 
     const result = parseConflictMarkers(input);
     for (const line of result) {
@@ -144,11 +132,11 @@ describe('parseConflictMarkers', () => {
 
   it('lineNum reflects original position including marker lines', () => {
     const input = [
-      '<<<<<<< HEAD',       // line 1 (index 0) — skipped
-      'first ours line',    // line 2 (index 1)
-      '=======',            // line 3 (index 2) — skipped
-      'first theirs line',  // line 4 (index 3)
-      '>>>>>>> branch',     // line 5 (index 4) — skipped
+      '<<<<<<< HEAD', // line 1 (index 0) — skipped
+      'first ours line', // line 2 (index 1)
+      '=======', // line 3 (index 2) — skipped
+      'first theirs line', // line 4 (index 3)
+      '>>>>>>> branch', // line 5 (index 4) — skipped
     ].join('\n');
 
     const result = parseConflictMarkers(input);
