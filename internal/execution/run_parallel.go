@@ -213,7 +213,14 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 		}
 		wg.Wait()
 
-		// Process results and collect worktrees for parallel cleanup
+		// Process results SERIALLY, after all agents have joined. This loop
+		// mutates shared state with no synchronization — `result` counters,
+		// the task source via MarkComplete, and the worktree/branch slices —
+		// so it must not run concurrently. The RecordDeferredTask /
+		// ClearDeferredTask calls below rely on this too: deferred.json itself
+		// is now guarded by a cross-process flock (see acquireDeferredLock), but
+		// the surrounding bookkeeping is not. Do NOT move this work into the
+		// worker goroutines above.
 		sawRetryableFailure := false
 		type worktreeCleanupItem struct {
 			worktreeDir string

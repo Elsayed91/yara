@@ -100,10 +100,10 @@ func (h *Hub) BroadcastRaw(data []byte) {
 
 // wsServerMessage is the wire format for server-to-dashboard-client messages.
 type wsServerMessage struct {
-	Type         string            `json:"type"`
-	Event        *events.Event     `json:"event,omitempty"`
-	Loops        []*loopSummary    `json:"loops,omitempty"`
-	ServerUptime int64             `json:"serverUptime,omitempty"`
+	Type         string         `json:"type"`
+	Event        *events.Event  `json:"event,omitempty"`
+	Loops        []*loopSummary `json:"loops,omitempty"`
+	ServerUptime int64          `json:"serverUptime,omitempty"`
 }
 
 type loopSummary struct {

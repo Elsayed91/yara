@@ -20,11 +20,11 @@ func TestApplyFileConfig_ExplicitDefaultValues(t *testing.T) {
 	floatPtr := func(v float64) *float64 { return &v }
 
 	tests := []struct {
-		name     string
-		opts     config.RuntimeOptions // simulates CLI-parsed values
-		cfg      tasks.LoopConfig      // simulates file config
-		check    func(t *testing.T, opts config.RuntimeOptions)
-		changed  []string // flags the user explicitly set
+		name    string
+		opts    config.RuntimeOptions // simulates CLI-parsed values
+		cfg     tasks.LoopConfig      // simulates file config
+		check   func(t *testing.T, opts config.RuntimeOptions)
+		changed []string // flags the user explicitly set
 	}{
 		{
 			name: "explicit --max-parallel 3 not overwritten by file config",

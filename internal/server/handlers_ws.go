@@ -114,6 +114,8 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	// wc serializes writes; the forwarding goroutine and REST handlers share it.
+	wc := &wsConn{Conn: conn}
 
 	// Wait for registration message.
 	var regMsg internalWSMessage
@@ -180,7 +182,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 	// Track connection for terminate support (before publishing event so
 	// terminate requests arriving immediately after registration find it).
 	s.connMu.Lock()
-	s.connMap[loopID] = conn
+	s.connMap[loopID] = wc
 	s.connMu.Unlock()
 
 	// Publish event for other subscribers (dashboard broadcast, persistence, etc.).
@@ -195,7 +197,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 
 	// Send back the assigned loopID.
 	resp := map[string]string{"type": "registered", "loopId": loopID}
-	if err := conn.WriteJSON(resp); err != nil {
+	if err := wc.WriteJSON(resp); err != nil {
 		return
 	}
 
@@ -214,7 +216,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 				"loopId":  loopID,
 				"command": string(cmd),
 			}
-			if err := conn.WriteJSON(msg); err != nil {
+			if err := wc.WriteJSON(msg); err != nil {
 				return
 			}
 		}
@@ -258,9 +260,13 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 	s.registry.CloseCommandChan(loopID)
 	<-done
 
-	// Clean up connection tracking.
+	// Clean up connection tracking. Only delete if the stored connection is still
+	// ours — a continued loop can reconnect under the same loopID during teardown
+	// and overwrite connMap; deleting unconditionally would orphan that new conn.
 	s.connMu.Lock()
-	delete(s.connMap, loopID)
+	if s.connMap[loopID] == wc {
+		delete(s.connMap, loopID)
+	}
 	s.connMu.Unlock()
 
 	// Loop disconnected — emit deregistration.
@@ -273,7 +279,6 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("loop deregistered", "loopId", loopID)
 }
-
 
 // handleResolveConflictAI triggers AI-based conflict resolution.
 func (s *Server) handleResolveConflictAI(w http.ResponseWriter, r *http.Request) {

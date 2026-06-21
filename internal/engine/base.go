@@ -194,6 +194,11 @@ var IdleTimeout = 15 * time.Minute
 // profile.max_task_duration (seconds). Zero means no limit (default).
 var MaxTaskDuration time.Duration
 
+// ResultGracePeriod is how long to wait after seeing a stream-json result line
+// before killing the process. Engines should exit on their own shortly after
+// producing the result; this is a safety net for when they don't.
+var ResultGracePeriod = 30 * time.Second
+
 func ExecCommandStreaming(
 	command string,
 	args []string,
@@ -281,11 +286,22 @@ func ExecCommandStreaming(
 		lastActivityTime = time.Now()
 		lastActivity.Unlock()
 	}
+
+	// resultSeen is set when a stream-json {"type":"result"} line is detected,
+	// signalling that the engine has finished its work. If the process doesn't
+	// exit within ResultGracePeriod, the process group is killed.
+	var resultSeen atomic.Bool
+	var resultTime atomic.Int64
+
 	safeOnLine := func(line string) {
 		updateActivity()
 		mu.Lock()
 		defer mu.Unlock()
 		wrappedOnLine(line)
+		if !resultSeen.Load() && isResultLine(line) {
+			resultSeen.Store(true)
+			resultTime.Store(time.Now().UnixNano())
+		}
 	}
 
 	// Read stdout and stderr lines in parallel
@@ -305,9 +321,11 @@ func ExecCommandStreaming(
 	go readLines(stdoutPipe)
 	go readLines(stderrPipe)
 
-	// Watchdog: kill the process on idle timeout or max wall-clock duration.
+	// Watchdog: kill the process on idle timeout, max wall-clock duration,
+	// or if it lingers after producing a result line.
 	var idleKilled atomic.Bool
 	var durationKilled atomic.Bool
+	var resultKilled atomic.Bool
 	stopWatchdog := make(chan struct{})
 	startTime := time.Now()
 	if IdleTimeout > 0 || MaxTaskDuration > 0 {
@@ -327,6 +345,18 @@ func ExecCommandStreaming(
 							syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 						}
 						return
+					}
+					// Check if process lingers after result line
+					if resultSeen.Load() {
+						rt := time.Unix(0, resultTime.Load())
+						if time.Since(rt) > ResultGracePeriod {
+							slog.Warn("engine still alive after result line", "grace", ResultGracePeriod, "command", command, "pid", cmd.Process.Pid)
+							resultKilled.Store(true)
+							if cmd.Process != nil {
+								syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+							}
+							return
+						}
 					}
 					// Check idle timeout
 					if IdleTimeout > 0 {
@@ -375,6 +405,12 @@ func ExecCommandStreaming(
 		}
 		if idleKilled.Load() || durationKilled.Load() {
 			return 124
+		}
+		// Process killed after result line — work was completed successfully,
+		// the process just didn't exit on its own. Treat as success (exit 0).
+		if resultKilled.Load() {
+			cleanupProcessGroup(cmd)
+			return 0
 		}
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			cleanupProcessGroup(cmd)
@@ -471,21 +507,37 @@ func CheckForErrors(output string) string {
 		}
 
 		typeStr, _ := parsed["type"].(string)
-		if typeStr != "error" {
-			continue
-		}
 
-		// Try parsed.error.message
-		if errObj, ok := parsed["error"].(map[string]any); ok {
-			if msg, ok := errObj["message"].(string); ok && msg != "" {
+		// Provider failures arrive either as a dedicated "error" event or as a
+		// "result" line flagged is_error:true (e.g. "Claude AI usage limit
+		// reached"). The result variant carries its message in the "result"
+		// field; surfacing it lets the quota/retry classifiers match instead of
+		// the message being lost behind a generic exit-code error.
+		switch typeStr {
+		case "error":
+			// Try parsed.error.message
+			if errObj, ok := parsed["error"].(map[string]any); ok {
+				if msg, ok := errObj["message"].(string); ok && msg != "" {
+					return msg
+				}
+			}
+			// Try parsed.message
+			if msg, ok := parsed["message"].(string); ok && msg != "" {
 				return msg
 			}
+			return "Unknown error"
+		case "result":
+			if isErr, _ := parsed["is_error"].(bool); !isErr {
+				continue
+			}
+			if msg, ok := parsed["result"].(string); ok && msg != "" {
+				return msg
+			}
+			if sub, ok := parsed["subtype"].(string); ok && sub != "" {
+				return sub
+			}
+			return "Unknown error"
 		}
-		// Try parsed.message
-		if msg, ok := parsed["message"].(string); ok && msg != "" {
-			return msg
-		}
-		return "Unknown error"
 	}
 
 	return ""
@@ -610,7 +662,10 @@ func FormatCommandError(exitCode int, output string) string {
 			}
 			if typeStr == "result" {
 				if s, ok := parsed["result"].(string); ok && s != "" {
-					return fmt.Sprintf("Command failed with exit code %d", exitCode)
+					// Preserve the result text — provider messages like
+					// "Claude AI usage limit reached" live here and the
+					// quota/retry classifiers depend on seeing them.
+					return fmt.Sprintf("Command failed with exit code %d: %s", exitCode, s)
 				}
 			}
 		}
@@ -695,6 +750,17 @@ func DetectStepFromOutput(line string) string {
 	}
 
 	return ""
+}
+
+// isResultLine checks if a stream-json line is a result event, signalling that
+// the engine has finished its work.
+func isResultLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	return strings.Contains(trimmed, `"type":"result"`) ||
+		strings.Contains(trimmed, `"type": "result"`)
 }
 
 // --- Error classification ---

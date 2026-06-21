@@ -9,17 +9,17 @@ import (
 
 // yamlTask is the on-disk YAML representation of a single task.
 type yamlTask struct {
-	ID            string         `yaml:"id,omitempty"`
-	Title         string         `yaml:"title"`
-	Completed     bool           `yaml:"completed"`
-	ParallelGroup int            `yaml:"parallel_group,omitempty"`
-	Pipeline      string         `yaml:"pipeline,omitempty"`
-	DependsOn     []string       `yaml:"depends_on,omitempty"`
-	Description   string         `yaml:"description,omitempty"`
-	Model         string         `yaml:"model,omitempty"`
-	Engine        string         `yaml:"engine,omitempty"`
-	Hooks         *TaskHooks     `yaml:"hooks,omitempty"`
-	SkipHooks     bool           `yaml:"skip_hooks,omitempty"`
+	ID            string     `yaml:"id,omitempty"`
+	Title         string     `yaml:"title"`
+	Completed     bool       `yaml:"completed"`
+	ParallelGroup int        `yaml:"parallel_group,omitempty"`
+	Pipeline      string     `yaml:"pipeline,omitempty"`
+	DependsOn     []string   `yaml:"depends_on,omitempty"`
+	Description   string     `yaml:"description,omitempty"`
+	Model         string     `yaml:"model,omitempty"`
+	Engine        string     `yaml:"engine,omitempty"`
+	Hooks         *TaskHooks `yaml:"hooks,omitempty"`
+	SkipHooks     bool       `yaml:"skip_hooks,omitempty"`
 }
 
 // yamlTaskFile is the top-level YAML structure.

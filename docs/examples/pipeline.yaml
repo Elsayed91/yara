@@ -1,0 +1,24 @@
+# Example: pipeline loop.
+#
+#   yara --tasks docs/examples/pipeline.yaml
+#
+# Each `pipeline` is a lane. Tasks in a lane run sequentially in a shared worktree;
+# different lanes run in parallel. Think "two ordered sequential loops at once."
+# Use when you have a few ordered streams of work that don't depend on each other.
+
+config:
+  mode: pipeline
+  max_parallel: 2
+
+tasks:
+  # --- lane: backend (in order) ---
+  - title: "Add a /export endpoint that streams CSV"
+    pipeline: backend
+  - title: "Add integration tests for /export"
+    pipeline: backend
+
+  # --- lane: frontend (in order, alongside backend) ---
+  - title: "Add an Export button to the reports page"
+    pipeline: frontend
+  - title: "Wire the Export button to download from /export"
+    pipeline: frontend

@@ -15,14 +15,14 @@ import (
 
 // PipelineResult holds the outcome of a single pipeline's sequential execution.
 type PipelineResult struct {
-	PipelineName     string
-	BranchName       string
-	WorktreeDir      string
-	TasksCompleted   int
-	TasksFailed      int
-	TotalInputTokens int
+	PipelineName      string
+	BranchName        string
+	WorktreeDir       string
+	TasksCompleted    int
+	TasksFailed       int
+	TotalInputTokens  int
 	TotalOutputTokens int
-	Error            string
+	Error             string
 }
 
 // pipelineRunnerOptions holds parameters for running a single pipeline.
@@ -512,4 +512,3 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 
 	return pr
 }
-

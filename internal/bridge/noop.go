@@ -10,6 +10,6 @@ type Noop struct{}
 
 var _ EventSink = (*Noop)(nil)
 
-func (n *Noop) Emit(_ events.Event)                  {}
+func (n *Noop) Emit(_ events.Event)                    {}
 func (n *Noop) CommandChan() <-chan daemon.LoopCommand { return nil }
-func (n *Noop) Close()                                {}
+func (n *Noop) Close()                                 {}

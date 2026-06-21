@@ -289,6 +289,21 @@ func TestCheckForErrors(t *testing.T) {
 			input: "{\"type\":\"error\",\"message\":\"first\"}\n{\"type\":\"error\",\"message\":\"second\"}",
 			want:  "first",
 		},
+		{
+			name:  "result line with is_error surfaces usage limit text",
+			input: `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|1718000000"}`,
+			want:  "Claude AI usage limit reached|1718000000",
+		},
+		{
+			name:  "result line with is_error and no text falls back to subtype",
+			input: `{"type":"result","subtype":"error_during_execution","is_error":true}`,
+			want:  "error_during_execution",
+		},
+		{
+			name:  "successful result line is not an error",
+			input: `{"type":"result","subtype":"success","is_error":false,"result":"All done"}`,
+			want:  "",
+		},
 	}
 
 	for _, tt := range tests {
@@ -386,10 +401,16 @@ func TestFormatCommandError(t *testing.T) {
 			want:     "Command failed with exit code 1: Model overloaded",
 		},
 		{
-			name:     "stream json result with exit code",
+			name:     "stream json result with exit code preserves result text",
 			exitCode: 1,
 			output:   `{"type":"result","result":"Done"}`,
-			want:     "Command failed with exit code 1",
+			want:     "Command failed with exit code 1: Done",
+		},
+		{
+			name:     "stream json result preserves usage limit text",
+			exitCode: 1,
+			output:   `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|1718000000"}`,
+			want:     "Command failed with exit code 1: Claude AI usage limit reached|1718000000",
 		},
 		{
 			name:     "plain text short",

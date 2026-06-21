@@ -22,7 +22,7 @@ func TestCreateCommand(t *testing.T) {
 
 	// Verify key flags exist
 	flags := []string{
-		"init", "config", "add-rule", 		"claude", "ccs", "opencode",
+		"init", "config", "add-rule", "claude", "ccs", "opencode",
 		"cursor", "codex", "qwen", "droid", "copilot", "gemini",
 		"dry-run", "max-iterations", "max-retries", "retry-delay",
 		"parallel", "max-parallel", "branch-per-task",
@@ -62,6 +62,9 @@ func TestParseArgs_DefaultValues(t *testing.T) {
 	if opts.RetryDelay != 5 {
 		t.Errorf("Expected RetryDelay to be 5, got %d", opts.RetryDelay)
 	}
+	if opts.QuotaWait != true {
+		t.Errorf("Expected QuotaWait to default to true, got %v", opts.QuotaWait)
+	}
 	if opts.Verbose != false {
 		t.Errorf("Expected Verbose to be false, got %v", opts.Verbose)
 	}
@@ -76,6 +79,16 @@ func TestParseArgs_DefaultValues(t *testing.T) {
 	}
 	if opts.BrowserEnabled != config.BrowserModeAuto {
 		t.Errorf("Expected BrowserEnabled to be 'auto', got %s", opts.BrowserEnabled)
+	}
+}
+
+func TestParseArgs_QuotaWaitDisable(t *testing.T) {
+	result, err := ParseArgs([]string{"--quota-wait=false"})
+	if err != nil {
+		t.Fatalf("ParseArgs failed: %v", err)
+	}
+	if result.Options.QuotaWait != false {
+		t.Errorf("Expected QuotaWait to be false with --quota-wait=false, got %v", result.Options.QuotaWait)
 	}
 }
 
@@ -122,9 +135,6 @@ func TestParseArgs_AddRule(t *testing.T) {
 		t.Errorf("Expected AddRule to be 'always write tests', got %s", result.AddRule)
 	}
 }
-
-
-
 
 func TestParseArgs_EngineSelection(t *testing.T) {
 	tests := []struct {
@@ -352,7 +362,6 @@ func TestParseArgs_NoMerge(t *testing.T) {
 		t.Errorf("Expected SkipMerge to be true")
 	}
 }
-
 
 func TestParseArgs_EngineArgsSeparator(t *testing.T) {
 	result, err := ParseArgs([]string{

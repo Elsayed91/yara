@@ -141,8 +141,8 @@ func newPipelineMockEngine() *pipelineMockEngine {
 }
 
 func (m *pipelineMockEngine) Name() string               { return "pipeline-mock" }
-func (m *pipelineMockEngine) CLICommand() string          { return "mock" }
-func (m *pipelineMockEngine) IsAvailable() (bool, error)  { return true, nil }
+func (m *pipelineMockEngine) CLICommand() string         { return "mock" }
+func (m *pipelineMockEngine) IsAvailable() (bool, error) { return true, nil }
 
 func (m *pipelineMockEngine) Execute(prompt string, workDir string, options *engine.EngineOptions) (*engine.AIResult, error) {
 	m.mu.Lock()
@@ -230,8 +230,8 @@ func setupPipelineTestWorkDir(t *testing.T) string {
 
 // Compile-time interface checks for the mock.
 var (
-	_ tasks.TaskSource         = (*pipelineMockTaskSource)(nil)
-	_ tasks.PipelineTaskSource = (*pipelineMockTaskSource)(nil)
+	_ tasks.TaskSource          = (*pipelineMockTaskSource)(nil)
+	_ tasks.PipelineTaskSource  = (*pipelineMockTaskSource)(nil)
 	_ tasks.GroupableTaskSource = (*pipelineMockTaskSource)(nil)
 )
 

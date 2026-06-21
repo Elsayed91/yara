@@ -18,11 +18,11 @@ import (
 // context, pipeline info, AI attempt details, and blocked task tracking.
 type ConflictEntry struct {
 	// Core identity
-	ID             string   `json:"id"`
-	Branch         string   `json:"branch"`
-	TargetBranch   string   `json:"targetBranch"`
+	ID              string   `json:"id"`
+	Branch          string   `json:"branch"`
+	TargetBranch    string   `json:"targetBranch"`
 	ConflictedFiles []string `json:"conflictedFiles"`
-	Status         string   `json:"status"` // "pending", "resolving", "resolved", "aborted"
+	Status          string   `json:"status"` // "pending", "resolving", "resolved", "aborted"
 
 	// Task context — what produced this conflict
 	TaskTitle string `json:"taskTitle,omitempty"`

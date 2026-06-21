@@ -36,12 +36,33 @@ func TestClaudeEngineBuildArgs(t *testing.T) {
 			}
 		}
 
-		// Prompt always passed via stdin to avoid ARG_MAX limits.
 		if !slices.Contains(args, "-p") {
 			t.Error("expected -p flag")
 		}
-		if stdin != "do something" {
-			t.Errorf("stdin = %q, want %q", stdin, "do something")
+
+		// On non-Windows, short prompts are passed as CLI arg (not stdin).
+		if runtime.GOOS != "windows" {
+			if stdin != "" {
+				t.Errorf("stdin = %q, want empty (prompt should be CLI arg)", stdin)
+			}
+			if !slices.Contains(args, "do something") {
+				t.Error("expected prompt as CLI argument")
+			}
+		} else {
+			if stdin != "do something" {
+				t.Errorf("stdin = %q, want %q", stdin, "do something")
+			}
+		}
+	})
+
+	t.Run("large prompt uses stdin", func(t *testing.T) {
+		largePrompt := strings.Repeat("x", stdinPromptThreshold+1)
+		args, stdin := e.buildArgs(largePrompt, nil)
+		if stdin != largePrompt {
+			t.Error("large prompt should use stdin")
+		}
+		if slices.Contains(args, largePrompt) {
+			t.Error("large prompt should not be in CLI args")
 		}
 	})
 
@@ -290,6 +311,43 @@ func TestClaudeEngineExecuteStreaming(t *testing.T) {
 		}
 		if !strings.Contains(result.Error, "exit code 2") {
 			t.Errorf("Error = %q, want to contain 'exit code 2'", result.Error)
+		}
+	})
+
+	// A provider usage-limit result must surface as a quota-classifiable error
+	// so the retry/quota-wait machinery engages instead of aborting the loop.
+	// Claude Code emits the limit as a {"type":"result","is_error":true} line.
+	t.Run("usage limit non-zero exit is quota error", func(t *testing.T) {
+		cmd := mockClaude(t, `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|1718000000"}'; exit 1`)
+		e := &ClaudeEngine{BaseEngine: BaseEngine{EngineName: "Claude Code", Command: cmd}}
+
+		result, err := e.ExecuteStreaming("test", ".", func(string) {}, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result.Success {
+			t.Error("Success = true, want false on usage limit")
+		}
+		if !IsQuotaError(result.Error) {
+			t.Errorf("Error = %q, want IsQuotaError to be true", result.Error)
+		}
+	})
+
+	// Some CLI versions exit 0 on the usage limit; it must still be a failure,
+	// not a bogus success carrying the limit text as the task response.
+	t.Run("usage limit zero exit is quota error", func(t *testing.T) {
+		cmd := mockClaude(t, `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|1718000000"}'`)
+		e := &ClaudeEngine{BaseEngine: BaseEngine{EngineName: "Claude Code", Command: cmd}}
+
+		result, err := e.ExecuteStreaming("test", ".", func(string) {}, nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result.Success {
+			t.Error("Success = true, want false on usage limit even with exit 0")
+		}
+		if !IsQuotaError(result.Error) {
+			t.Errorf("Error = %q, want IsQuotaError to be true", result.Error)
 		}
 	})
 }

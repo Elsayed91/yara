@@ -7,6 +7,42 @@ import (
 	"testing"
 )
 
+// TestMain redirects HOME to a temp dir for the whole package so no test here
+// writes the developer's real ~/.yara/yara.db. RunInit's trackProject resolves
+// the dashboard DB via HOME, so without this `go test ./...` registers phantom
+// temp-dir projects in the real dashboard.
+func TestMain(m *testing.M) {
+	tmp, err := os.MkdirTemp("", "yara-cmd-test-home")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("HOME", tmp)
+	code := m.Run()
+	os.RemoveAll(tmp)
+	os.Exit(code)
+}
+
+// isolateHome points HOME at a fresh temp dir for a single test.
+func isolateHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	return home
+}
+
+func TestRunInitTracksProjectUnderIsolatedHome(t *testing.T) {
+	home := isolateHome(t)
+	if err := RunInit(t.TempDir()); err != nil {
+		t.Fatalf("RunInit: %v", err)
+	}
+	// Proves trackProject resolves the DB via HOME — so isolating HOME in tests
+	// actually protects the real ~/.yara. If GetDBPath stops honoring HOME, this fails.
+	db := filepath.Join(home, ".yara", "yara.db")
+	if _, err := os.Stat(db); err != nil {
+		t.Fatalf("expected dashboard DB under redirected HOME, got: %v", err)
+	}
+}
+
 func TestRunInit(t *testing.T) {
 	dir := t.TempDir()
 

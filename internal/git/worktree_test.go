@@ -144,6 +144,57 @@ func TestFindOrCreateWorktree_Reuse(t *testing.T) {
 	_, _ = CleanupAgentWorktree(wtDir1, branch1, dir)
 }
 
+// TestFindOrCreateWorktree_PreservesBranchAfterCleanup reproduces the data-loss
+// path: a task's worktree is removed (after a retryable failure, or in --no-merge
+// mode) while its branch with commits is kept. On the next run the same task title
+// resolves to the same branch — FindOrCreateWorktree must REATTACH to it, not reset
+// it with `worktree add -B` and discard the agent's commits.
+func TestFindOrCreateWorktree_PreservesBranchAfterCleanup(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+	worktreeBase, err := GetWorktreeBase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 1: create worktree, agent commits work.
+	wtDir, branch, _, err := FindOrCreateWorktree("ship-feature", "ship-feature", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAndStage(t, wtDir, "feature.txt", "agent work\n")
+	gitCmd(t, wtDir, "commit", "-m", "agent: implement feature")
+	wantSHA, err := RunGit(dir, "rev-parse", branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSHA = strings.TrimSpace(wantSHA)
+
+	// Cleanup removes the worktree dir but keeps the branch (the failure / --no-merge path).
+	if _, err := CleanupAgentWorktree(wtDir, branch, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 2 (continuation): same task title -> same branch. Commits must survive.
+	wtDir2, branch2, _, err := FindOrCreateWorktree("ship-feature", "ship-feature", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branch2 != branch {
+		t.Fatalf("branch changed across runs: %q vs %q", branch2, branch)
+	}
+	gotSHA, err := RunGit(dir, "rev-parse", branch2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(gotSHA) != wantSHA {
+		t.Fatalf("branch was reset, agent commit lost: HEAD %s, want %s", strings.TrimSpace(gotSHA), wantSHA)
+	}
+	if _, err := os.Stat(filepath.Join(wtDir2, "feature.txt")); err != nil {
+		t.Errorf("agent work missing from recreated worktree: %v", err)
+	}
+}
+
 func TestFindOrCreateWorktree_DifferentKeysGetDifferentWorktrees(t *testing.T) {
 	dir := initTestRepo(t)
 	defaultBranch := getDefaultBranch(t, dir)

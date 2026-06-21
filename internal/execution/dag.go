@@ -326,9 +326,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 						descTask := taskByID[descID]
 						ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q failed", descTask.Title, task.Title))
 						emitEvent("task.blocked", map[string]any{
-							"taskId":       descID,
-							"taskTitle":    descTask.Title,
-							"blockedBy":    task.ID,
+							"taskId":         descID,
+							"taskTitle":      descTask.Title,
+							"blockedBy":      task.ID,
 							"blockedByTitle": task.Title,
 						})
 					}
@@ -415,9 +415,9 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 						descTask := taskByID[descID]
 						ui.LogWarn(fmt.Sprintf("Task %q blocked: dependency %q failed", descTask.Title, task.Title))
 						emitEvent("task.blocked", map[string]any{
-							"taskId":       descID,
-							"taskTitle":    descTask.Title,
-							"blockedBy":    task.ID,
+							"taskId":         descID,
+							"taskTitle":      descTask.Title,
+							"blockedBy":      task.ID,
 							"blockedByTitle": task.Title,
 						})
 					}

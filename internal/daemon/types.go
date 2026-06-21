@@ -26,20 +26,20 @@ const (
 
 // LoopSession represents a registered yara loop in the daemon.
 type LoopSession struct {
-	ID           string        `json:"id"`
-	ProjectDir   string        `json:"projectDir"`
-	ProjectName  string        `json:"projectName"`
-	Engine       string        `json:"engine"`
-	Mode         string        `json:"mode"` // "sequential", "parallel", or "pipeline"
-	MaxParallel  int           `json:"maxParallel,omitempty"`
-	State        LoopState     `json:"state"`
-	RegisteredAt time.Time     `json:"registeredAt"`
-	TasksTotal   int           `json:"tasksTotal"`
-	TasksDone    int           `json:"tasksDone"`
-	TasksFailed  int           `json:"tasksFailed"`
-	InputTokens  int           `json:"inputTokens"`
-	OutputTokens int           `json:"outputTokens"`
-	CostUSD      float64       `json:"costUSD"`
+	ID             string         `json:"id"`
+	ProjectDir     string         `json:"projectDir"`
+	ProjectName    string         `json:"projectName"`
+	Engine         string         `json:"engine"`
+	Mode           string         `json:"mode"` // "sequential", "parallel", or "pipeline"
+	MaxParallel    int            `json:"maxParallel,omitempty"`
+	State          LoopState      `json:"state"`
+	RegisteredAt   time.Time      `json:"registeredAt"`
+	TasksTotal     int            `json:"tasksTotal"`
+	TasksDone      int            `json:"tasksDone"`
+	TasksFailed    int            `json:"tasksFailed"`
+	InputTokens    int            `json:"inputTokens"`
+	OutputTokens   int            `json:"outputTokens"`
+	CostUSD        float64        `json:"costUSD"`
 	TaskFile       string         `json:"taskFile,omitempty"`
 	FileState      LoopFileState  `json:"fileState,omitempty"`
 	ActiveAgents   []AgentInfo    `json:"activeAgents,omitempty"`
@@ -117,12 +117,12 @@ type HumanResponse struct {
 
 // PendingQuestion describes an unanswered human question.
 type PendingQuestion struct {
-	QuestionID string `json:"questionId"`
-	LoopID     string `json:"loopId"`
-	TaskID     string `json:"taskId,omitempty"`
-	TaskTitle  string `json:"taskTitle,omitempty"`
-	Question   string `json:"question"`
-	Urgency    string `json:"urgency,omitempty"`
+	QuestionID string    `json:"questionId"`
+	LoopID     string    `json:"loopId"`
+	TaskID     string    `json:"taskId,omitempty"`
+	TaskTitle  string    `json:"taskTitle,omitempty"`
+	Question   string    `json:"question"`
+	Urgency    string    `json:"urgency,omitempty"`
 	AskedAt    time.Time `json:"askedAt"`
 }
 

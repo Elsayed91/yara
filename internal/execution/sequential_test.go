@@ -578,10 +578,10 @@ func TestRunSequential_PerTaskEngineOverride(t *testing.T) {
 	// when tasks have valid engine names set. The actual engine execution
 	// will fail (no CLI installed) but we test the resolution logic.
 	ts := newSeqMockTaskSource([]tasks.Task{
-		{ID: "1", Title: "Task with engine", Engine: "gemini"},
+		{ID: "1", Title: "Task with engine", Engine: "claude"},
 	})
 
-	// Since gemini CLI isn't installed in test, the engine will fail.
+	// Since the claude CLI isn't installed in test, the engine will fail.
 	// But resolveTaskEngine should succeed (it just creates the struct).
 	// The execution will fail, which is expected.
 	result, err := RunSequential(ExecutionOptions{

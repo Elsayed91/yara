@@ -583,6 +583,22 @@ func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = conn.WriteJSON(msg)
 		}
+
+		// Broadcast to dashboard clients so the question panel clears. The
+		// connMap write above only reaches the loop process, not the UI — the
+		// frontend keys off a human.response event to mark the question answered.
+		s.bus.Publish(events.Event{
+			ID:        fmt.Sprintf("hr-%d", time.Now().UnixNano()),
+			Type:      events.EventHumanResponse,
+			LoopID:    loopID,
+			Timestamp: time.Now(),
+			Payload: events.HumanResponsePayload{
+				QuestionID:  questionID,
+				Response:    req.Response,
+				Decision:    req.Decision,
+				RespondedBy: req.RespondedBy,
+			},
+		})
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

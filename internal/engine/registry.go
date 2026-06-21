@@ -2,6 +2,22 @@ package engine
 
 import "fmt"
 
+// CheckEngineEnabled returns nil if name is an enabled engine. It distinguishes
+// a demoted-but-built engine from a genuinely unknown one so the error tells the
+// user whether to re-enable it or fix a typo. Call this at engine-selection points
+// (CreateEngine itself stays a pure factory so the dormant adapters keep working).
+func CheckEngineEnabled(name string) error {
+	if ValidEngineName(name) {
+		return nil
+	}
+	for _, d := range demotedEngineNames {
+		if string(d) == name {
+			return fmt.Errorf("engine %q is built but not enabled (Claude only for now); see internal/engine/types.go to re-enable", name)
+		}
+	}
+	return fmt.Errorf("unknown engine %q", name)
+}
+
 // CreateEngine creates an AI engine by name.
 func CreateEngine(name AIEngineName) (AIEngine, error) {
 	switch name {

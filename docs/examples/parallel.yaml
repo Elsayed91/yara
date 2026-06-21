@@ -1,0 +1,27 @@
+# Example: parallel loop.
+#
+#   yara --tasks docs/examples/parallel.yaml
+#   (or: yara --tasks <any file> --parallel)
+#
+# Tasks share a parallel_group → they run concurrently, each in its own worktree.
+# Groups run in order: group 1 finishes and merges before group 2 starts.
+# Use for independent work that touches different parts of the tree.
+
+config:
+  mode: parallel
+  max_parallel: 3
+  merge:
+    ai_resolve: true        # let the agent resolve merge conflicts; unresolved → dashboard
+
+tasks:
+  # --- group 1: independent test coverage, run together ---
+  - title: "Add table-driven tests for internal/auth"
+    parallel_group: 1
+  - title: "Add table-driven tests for internal/billing"
+    parallel_group: 1
+  - title: "Add table-driven tests for internal/report"
+    parallel_group: 1
+
+  # --- group 2: runs only after group 1 has merged ---
+  - title: "Update the testing section of the README to match the new layout"
+    parallel_group: 2

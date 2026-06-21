@@ -40,6 +40,9 @@ func RunTask(task string, workDir string, options config.RuntimeOptions) error {
 	ui.SetVerbose(options.Verbose)
 
 	// Check engine availability
+	if err := engine.CheckEngineEnabled(options.AIEngine); err != nil {
+		return err
+	}
 	eng, err := engine.CreateEngine(engine.AIEngineName(options.AIEngine))
 	if err != nil {
 		return fmt.Errorf("create engine: %w", err)

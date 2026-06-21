@@ -29,7 +29,24 @@ type Server struct {
 
 	// connMap tracks internal WS connections per loopID for terminate support.
 	connMu  sync.RWMutex
-	connMap map[string]*websocket.Conn // loopID -> internal WS connection
+	connMap map[string]*wsConn // loopID -> internal WS connection
+}
+
+// wsConn wraps a websocket connection with a write mutex. gorilla/websocket
+// permits only one concurrent writer; the command-forwarding goroutine and the
+// REST handlers (answer-question, send-message) all write to the same connection,
+// so every WriteJSON must serialize through writeMu. Reads stay single-goroutine
+// (the handleInternalWS read loop) and need no lock. Close is intentionally not
+// guarded — it's used to interrupt a blocked write during teardown.
+type wsConn struct {
+	*websocket.Conn
+	writeMu sync.Mutex
+}
+
+func (c *wsConn) WriteJSON(v any) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.Conn.WriteJSON(v)
 }
 
 // New creates a new dashboard server.
@@ -65,7 +82,7 @@ func New(addr string) *Server {
 		scanner:  scanner,
 		mux:      http.NewServeMux(),
 		addr:     addr,
-		connMap: make(map[string]*websocket.Conn),
+		connMap:  make(map[string]*wsConn),
 	}
 
 	s.registerRoutes()

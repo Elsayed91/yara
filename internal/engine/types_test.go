@@ -3,33 +3,39 @@ package engine
 import "testing"
 
 func TestAIEngineNameValues(t *testing.T) {
-	// All 9 engine names from the TypeScript reference.
-	want := []struct {
-		name AIEngineName
-		str  string
-	}{
-		{EngineNameClaude, "claude"},
-		{EngineNameCCSClaude, "ccs-claude"},
-		{EngineNameOpenCode, "opencode"},
-		{EngineNameCursor, "cursor"},
-		{EngineNameCodex, "codex"},
-		{EngineNameQwen, "qwen"},
-		{EngineNameDroid, "droid"},
-		{EngineNameCopilot, "copilot"},
-		{EngineNameGemini, "gemini"},
+	// Constant string values for all engines (enabled + demoted); the constants
+	// stay defined even while demoted so re-adding an engine is a one-line move.
+	wantStr := map[AIEngineName]string{
+		EngineNameClaude:    "claude",
+		EngineNameCCSClaude: "ccs-claude",
+		EngineNameOpenCode:  "opencode",
+		EngineNameCursor:    "cursor",
+		EngineNameCodex:     "codex",
+		EngineNameQwen:      "qwen",
+		EngineNameDroid:     "droid",
+		EngineNameCopilot:   "copilot",
+		EngineNameGemini:    "gemini",
+	}
+	for name, str := range wantStr {
+		if string(name) != str {
+			t.Errorf("engine name %q != expected string %q", name, str)
+		}
 	}
 
-	if len(AllEngineNames) != len(want) {
-		t.Fatalf("AllEngineNames has %d entries, want %d", len(AllEngineNames), len(want))
+	// Only Claude is enabled in this build.
+	wantEnabled := []AIEngineName{EngineNameClaude}
+	if len(AllEngineNames) != len(wantEnabled) {
+		t.Fatalf("AllEngineNames has %d entries, want %d", len(AllEngineNames), len(wantEnabled))
+	}
+	for i, w := range wantEnabled {
+		if AllEngineNames[i] != w {
+			t.Errorf("AllEngineNames[%d] = %q, want %q", i, AllEngineNames[i], w)
+		}
 	}
 
-	for i, w := range want {
-		if AllEngineNames[i] != w.name {
-			t.Errorf("AllEngineNames[%d] = %q, want %q", i, AllEngineNames[i], w.name)
-		}
-		if string(w.name) != w.str {
-			t.Errorf("engine name %q != expected string %q", w.name, w.str)
-		}
+	// Every other engine must be accounted for as demoted (no engine silently dropped).
+	if got := len(AllEngineNames) + len(demotedEngineNames); got != len(wantStr) {
+		t.Errorf("enabled+demoted = %d engines, want %d (an engine was dropped without a home)", got, len(wantStr))
 	}
 }
 
@@ -39,14 +45,15 @@ func TestValidEngineName(t *testing.T) {
 		valid bool
 	}{
 		{"claude", true},
-		{"ccs-claude", true},
-		{"opencode", true},
-		{"cursor", true},
-		{"codex", true},
-		{"qwen", true},
-		{"droid", true},
-		{"copilot", true},
-		{"gemini", true},
+		// Demoted engines are not valid for selection in this build.
+		{"ccs-claude", false},
+		{"opencode", false},
+		{"cursor", false},
+		{"codex", false},
+		{"qwen", false},
+		{"droid", false},
+		{"copilot", false},
+		{"gemini", false},
 		{"unknown", false},
 		{"", false},
 		{"Claude", false},

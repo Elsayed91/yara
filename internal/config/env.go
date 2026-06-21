@@ -8,7 +8,7 @@ package config
 // | Variable            | Purpose                          | Default | TS Source                              |
 // |---------------------|----------------------------------|---------|----------------------------------------|
 // | GITHUB_TOKEN        | GitHub API authentication        | ""      | cli/src/tasks/github.ts:43             |
-// | (build-time)        | CLI version for telemetry        | "0.0.0" | set via -ldflags at build time         |
+// | (build-time)        | CLI version (-ldflags)           | "0.0.0" | set via -ldflags at build time         |
 //
 // Note: The TypeScript implementation also spreads process.env when spawning
 // subprocesses (engines/base.ts), which passes all environment variables to
@@ -27,7 +27,7 @@ func GetGitHubToken() string {
 // Version is set at build time via -ldflags "-X github.com/Elsayed91/yara/internal/config.Version=x.y.z".
 var Version = "0.0.0"
 
-// GetCLIVersion returns the CLI version for telemetry.
+// GetCLIVersion returns the CLI version string.
 func GetCLIVersion() string {
 	return Version
 }

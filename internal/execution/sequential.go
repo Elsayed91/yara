@@ -26,13 +26,13 @@ func isStreamingNotSupported(err error) bool {
 
 // ExecutionOptions configures a sequential (or parallel) execution run.
 type ExecutionOptions struct {
-	Engine         engine.AIEngine
-	TaskSource     tasks.TaskSource
-	WorkDir        string
-	DryRun         bool
-	MaxIterations  int
-	MaxRetries     int
-	RetryDelay     float64
+	Engine        engine.AIEngine
+	TaskSource    tasks.TaskSource
+	WorkDir       string
+	DryRun        bool
+	MaxIterations int
+	MaxRetries    int
+	RetryDelay    float64
 	// QuotaWait makes WithRetry wait indefinitely on provider quota/rate-limit
 	// errors instead of consuming retry attempts. Transient errors keep
 	// bounded retry behavior.
@@ -40,13 +40,13 @@ type ExecutionOptions struct {
 	// QuotaCheckInterval is the seconds between quota-wait retries
 	// (default 1800 = 30 minutes when zero).
 	QuotaCheckInterval float64
-	BranchPerTask  bool
-	BaseBranch     string
-	CreatePR       bool
-	DraftPR        bool
-	AutoCommit     bool
-	BrowserEnabled config.BrowserMode
-	TaskFile       string
+	BranchPerTask      bool
+	BaseBranch         string
+	CreatePR           bool
+	DraftPR            bool
+	AutoCommit         bool
+	BrowserEnabled     config.BrowserMode
+	TaskFile           string
 	// Active settings to display in spinner.
 	ActiveSettings []string
 	// Override default model for the engine.
@@ -372,8 +372,8 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			AutoCommit:     &opts.AutoCommit,
 			WorkDir:        opts.WorkDir,
 			BrowserEnabled: opts.BrowserEnabled,
-			TaskFile:        opts.TaskFile,
-			AgentQuestions:  opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
+			TaskFile:       opts.TaskFile,
+			AgentQuestions: opts.HITLConfig.Enabled && opts.HITLConfig.AgentQuestions,
 		})
 
 		// Execute with spinner
@@ -454,7 +454,7 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 			beforeSHA = strings.TrimSpace(beforeSHA)
 
 			aiResult, err = executeTask(opts, task, prompt, spinner, monitorID)
-		resumeFirstTask = false // only inject context for the first (interrupted) task
+			resumeFirstTask = false // only inject context for the first (interrupted) task
 
 			var action taskAction
 			if err != nil {

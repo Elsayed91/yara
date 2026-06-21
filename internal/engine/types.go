@@ -54,9 +54,18 @@ const (
 	EngineNameGemini    AIEngineName = "gemini"
 )
 
-// AllEngineNames lists every supported engine name.
+// AllEngineNames lists the engines enabled in this build. Claude only for now.
+//
+// The other adapters (ccs-claude, opencode, cursor, codex, qwen, droid, copilot,
+// gemini) still exist and compile — CreateEngine constructs them, their tests
+// pass — they're just not selectable. To re-enable one: move its constant from
+// demotedEngineNames into this slice and unhide its flag in internal/cli/args.go.
 var AllEngineNames = []AIEngineName{
 	EngineNameClaude,
+}
+
+// demotedEngineNames are defined-but-disabled engines. Kept for easy re-add.
+var demotedEngineNames = []AIEngineName{
 	EngineNameCCSClaude,
 	EngineNameOpenCode,
 	EngineNameCursor,

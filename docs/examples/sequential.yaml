@@ -1,0 +1,30 @@
+# Example: sequential YAML loop with hooks and a budget.
+#
+#   yara --tasks docs/examples/sequential.yaml
+#
+# One task at a time. post_task gates each task on build+test; on_failure: ai-fix
+# lets the agent fix its own breakage. Stops if the session passes $5.
+
+config:
+  mode: sequential
+  engine: claude
+  model: sonnet
+
+  hooks:
+    post_task:
+      - "go build ./..."
+      - "go test ./..."
+    on_failure: ai-fix
+    max_fix_attempts: 3
+    timeout: 300
+
+  cost_limits:
+    max_cost_per_session: 5.00
+    on_limit: stop
+
+tasks:
+  - title: "Extract token validation from internal/auth/handler.go into internal/auth/token.go"
+  - title: "Add table-driven tests for the token validator covering expiry and bad signatures"
+  - title: "Update the auth package doc comment to describe the new layout"
+    # This task skips the global hooks (docs-only, no need to build/test).
+    skip_hooks: true

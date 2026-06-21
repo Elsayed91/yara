@@ -28,10 +28,10 @@ type TelegramService struct {
 	authorizedChats map[int64]TelegramRole
 	serverURL       string // yara server REST base URL for bot commands
 
-	pendingMu       sync.Mutex
-	pendingByMsgID  map[int]string // messageID -> questionID
-	pendingByQID    map[string]int // questionID -> messageID
-	responseCh      map[string]chan Response
+	pendingMu      sync.Mutex
+	pendingByMsgID map[int]string // messageID -> questionID
+	pendingByQID   map[string]int // questionID -> messageID
+	responseCh     map[string]chan Response
 
 	guidanceMu sync.Mutex
 	guidance   []Guidance
@@ -39,11 +39,11 @@ type TelegramService struct {
 	loopRouting   map[int64]string // chatID -> default loopID
 	loopRoutingMu sync.Mutex
 
-	client  *http.Client
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	done    chan struct{}
-	offset  int
+	client *http.Client
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	done   chan struct{}
+	offset int
 }
 
 var _ InteractionService = (*TelegramService)(nil)
@@ -73,9 +73,9 @@ type tgUpdate struct {
 }
 
 type tgMessage struct {
-	MessageID      int       `json:"message_id"`
-	Chat           tgChat    `json:"chat"`
-	Text           string    `json:"text"`
+	MessageID      int        `json:"message_id"`
+	Chat           tgChat     `json:"chat"`
+	Text           string     `json:"text"`
 	ReplyToMessage *tgMessage `json:"reply_to_message,omitempty"`
 }
 

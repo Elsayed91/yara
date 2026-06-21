@@ -12,13 +12,15 @@ import (
 	"github.com/Elsayed91/yara/internal/bridge"
 	"github.com/Elsayed91/yara/internal/cli"
 	"github.com/Elsayed91/yara/internal/cli/commands"
-	"github.com/Elsayed91/yara/internal/logging"
 	"github.com/Elsayed91/yara/internal/engine"
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/Elsayed91/yara/internal/execution"
 	"github.com/Elsayed91/yara/internal/hitl"
-"github.com/Elsayed91/yara/internal/signals"
+	"github.com/Elsayed91/yara/internal/logging"
+	"github.com/Elsayed91/yara/internal/selfupdate"
+	"github.com/Elsayed91/yara/internal/signals"
 	"github.com/Elsayed91/yara/internal/ui"
+	"github.com/Elsayed91/yara/internal/version"
 )
 
 func main() {
@@ -31,7 +33,6 @@ func main() {
 		engine.KillAllProcesses()
 		return nil
 	})
-
 
 	// Handle `yara emit` early — it's a standalone IPC command, not a loop.
 	if len(os.Args) > 1 && os.Args[1] == "emit" {
@@ -83,6 +84,14 @@ func run(result *cli.ParseResult) error {
 	if result.Task == "profile-edit" {
 		return commands.RunProfileEdit(workDir)
 	}
+	if result.Task == "update" {
+		return commands.RunUpdate(workDir)
+	}
+
+	// Nudge the user if a newer release exists (throttled to once/day, silent
+	// on any failure). Only on the loop/task paths — the short-lived management
+	// subcommands above return before this.
+	selfupdate.NotifyIfOutdated(version.VERSION)
 
 	// Auto-start dashboard server if not already running (unless --no-ui).
 	serverAddr := os.Getenv("YARA_SERVER_ADDR")
@@ -100,18 +109,18 @@ func run(result *cli.ParseResult) error {
 			if err := cmd.Start(); err == nil {
 				ui.LogInfo(fmt.Sprintf("Auto-started dashboard server (pid %d)", cmd.Process.Pid))
 				// Detach so it survives after this process exits.
-				cmd.Process.Release()
+				_ = cmd.Process.Release()
 				// Give the server a moment to bind.
 				for i := 0; i < 10; i++ {
 					if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
-						c.Close()
+						_ = c.Close()
 						break
 					}
 					time.Sleep(100 * time.Millisecond)
 				}
 			}
 		} else {
-			conn.Close()
+			_ = conn.Close()
 		}
 	}
 	{

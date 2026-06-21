@@ -13,7 +13,7 @@ import (
 //	incomplete: /^- \[ \] (.+)$/
 //	complete:   /^- \[x\] /i
 var (
-	incompleteTaskRe = regexp.MustCompile(`^- \[ \] (.+)$`)
+	incompleteTaskRe      = regexp.MustCompile(`^- \[ \] (.+)$`)
 	completeTaskRe        = regexp.MustCompile(`(?i)^- \[x\] `)
 	completeTaskCaptureRe = regexp.MustCompile(`(?i)^- \[x\] (.+)$`)
 )

@@ -15,6 +15,7 @@ features.md
 # Editor / tools
 .vscode
 .playwright-mcp
+.codegraph/
 .claude/settings.local.json
 .claude/worktrees
 
@@ -26,3 +27,5 @@ test-project
 .agents
 output
 .claude/todos.md
+trash
+CLAUDE.original.md
