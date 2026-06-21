@@ -159,7 +159,7 @@ func (c *WSClient) unsubscribe(loopID string) {
 
 // writePump sends messages from the send channel to the WebSocket connection.
 func (c *WSClient) writePump() {
-	defer c.conn.Close()
+	defer func() { _ = c.conn.Close() }()
 
 	for msg := range c.send {
 		if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
@@ -172,7 +172,7 @@ func (c *WSClient) writePump() {
 func (c *WSClient) readPump() {
 	defer func() {
 		c.hub.unregister <- c
-		c.conn.Close()
+		_ = c.conn.Close()
 	}()
 
 	for {

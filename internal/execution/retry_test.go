@@ -73,7 +73,7 @@ func TestCalculateBackoffDelay_ExponentialFormula(t *testing.T) {
 }
 
 func TestWithRetry_SuccessOnFirstAttempt(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0
@@ -94,7 +94,7 @@ func TestWithRetry_SuccessOnFirstAttempt(t *testing.T) {
 }
 
 func TestWithRetry_SuccessOnRetry(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0
@@ -118,7 +118,7 @@ func TestWithRetry_SuccessOnRetry(t *testing.T) {
 }
 
 func TestWithRetry_AllAttemptsFail(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0
@@ -139,7 +139,7 @@ func TestWithRetry_AllAttemptsFail(t *testing.T) {
 }
 
 func TestWithRetry_OnRetryCallback(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	var retryAttempts []int
@@ -226,7 +226,7 @@ func TestWithRetry_ExponentialBackoffDelays(t *testing.T) {
 }
 
 func TestWithRetry_MaxRetries1(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0
@@ -302,7 +302,7 @@ func TestRetryOptionsOverrides(t *testing.T) {
 // retrying until the quota clears, even when MaxRetries would otherwise have
 // been exhausted. Guards the "wait for Opus quota to reset" use case.
 func TestWithRetry_QuotaWait_LoopsBeyondMaxRetries(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0
@@ -337,7 +337,7 @@ func TestWithRetry_QuotaWait_LoopsBeyondMaxRetries(t *testing.T) {
 // retryable errors (network, timeout) remain bounded by MaxRetries even when
 // QuotaWait is enabled. QuotaWait only affects quota-classified errors.
 func TestWithRetry_QuotaWait_TransientErrorsStillBounded(t *testing.T) {
-	sleepFunc = func(d time.Duration) {} // no-op
+	sleepFunc = func(_ time.Duration) {} // no-op
 	defer func() { sleepFunc = time.Sleep }()
 
 	calls := 0

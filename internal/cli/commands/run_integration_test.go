@@ -36,8 +36,8 @@ func TestRunLoopIntegration_MarkdownTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -95,8 +95,8 @@ func TestRunLoopIntegration_JSONTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -179,8 +179,8 @@ exit 1
 	}
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", tmpDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", tmpDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -235,8 +235,8 @@ func TestRunLoopIntegration_InvalidConfig(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()
@@ -281,8 +281,8 @@ func TestRunLoopIntegration_NoTasks(t *testing.T) {
 	defer cleanup()
 
 	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", scriptDir+":"+oldPath)
-	defer os.Setenv("PATH", oldPath)
+	_ = os.Setenv("PATH", scriptDir+":"+oldPath)
+	defer func() { _ = os.Setenv("PATH", oldPath) }()
 
 	// Setup runtime options
 	options := config.DefaultRuntimeOptions()

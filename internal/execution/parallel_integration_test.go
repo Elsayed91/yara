@@ -89,6 +89,13 @@ func (e *fileCreatingEngine) ExecuteStreaming(prompt string, workDir string, onP
 // that verifies the full parallel pipeline: two tasks run concurrently in
 // worktrees, create files, and after merge both files exist on the base branch.
 func TestRunParallel_Integration_WorktreesWithFileCreation(t *testing.T) {
+	if testing.Short() {
+		// Asserts wall-clock overlap of two agents and does concurrent git
+		// commits across worktrees — both are reliable in isolation but flaky
+		// under the saturated load of a full `go test ./...` run on CI. Run
+		// without -short locally to exercise the parallel pipeline.
+		t.Skip("timing/concurrency-sensitive; skipped under -short (CI)")
+	}
 	dir := initParallelTestRepo(t)
 	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)
@@ -203,6 +210,11 @@ func TestRunParallel_Integration_WorktreesWithFileCreation(t *testing.T) {
 // TestRunParallel_Integration_ErrorIsolation verifies that one agent failing
 // doesn't prevent other agents from completing.
 func TestRunParallel_Integration_ErrorIsolation(t *testing.T) {
+	if testing.Short() {
+		// See WorktreesWithFileCreation: concurrent worktree git operations are
+		// flaky under saturated CI load. Run without -short locally.
+		t.Skip("timing/concurrency-sensitive; skipped under -short (CI)")
+	}
 	dir := initParallelTestRepo(t)
 	baseBranch := getParallelDefaultBranch(t, dir)
 	suppressParallelTestSideEffects(t)

@@ -36,13 +36,13 @@ func NewStore(dbPath string) (*Store, error) {
 
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	// Add task_file column if missing (safe migration for existing DBs).
-	s.db.Exec(`ALTER TABLE loops ADD COLUMN task_file TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE loops ADD COLUMN task_file TEXT NOT NULL DEFAULT ''`)
 	// Backfill the dedupe index for existing DBs that predate it.
-	s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id)`)
+	_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_events_id_loop ON events(id, loop_id)`)
 
 	return s, nil
 }
@@ -94,7 +94,7 @@ func (s *Store) migrate() error {
 	}
 
 	// Add deleted_at column if missing (soft-delete support).
-	s.db.Exec(`ALTER TABLE loops ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE loops ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`)
 
 	return nil
 }
@@ -156,7 +156,7 @@ func (s *Store) LoadAllLoops() ([]*LoopSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var sessions []*LoopSession
 	for rows.Next() {
@@ -211,7 +211,7 @@ func (s *Store) LoadEvents(loopID string, limit int) ([]events.Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var evts []events.Event
 	for rows.Next() {
@@ -255,8 +255,8 @@ func (s *Store) HardDeleteLoop(loopID string) error {
 	if err != nil {
 		return err
 	}
-	tx.Exec(`DELETE FROM events WHERE loop_id = ?`, loopID)
-	tx.Exec(`DELETE FROM loops WHERE id = ?`, loopID)
+	_, _ = tx.Exec(`DELETE FROM events WHERE loop_id = ?`, loopID)
+	_, _ = tx.Exec(`DELETE FROM loops WHERE id = ?`, loopID)
 	return tx.Commit()
 }
 
@@ -268,7 +268,7 @@ func (s *Store) PruneOld(maxAge time.Duration) (int, error) {
 		return 0, err
 	}
 	// Clean orphaned events.
-	s.db.Exec(`DELETE FROM events WHERE loop_id NOT IN (SELECT id FROM loops)`)
+	_, _ = s.db.Exec(`DELETE FROM events WHERE loop_id NOT IN (SELECT id FROM loops)`)
 
 	n, _ := result.RowsAffected()
 	return int(n), nil
@@ -306,7 +306,7 @@ func (s *Store) ListProjects() ([]TrackedProject, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var projects []TrackedProject
 	for rows.Next() {

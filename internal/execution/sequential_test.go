@@ -715,7 +715,7 @@ func TestHandleTaskError_RetryableExceedsMax(t *testing.T) {
 
 	// Record deferrals to exceed max
 	for i := 0; i < 3; i++ {
-		RecordDeferredTask(tasks.TaskSourceYAML, task, workDir, "")
+		_, _ = RecordDeferredTask(tasks.TaskSourceYAML, task, workDir, "")
 	}
 
 	result := ExecutionResult{}

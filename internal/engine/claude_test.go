@@ -363,8 +363,8 @@ func TestClaudeEngineLive(t *testing.T) {
 	}
 
 	// Unset CLAUDECODE to avoid "nested session" error when running inside Claude Code
-	os.Unsetenv("CLAUDECODE")
-	defer os.Setenv("CLAUDECODE", "1") // restore for safety
+	_ = os.Unsetenv("CLAUDECODE")
+	defer func() { _ = os.Setenv("CLAUDECODE", "1") }() // restore for safety
 
 	e := NewClaudeEngine()
 	tmpDir := t.TempDir()

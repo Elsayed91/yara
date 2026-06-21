@@ -111,9 +111,9 @@ func (w *EmitWatcher) run() {
 	defer close(w.done)
 
 	// Clean up stale files on startup.
-	os.Remove(w.questionFile())
-	os.Remove(w.responseFile())
-	os.Remove(w.guidanceFile())
+	_ = os.Remove(w.questionFile())
+	_ = os.Remove(w.responseFile())
+	_ = os.Remove(w.guidanceFile())
 
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
@@ -121,7 +121,7 @@ func (w *EmitWatcher) run() {
 	for {
 		select {
 		case <-w.stopCh:
-			os.Remove(w.guidanceFile())
+			_ = os.Remove(w.guidanceFile())
 			return
 		case <-ticker.C:
 			w.check()
@@ -147,7 +147,7 @@ func (w *EmitWatcher) check() {
 		staleAfter := time.Duration(q.Timeout*2) * time.Second
 		if time.Since(ts) > staleAfter {
 			slog.Debug("emit_watcher: ignoring stale question", "id", q.ID)
-			os.Remove(w.questionFile())
+			_ = os.Remove(w.questionFile())
 			return
 		}
 	}
@@ -201,7 +201,7 @@ func (w *EmitWatcher) check() {
 	}
 
 	w.writeResponse(respData)
-	os.Remove(w.questionFile())
+	_ = os.Remove(w.questionFile())
 }
 
 func (w *EmitWatcher) writeResponse(resp emitResponse) {
@@ -211,7 +211,7 @@ func (w *EmitWatcher) writeResponse(resp emitResponse) {
 		slog.Warn("emit_watcher: failed to write response", "error", err)
 		return
 	}
-	os.Rename(tmpFile, w.responseFile())
+	_ = os.Rename(tmpFile, w.responseFile())
 }
 
 // writeGuidanceFile drains any pending guidance messages and appends them to .yara/human-guidance.txt.
@@ -227,12 +227,12 @@ func (w *EmitWatcher) writeGuidanceFile() {
 		slog.Debug("emit_watcher: failed to write guidance file", "error", err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	for _, g := range msgs {
 		line := fmt.Sprintf("[%s] %s: %s\n",
 			time.Now().Format("15:04:05"), g.Source, g.Text)
-		f.WriteString(line)
+		_, _ = f.WriteString(line)
 		ui.LogInfo(fmt.Sprintf("Human guidance received: %s", g.Text))
 		emitEvent("human.guidance", map[string]any{
 			"loopId": w.loopID,
@@ -258,5 +258,5 @@ func (w *EmitWatcher) cleanupPending() {
 		Decision:  "timeout",
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	})
-	os.Remove(w.questionFile())
+	_ = os.Remove(w.questionFile())
 }

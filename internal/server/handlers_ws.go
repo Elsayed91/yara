@@ -113,7 +113,7 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 		slog.Debug("internal ws upgrade failed", "error", err)
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	// wc serializes writes; the forwarding goroutine and REST handlers share it.
 	wc := &wsConn{Conn: conn}
 

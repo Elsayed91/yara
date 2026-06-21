@@ -15,12 +15,25 @@ linters:
   settings:
     misspell:
       locale: US
+    gosec:
+      # These rules fire on behavior that is inherent to what yara is — an
+      # orchestrator that runs git/AI CLIs and reads/writes task files, configs,
+      # logs and worktrees. Suppressing them at the rule level avoids scattering
+      # `#nosec` across the codebase forever; the higher-value gosec rules
+      # (hardcoded creds, weak crypto, SQL injection, etc.) stay enabled.
+      excludes:
+        - G204 # subprocess launched with a variable — yara's core job
+        - G301 # dir permissions (0755 on config/worktree dirs)
+        - G302 # file permissions (chmod on managed files)
+        - G304 # file path from a variable — task files, configs, worktrees
+        - G306 # WriteFile permissions (0644 on logs/config)
+        - G703 # path-traversal taint analysis — internal/self-managed paths
+        - G704 # SSRF taint analysis — the localhost dashboard address
 
 issues:
-  # The tree carries a pre-existing lint backlog (~70 findings). Gate only on
-  # issues introduced by the change under review (diff against the merge base)
-  # so the bar applies to new/changed code without forcing a tree-wide cleanup.
-  # Once the backlog is burned down, drop this line to enforce repo-wide.
+  # The tree carries a pre-existing lint backlog. Gate only on issues introduced
+  # by the change under review (diff against the merge base) so the bar applies
+  # to new/changed code without forcing a tree-wide cleanup of legacy findings.
   new-from-merge-base: origin/main
   max-issues-per-linter: 0
   max-same-issues: 0

@@ -345,8 +345,8 @@ func TestJsonDuplicateTitles(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for duplicate titles")
 	}
-	if !strings.Contains(err.Error(), "Duplicate JSON task title: Same") {
-		t.Errorf("error = %q, want it to contain %q", err.Error(), "Duplicate JSON task title: Same")
+	if !strings.Contains(err.Error(), "duplicate JSON task title: Same") {
+		t.Errorf("error = %q, want it to contain %q", err.Error(), "duplicate JSON task title: Same")
 	}
 }
 
@@ -357,8 +357,8 @@ func TestJsonFileNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for nonexistent file")
 	}
-	if !strings.Contains(err.Error(), "Failed to read JSON task file") {
-		t.Errorf("error = %q, want it to contain %q", err.Error(), "Failed to read JSON task file")
+	if !strings.Contains(err.Error(), "failed to read JSON task file") {
+		t.Errorf("error = %q, want it to contain %q", err.Error(), "failed to read JSON task file")
 	}
 }
 
@@ -370,8 +370,8 @@ func TestJsonInvalidJSON(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for invalid JSON")
 	}
-	if !strings.Contains(err.Error(), "Failed to read JSON task file") {
-		t.Errorf("error = %q, want it to contain %q", err.Error(), "Failed to read JSON task file")
+	if !strings.Contains(err.Error(), "failed to read JSON task file") {
+		t.Errorf("error = %q, want it to contain %q", err.Error(), "failed to read JSON task file")
 	}
 }
 

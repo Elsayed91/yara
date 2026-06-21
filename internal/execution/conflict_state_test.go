@@ -207,7 +207,7 @@ func TestConflictState_IsTaskBlocked(t *testing.T) {
 	dir := setupConflictTestDir(t)
 	cs, _ := NewConflictState(dir)
 
-	cs.AddConflict(ConflictEntry{
+	_, _ = cs.AddConflict(ConflictEntry{
 		Branch:       "yara/agent-1",
 		TargetBranch: "main",
 		TaskTitle:    "Task A",
@@ -245,7 +245,7 @@ func TestConflictState_IsTaskBlocked_ResolvedNotBlocking(t *testing.T) {
 	})
 
 	// Resolve the conflict — blocked tasks should no longer be blocked.
-	cs.ResolveConflict(entry.ID)
+	_ = cs.ResolveConflict(entry.ID)
 
 	if cs.IsTaskBlocked("Task B") {
 		t.Error("Task B should not be blocked after conflict is resolved")
@@ -266,9 +266,9 @@ func TestConflictState_MultipleConflicts(t *testing.T) {
 	dir := setupConflictTestDir(t)
 	cs, _ := NewConflictState(dir)
 
-	cs.AddConflict(ConflictEntry{Branch: "b1", TargetBranch: "main", TaskTitle: "T1"})
-	cs.AddConflict(ConflictEntry{Branch: "b2", TargetBranch: "main", TaskTitle: "T2"})
-	cs.AddConflict(ConflictEntry{Branch: "b3", TargetBranch: "main", TaskTitle: "T3"})
+	_, _ = cs.AddConflict(ConflictEntry{Branch: "b1", TargetBranch: "main", TaskTitle: "T1"})
+	_, _ = cs.AddConflict(ConflictEntry{Branch: "b2", TargetBranch: "main", TaskTitle: "T2"})
+	_, _ = cs.AddConflict(ConflictEntry{Branch: "b3", TargetBranch: "main", TaskTitle: "T3"})
 
 	all := cs.GetAll()
 	if len(all) != 3 {
@@ -417,7 +417,7 @@ func TestConflictEntry_Timestamps(t *testing.T) {
 		t.Error("ResolvedAt should be nil for pending conflict")
 	}
 
-	cs.ResolveConflict(entry.ID)
+	_ = cs.ResolveConflict(entry.ID)
 	got := cs.GetConflict(entry.ID)
 	if got.ResolvedAt == nil {
 		t.Error("ResolvedAt should be set after resolve")

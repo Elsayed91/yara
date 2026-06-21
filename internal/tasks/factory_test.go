@@ -114,8 +114,8 @@ func TestCreateTaskSource_InvalidRepoFormat(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	if !strings.Contains(err.Error(), "Invalid repo format") {
-		t.Errorf("got error %q, want it to contain %q", err.Error(), "Invalid repo format")
+	if !strings.Contains(err.Error(), "invalid repo format") {
+		t.Errorf("got error %q, want it to contain %q", err.Error(), "invalid repo format")
 	}
 }
 
@@ -124,7 +124,7 @@ func TestCreateTaskSource_UnknownType(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	want := "Unknown task source type: unknown"
+	want := "unknown task source type: unknown"
 	if err.Error() != want {
 		t.Errorf("got error %q, want %q", err.Error(), want)
 	}

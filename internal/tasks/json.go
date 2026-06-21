@@ -55,11 +55,11 @@ func (j *JsonTaskSource) Type() TaskSourceType {
 func (j *JsonTaskSource) readFile() (jsonTaskFile, error) {
 	data, err := os.ReadFile(j.filePath)
 	if err != nil {
-		return jsonTaskFile{}, fmt.Errorf("Failed to read JSON task file: %w", err)
+		return jsonTaskFile{}, fmt.Errorf("failed to read JSON task file: %w", err)
 	}
 	var file jsonTaskFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return jsonTaskFile{}, fmt.Errorf("Failed to read JSON task file: %w", err)
+		return jsonTaskFile{}, fmt.Errorf("failed to read JSON task file: %w", err)
 	}
 	return file, nil
 }
@@ -68,10 +68,10 @@ func (j *JsonTaskSource) readFile() (jsonTaskFile, error) {
 func (j *JsonTaskSource) writeFile(data jsonTaskFile) error {
 	out, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
-		return fmt.Errorf("Failed to write JSON task file: %w", err)
+		return fmt.Errorf("failed to write JSON task file: %w", err)
 	}
 	if err := os.WriteFile(j.filePath, out, 0644); err != nil {
-		return fmt.Errorf("Failed to write JSON task file: %w", err)
+		return fmt.Errorf("failed to write JSON task file: %w", err)
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (j *JsonTaskSource) writeFile(data jsonTaskFile) error {
 // validateJsonTasks checks that the tasks array is present.
 func validateJsonTasks(data jsonTaskFile) error {
 	if data.Tasks == nil {
-		return fmt.Errorf("Invalid JSON task file: 'tasks' array is required")
+		return fmt.Errorf("invalid JSON task file: 'tasks' array is required")
 	}
 	return nil
 }
@@ -105,7 +105,7 @@ func (j *JsonTaskSource) GetAllTasks() ([]Task, error) {
 	titles := make(map[string]bool)
 	for _, t := range data.Tasks {
 		if titles[t.Title] {
-			return nil, fmt.Errorf("Duplicate JSON task title: %s", t.Title)
+			return nil, fmt.Errorf("duplicate JSON task title: %s", t.Title)
 		}
 		titles[t.Title] = true
 	}

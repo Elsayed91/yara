@@ -427,7 +427,7 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 
 			// Cleanup worktree.
 			if worktreeDir != "" && !opts.SkipCleanup {
-				git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
+				_, _ = git.CleanupAgentWorktree(worktreeDir, branchName, opts.WorkDir)
 			}
 		}
 

@@ -106,7 +106,7 @@ var serverStartTime = time.Now()
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
@@ -338,8 +338,8 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	if ctx := extractLastTaskContext(s.registry.AllEvents(id)); ctx != "" {
 		f, err := os.CreateTemp("", "yara-continue-ctx-*.txt")
 		if err == nil {
-			f.WriteString(ctx)
-			f.Close()
+			_, _ = f.WriteString(ctx)
+			_ = f.Close()
 			env = append(env, "YARA_CONTINUE_CONTEXT_FILE="+f.Name())
 		}
 	}
@@ -352,7 +352,7 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Don't wait — let it run detached.
-	go cmd.Wait()
+	go func() { _ = cmd.Wait() }()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pid": cmd.Process.Pid})
 }
@@ -418,7 +418,7 @@ func (s *Server) handleStartLoop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pid := cmd.Process.Pid
-	go cmd.Wait()
+	go func() { _ = cmd.Wait() }()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pid": pid})
 }
@@ -444,7 +444,7 @@ func (s *Server) handleTerminateLoop(w http.ResponseWriter, r *http.Request) {
 	conn, hasConn := s.connMap[id]
 	s.connMu.RUnlock()
 
-	if !cmdSent && !(hasConn && conn != nil) {
+	if !cmdSent && (!hasConn || conn == nil) {
 		writeError(w, http.StatusConflict, "loop has no active connection to terminate")
 		return
 	}
@@ -456,7 +456,7 @@ func (s *Server) handleTerminateLoop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if hasConn && conn != nil {
-		conn.Close()
+		_ = conn.Close()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -471,9 +471,7 @@ func (s *Server) handleDeleteLoop(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetConflicts(w http.ResponseWriter, r *http.Request) {
 	var conflicts []daemon.ConflictInfo
 	for _, loop := range s.registry.GetAll() {
-		for _, c := range loop.Conflicts {
-			conflicts = append(conflicts, c)
-		}
+		conflicts = append(conflicts, loop.Conflicts...)
 	}
 	if conflicts == nil {
 		conflicts = []daemon.ConflictInfo{}

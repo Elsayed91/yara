@@ -58,7 +58,7 @@ type GitHubTaskSource struct {
 func NewGitHubTaskSource(repoPath string, label string) (*GitHubTaskSource, error) {
 	parts := strings.SplitN(repoPath, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, fmt.Errorf("Invalid repo format: %s. Expected owner/repo", repoPath)
+		return nil, fmt.Errorf("invalid repo format: %s, expected owner/repo", repoPath)
 	}
 	return &GitHubTaskSource{
 		owner: parts[0],
@@ -164,7 +164,7 @@ func (g *GitHubTaskSource) MarkComplete(id string) error {
 	numStr, _, _ := strings.Cut(id, ":")
 	issueNumber, err := strconv.Atoi(numStr)
 	if err != nil {
-		return fmt.Errorf("Invalid issue ID: %s", id)
+		return fmt.Errorf("invalid issue ID: %s", id)
 	}
 
 	_, err = g.cmd.Run("gh", "issue", "close",

@@ -134,12 +134,12 @@ func ParseArgs(args []string) (*ParseResult, error) {
 		}
 		if arg == "--help" || arg == "-h" {
 			// Print usage information matching TypeScript format
-			fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, cmd.Long)
-			fmt.Fprintln(os.Stdout, "")
-			fmt.Fprintln(os.Stdout, "Options:")
-			fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
+			_, _ = fmt.Fprintln(os.Stdout, "Usage: yara [options] [task]")
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, cmd.Long)
+			_, _ = fmt.Fprintln(os.Stdout, "")
+			_, _ = fmt.Fprintln(os.Stdout, "Options:")
+			_, _ = fmt.Fprintln(os.Stdout, "  -V, --version             output the version number")
 			cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 				if flag.Hidden {
 					return
@@ -159,9 +159,9 @@ func ParseArgs(args []string) (*ParseResult, error) {
 				if flag.DefValue != "" && flag.DefValue != "false" && flag.DefValue != "0" {
 					flagUsage += fmt.Sprintf(" (default: \"%s\")", flag.DefValue)
 				}
-				fmt.Fprintln(os.Stdout, flagUsage)
+				_, _ = fmt.Fprintln(os.Stdout, flagUsage)
 			})
-			fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
+			_, _ = fmt.Fprintln(os.Stdout, "  -h, --help                display help for command")
 			os.Exit(0)
 		}
 	}

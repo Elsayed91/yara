@@ -5,6 +5,7 @@ import "time"
 // LoopState represents the lifecycle state of a loop.
 type LoopState string
 
+// Loop lifecycle states.
 const (
 	LoopStateRunning      LoopState = "running"
 	LoopStatePaused       LoopState = "paused"
