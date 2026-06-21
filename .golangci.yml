@@ -1,0 +1,26 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  # "standard" enables errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    # gosec: yara shells out to git, spawns subprocesses, and manages worktrees
+    # and process groups — security findings matter here more than most.
+    - gosec
+    - misspell
+    - revive
+  settings:
+    misspell:
+      locale: US
+
+issues:
+  # The tree carries a pre-existing lint backlog (~70 findings). Gate only on
+  # issues introduced by the change under review (diff against the merge base)
+  # so the bar applies to new/changed code without forcing a tree-wide cleanup.
+  # Once the backlog is burned down, drop this line to enforce repo-wide.
+  new-from-merge-base: origin/main
+  max-issues-per-linter: 0
+  max-same-issues: 0
