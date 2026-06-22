@@ -42,6 +42,8 @@ export function HumanInteractionPanel({ events }: Props) {
   const [remaining, setRemaining] = useState<number | null>(null);
   useEffect(() => {
     if (!activeQuestion?.timeout || !questionEvent) {
+      // Intentional reset when no active/timed question — clears any stale countdown.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRemaining(null);
       return;
     }
