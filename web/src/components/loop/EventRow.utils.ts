@@ -62,7 +62,7 @@ export function formatToolDisplay(payload: Record<string, unknown>): {
   else if (pattern) summary = `/${pattern}/`;
 
   // Build a clean detail (what you see expanded) — not raw JSON
-  let detail = '';
+  let detail: string;
   if (tool === 'Write' && content) {
     detail = `file: ${filePath}\n───\n${content}`;
   } else if (tool === 'Edit' && (old_string || new_string)) {
