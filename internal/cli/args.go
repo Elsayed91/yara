@@ -129,7 +129,9 @@ func ParseArgs(args []string) (*ParseResult, error) {
 	// Check for --version or --help before parsing to handle them specially
 	for _, arg := range yarArgs {
 		if arg == "--version" {
-			cmd.Printf("%s\n", cmd.Version)
+			// stdout (not cobra's cmd.Printf, which writes to stderr) so that
+			// `v=$(yara --version)` and the installer's success message work.
+			_, _ = fmt.Fprintln(os.Stdout, cmd.Version)
 			os.Exit(0)
 		}
 		if arg == "--help" || arg == "-h" {
