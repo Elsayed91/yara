@@ -617,7 +617,7 @@ function PipelineRail({
         {slots.map((slot, i) => {
           const { status, task } = slot;
           const isHovered = hovered?.i === i;
-          let cls = '';
+          let cls: string;
           if (status === 'completed') cls = 'bg-on-surface/75 h-5';
           else if (status === 'running') cls = 'bg-primary h-7 motion-safe:animate-pulse';
           else if (status === 'failed') cls = 'bg-error/90 h-5';

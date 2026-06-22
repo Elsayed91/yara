@@ -39,7 +39,7 @@ export function toolDisplay(payload: Record<string, unknown>): {
   }
 
   // Detail: expanded view with full tool input
-  let detail = '';
+  let detail: string;
   if (tool === 'Write' && content) {
     detail = `file: ${filePath}\n───\n${content}`;
     return { tool, summary, detail, writeFile: filePath, writeContent: content };

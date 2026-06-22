@@ -106,6 +106,8 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
   // Fetch conflicts when conflicts tab is selected
   useEffect(() => {
     if (activeTab !== 'conflicts') return;
+    // Loading flag is set on entry to the conflicts tab, before the async fetch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setConflictsLoading(true);
     api
       .getConflicts()
@@ -282,7 +284,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
   // Wall-clock elapsed duration (live-ticking for active loops).
   const loopIsActive =
     loop?.state === 'running' || loop?.state === 'paused' || loop?.state === 'waiting_human';
-  const [nowTick, setNowTick] = useState(Date.now());
+  const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     if (!loopIsActive) return;
     const id = setInterval(() => setNowTick(Date.now()), 1000);
@@ -297,7 +299,7 @@ export function LoopDetailPage({ loopId: id, onBack }: { loopId: string; onBack:
         ? new Date(loop.disconnectedAt).getTime()
         : nowTick;
     return end - start;
-  }, [loop?.registeredAt, loop?.disconnectedAt, loopIsActive, nowTick]);
+  }, [loop, loopIsActive, nowTick]);
 
   // Keyboard shortcuts for tab switching and loop controls
   const loopState = loop?.state;
