@@ -73,7 +73,7 @@ func (y *YamlTaskSource) writeFile(data yamlTaskFile) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(y.filePath, out, 0644)
+	return atomicWriteFile(y.filePath, out, 0644)
 }
 
 // yamlTaskID returns the effective ID for a YAML task: explicit ID if set,
@@ -86,10 +86,29 @@ func yamlTaskID(t yamlTask, index int) string {
 	return fmt.Sprintf("task-%d", index)
 }
 
+// validateNoDuplicateYamlTaskIDs rejects duplicate resulting task IDs —
+// either two explicit IDs colliding, or an explicit ID colliding with an
+// auto-generated "task-N" ID. A collision would make MarkComplete update
+// the wrong task, so it must be caught up front.
+func validateNoDuplicateYamlTaskIDs(ts []yamlTask) error {
+	seen := make(map[string]bool, len(ts))
+	for i, t := range ts {
+		id := yamlTaskID(t, i)
+		if seen[id] {
+			return fmt.Errorf("duplicate YAML task id: %s", id)
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
 // GetAllTasks returns all incomplete tasks.
 func (y *YamlTaskSource) GetAllTasks() ([]Task, error) {
 	data, err := y.readFile()
 	if err != nil {
+		return nil, err
+	}
+	if err := validateNoDuplicateYamlTaskIDs(data.Tasks); err != nil {
 		return nil, err
 	}
 	var tasks []Task
@@ -279,6 +298,9 @@ func (y *YamlTaskSource) GetTasksInPipeline(pipeline string) ([]Task, error) {
 func (y *YamlTaskSource) Validate() error {
 	data, err := y.readFile()
 	if err != nil {
+		return err
+	}
+	if err := validateNoDuplicateYamlTaskIDs(data.Tasks); err != nil {
 		return err
 	}
 	var cfg LoopConfig

@@ -181,7 +181,17 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 
 	// Track connection for terminate support (before publishing event so
 	// terminate requests arriving immediately after registration find it).
+	// If a connection is already registered for this loopID, it's being
+	// displaced (e.g. Register above minted a fresh command channel) — close
+	// it so exactly one connection ever owns the command channel; otherwise
+	// the old process becomes an unreachable zombie still holding a stale
+	// cmdCh reference. Its own read loop will exit and run cleanup, which
+	// no-ops on connMap since this new wc has already replaced it there
+	// (see the reconnect comment near the bottom of this handler).
 	s.connMu.Lock()
+	if old, ok := s.connMap[loopID]; ok && old != wc {
+		_ = old.Close()
+	}
 	s.connMap[loopID] = wc
 	s.connMu.Unlock()
 
@@ -257,7 +267,10 @@ func (s *Server) handleInternalWS(w http.ResponseWriter, r *http.Request) {
 
 	// Close the command channel so the write goroutine exits, then wait for it
 	// to finish before closing the connection (avoids concurrent write race).
-	s.registry.CloseCommandChan(loopID)
+	// Guarded: if a newer registration already replaced this loop's command
+	// channel (see Register), that channel was already closed there and this
+	// is a no-op rather than closing the newer connection's channel.
+	s.registry.CloseCommandChanIfCurrent(loopID, cmdCh)
 	<-done
 
 	// Clean up connection tracking. Only delete if the stored connection is still

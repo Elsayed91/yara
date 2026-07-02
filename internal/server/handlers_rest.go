@@ -270,10 +270,18 @@ func (s *Server) handleContinueLoop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only terminal or paused loops can be continued. Failed loops count as
-	// terminal — continuing restarts them on the remaining incomplete tasks.
+	// Only terminal loops can be continued (spawns a fresh process). A paused
+	// loop's original process is still alive and connected — continuing it
+	// would mint a second process/connection for the same loop ID and orphan
+	// the first. Use Resume instead, which just signals the existing process.
+	if loop.State == daemon.LoopStatePaused {
+		writeError(w, http.StatusConflict, "loop is paused; use resume instead of continue")
+		return
+	}
+	// Failed loops count as terminal — continuing restarts them on the
+	// remaining incomplete tasks.
 	switch loop.State {
-	case daemon.LoopStateStopped, daemon.LoopStateCompleted, daemon.LoopStateFailed, daemon.LoopStatePaused:
+	case daemon.LoopStateStopped, daemon.LoopStateCompleted, daemon.LoopStateFailed:
 		// ok
 	default:
 		writeError(w, http.StatusBadRequest, "loop is still "+string(loop.State))

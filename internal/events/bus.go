@@ -20,6 +20,12 @@ type Subscriber struct {
 	ID     string
 	Ch     chan Event
 	Filter func(Event) bool // nil means accept all events
+	// Done is closed when the subscriber is unsubscribed or replaced by a
+	// re-Subscribe with the same ID. Ch itself is never closed — Publish may
+	// race with Unsubscribe, and sending on a closed channel would panic.
+	// Consumers must select on Done (draining any buffered Ch events) instead
+	// of ranging over Ch until it closes.
+	Done chan struct{}
 }
 
 // Bus is a channel-based publish/subscribe event bus.
@@ -64,7 +70,7 @@ func (b *Bus) Subscribe(id string, filter func(Event) bool) *Subscriber {
 
 	// If subscriber already exists, unsubscribe first.
 	if existing, ok := b.subscribers[id]; ok {
-		close(existing.Ch)
+		close(existing.Done)
 		delete(b.subscribers, id)
 	}
 
@@ -72,18 +78,19 @@ func (b *Bus) Subscribe(id string, filter func(Event) bool) *Subscriber {
 		ID:     id,
 		Ch:     make(chan Event, defaultBufferSize),
 		Filter: filter,
+		Done:   make(chan struct{}),
 	}
 	b.subscribers[id] = sub
 	return sub
 }
 
-// Unsubscribe removes a subscriber and closes its channel.
+// Unsubscribe removes a subscriber and signals it to stop via Done.
 func (b *Bus) Unsubscribe(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if sub, ok := b.subscribers[id]; ok {
-		close(sub.Ch)
+		close(sub.Done)
 		delete(b.subscribers, id)
 	}
 }
@@ -120,11 +127,15 @@ func (b *Bus) Publish(evt Event) {
 			select {
 			case sub.Ch <- evt:
 				continue
+			case <-sub.Done:
+				continue
 			default:
 			}
 			timer := time.NewTimer(lifecycleSendTimeout)
 			select {
 			case sub.Ch <- evt:
+				timer.Stop()
+			case <-sub.Done:
 				timer.Stop()
 			case <-timer.C:
 				slog.Error("bus: lifecycle event timed out waiting for subscriber",
@@ -136,6 +147,7 @@ func (b *Bus) Publish(evt Event) {
 		// Stream events: non-blocking, best-effort. Durability already ensured.
 		select {
 		case sub.Ch <- evt:
+		case <-sub.Done:
 		default:
 		}
 	}

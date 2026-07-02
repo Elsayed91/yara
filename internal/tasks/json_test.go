@@ -350,6 +350,56 @@ func TestJsonDuplicateTitles(t *testing.T) {
 	}
 }
 
+func TestJsonDuplicateIDs(t *testing.T) {
+	content := `{"tasks": [{"id": "dup", "title": "First"}, {"id": "dup", "title": "Second"}]}`
+	path := writeTempJSON(t, content)
+	src := NewJsonTaskSource(path)
+
+	_, err := src.GetAllTasks()
+	if err == nil {
+		t.Fatal("expected error for duplicate ids")
+	}
+	if !strings.Contains(err.Error(), "duplicate JSON task id: dup") {
+		t.Errorf("error = %q, want it to contain %q", err.Error(), "duplicate JSON task id: dup")
+	}
+
+	// Validate() must reject it too, since it's the load-time check.
+	if err := src.Validate(); err == nil {
+		t.Fatal("expected Validate() error for duplicate ids")
+	}
+}
+
+func TestJsonGetAllTasksIncludingCompletedPreservesHooks(t *testing.T) {
+	content := `{
+  "tasks": [
+    {"title": "First", "hooks": {"pre_task": ["echo pre"], "post_task": ["echo post"]}, "skip_hooks": true},
+    {"title": "Second", "completed": true}
+  ]
+}`
+	path := writeTempJSON(t, content)
+	src := NewJsonTaskSource(path)
+
+	all, err := src.GetAllTasksIncludingCompleted()
+	if err != nil {
+		t.Fatalf("GetAllTasksIncludingCompleted: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("got %d tasks, want 2", len(all))
+	}
+	if all[0].Hooks == nil {
+		t.Fatal("Hooks = nil, want non-nil")
+	}
+	if len(all[0].Hooks.PreTask) != 1 || all[0].Hooks.PreTask[0] != "echo pre" {
+		t.Errorf("Hooks.PreTask = %v, want [echo pre]", all[0].Hooks.PreTask)
+	}
+	if len(all[0].Hooks.PostTask) != 1 || all[0].Hooks.PostTask[0] != "echo post" {
+		t.Errorf("Hooks.PostTask = %v, want [echo post]", all[0].Hooks.PostTask)
+	}
+	if !all[0].SkipHooks {
+		t.Error("SkipHooks = false, want true")
+	}
+}
+
 func TestJsonFileNotFound(t *testing.T) {
 	src := NewJsonTaskSource("/nonexistent/tasks.json")
 

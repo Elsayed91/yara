@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestCommandExists(t *testing.T) {
@@ -182,6 +183,75 @@ func TestExecCommandStreaming(t *testing.T) {
 		)
 		if len(lines) != 2 {
 			t.Errorf("got %d lines, want 2 (empty lines skipped): %v", len(lines), lines)
+		}
+	})
+}
+
+// TestExecCommandStreamingLargeLine guards against the scanner deadlock: a
+// stream line larger than the buffer cap used to make Scan() return false
+// without draining the pipe, so the child blocked on write() and Wait()
+// hung until the idle timeout. It also checks that raising the cap actually
+// lets legitimately large NDJSON lines through.
+func TestExecCommandStreamingLargeLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh/head/tr, not available on windows")
+	}
+
+	genLine := func(n int) []string {
+		return []string{"-c", fmt.Sprintf("head -c %d /dev/zero | tr '\\000' A; echo; echo END", n)}
+	}
+
+	t.Run("line under new buffer cap is delivered", func(t *testing.T) {
+		const n = 8 * 1024 * 1024 // over the old 1MB cap, under the new 16MB cap
+		var mu sync.Mutex
+		var lines []string
+		exitCode := ExecCommandStreaming(
+			"sh", genLine(n), ".",
+			func(line string) {
+				mu.Lock()
+				lines = append(lines, line)
+				mu.Unlock()
+			},
+			nil, "", "",
+		)
+		if exitCode != 0 {
+			t.Fatalf("exitCode = %d, want 0", exitCode)
+		}
+		if len(lines) != 2 {
+			t.Fatalf("got %d lines, want 2: lens=%v", len(lines), func() []int {
+				var l []int
+				for _, s := range lines {
+					l = append(l, len(s))
+				}
+				return l
+			}())
+		}
+		if len(lines[0]) != n {
+			t.Errorf("large line length = %d, want %d", len(lines[0]), n)
+		}
+		if lines[1] != "END" {
+			t.Errorf("second line = %q, want END", lines[1])
+		}
+	})
+
+	t.Run("line over buffer cap drains instead of deadlocking", func(t *testing.T) {
+		const n = 20 * 1024 * 1024 // over the new 16MB cap
+		done := make(chan int, 1)
+		go func() {
+			exitCode := ExecCommandStreaming(
+				"sh", genLine(n), ".",
+				func(string) {},
+				nil, "", "",
+			)
+			done <- exitCode
+		}()
+		select {
+		case exitCode := <-done:
+			if exitCode != 0 {
+				t.Errorf("exitCode = %d, want 0", exitCode)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("ExecCommandStreaming deadlocked on an oversized line")
 		}
 	})
 }

@@ -3,6 +3,7 @@ import type { WSServerMessage } from '../types/events';
 import { useLoopStore } from '../stores/loopStore';
 import { useEventStore } from '../stores/eventStore';
 import { useDiscoveredStore } from '../stores/discoveredStore';
+import { api } from './rest';
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000];
 
@@ -72,6 +73,21 @@ function connectGlobal(url: string) {
           break;
         case 'discovered':
           useDiscoveredStore.getState().setDiscovered(data.discovered);
+          break;
+        case 'events.gap':
+          // Server dropped events for this loop under back-pressure — refetch
+          // via the same REST backfill LoopDetailPage uses on mount.
+          api
+            .getLoopEvents(data.loopId)
+            .then((historical) => {
+              const { pushEvent } = useEventStore.getState();
+              for (const evt of historical) {
+                pushEvent(evt); // deduplicates by event ID
+              }
+            })
+            .catch(() => {
+              /* ignore — next gap or reconnect will retry */
+            });
           break;
       }
     } catch {

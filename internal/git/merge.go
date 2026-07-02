@@ -161,7 +161,7 @@ func MergeIntoBranch(sourceBranches []string, targetBranch, workDir string) (suc
 
 // GetConflictedFiles returns files with merge conflicts.
 func GetConflictedFiles(workDir string) ([]string, error) {
-	out, err := RunGit(workDir, "status", "--porcelain")
+	out, err := RunGit(workDir, "-c", "core.quotepath=false", "status", "--porcelain")
 	if err != nil {
 		return nil, err
 	}

@@ -140,6 +140,19 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 		if len(batch) > maxP {
 			batch = batch[:maxP]
 		}
+
+		// Task titles double as the worktree/branch key (see FindOrCreateWorktree
+		// callers in parallel.go), so two tasks sharing a title in the same batch
+		// would race to create the same worktree. Fail fast instead of hitting a
+		// random "fatal: cannot lock ref" from git.
+		seenTitles := make(map[string]bool, len(batch))
+		for _, t := range batch {
+			if seenTitles[t.Title] {
+				return result, fmt.Errorf("duplicate task title %q in parallel batch — task titles must be unique within a parallel_group", t.Title)
+			}
+			seenTitles[t.Title] = true
+		}
+
 		iteration++
 
 		batchStartTime := time.Now()
@@ -279,8 +292,15 @@ func RunParallel(opts ExecutionOptions) (ExecutionResult, error) {
 					if worktreeDir != "" {
 						diffDir = worktreeDir
 					}
-					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
-					filesChanged, insertions, deletions, _ := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
+					var diffErr error
+					diffContent, diffErr = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
+					if diffErr != nil {
+						ui.LogWarn(fmt.Sprintf("Failed to compute diff for %q: %s", task.Title, diffErr))
+					}
+					filesChanged, insertions, deletions, statsErr := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
+					if statsErr != nil {
+						ui.LogWarn(fmt.Sprintf("Failed to compute diff stats for %q: %s", task.Title, statsErr))
+					}
 					diffStatsMap = map[string]any{
 						"filesChanged": filesChanged,
 						"insertions":   insertions,

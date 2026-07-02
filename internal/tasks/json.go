@@ -70,7 +70,7 @@ func (j *JsonTaskSource) writeFile(data jsonTaskFile) error {
 	if err != nil {
 		return fmt.Errorf("failed to write JSON task file: %w", err)
 	}
-	if err := os.WriteFile(j.filePath, out, 0644); err != nil {
+	if err := atomicWriteFile(j.filePath, out, 0644); err != nil {
 		return fmt.Errorf("failed to write JSON task file: %w", err)
 	}
 	return nil
@@ -92,6 +92,28 @@ func jsonTaskID(t jsonTask) string {
 	return t.Title
 }
 
+// validateNoDuplicateJsonTasks rejects duplicate titles and duplicate
+// explicit task IDs. A duplicate ID would make MarkComplete update the
+// wrong task (or the first match forever), so it must be caught up front.
+func validateNoDuplicateJsonTasks(ts []jsonTask) error {
+	titles := make(map[string]bool, len(ts))
+	ids := make(map[string]bool, len(ts))
+	for _, t := range ts {
+		if titles[t.Title] {
+			return fmt.Errorf("duplicate JSON task title: %s", t.Title)
+		}
+		titles[t.Title] = true
+		if t.ID == "" {
+			continue
+		}
+		if ids[t.ID] {
+			return fmt.Errorf("duplicate JSON task id: %s", t.ID)
+		}
+		ids[t.ID] = true
+	}
+	return nil
+}
+
 // GetAllTasks returns all incomplete tasks.
 func (j *JsonTaskSource) GetAllTasks() ([]Task, error) {
 	data, err := j.readFile()
@@ -101,13 +123,8 @@ func (j *JsonTaskSource) GetAllTasks() ([]Task, error) {
 	if err := validateJsonTasks(data); err != nil {
 		return nil, err
 	}
-	// Check for duplicate titles.
-	titles := make(map[string]bool)
-	for _, t := range data.Tasks {
-		if titles[t.Title] {
-			return nil, fmt.Errorf("duplicate JSON task title: %s", t.Title)
-		}
-		titles[t.Title] = true
+	if err := validateNoDuplicateJsonTasks(data.Tasks); err != nil {
+		return nil, err
 	}
 	var tasks []Task
 	for _, t := range data.Tasks {
@@ -299,6 +316,9 @@ func (j *JsonTaskSource) Validate() error {
 	if err := validateJsonTasks(data); err != nil {
 		return err
 	}
+	if err := validateNoDuplicateJsonTasks(data.Tasks); err != nil {
+		return err
+	}
 	var cfg LoopConfig
 	if data.Config != nil {
 		cfg = *data.Config
@@ -356,6 +376,8 @@ func (j *JsonTaskSource) GetAllTasksIncludingCompleted() ([]Task, error) {
 			Completed:     t.Completed,
 			Model:         t.Model,
 			Engine:        t.Engine,
+			Hooks:         t.Hooks,
+			SkipHooks:     t.SkipHooks,
 		})
 	}
 	return allTasks, nil

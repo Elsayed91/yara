@@ -167,7 +167,7 @@ func (m *MarkdownTaskSource) MarkComplete(id string) error {
 	if lineIndex >= 0 && lineIndex < len(lines) {
 		// Replace "- [ ]" with "- [x]" — matches TS: lines[lineNumber].replace(/^- \[ \] /, "- [x] ")
 		lines[lineIndex] = strings.Replace(lines[lineIndex], "- [ ] ", "- [x] ", 1)
-		if err := os.WriteFile(m.filePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
+		if err := atomicWriteFile(m.filePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
 			return err
 		}
 		// Invalidate cache after modification.

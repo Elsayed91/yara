@@ -476,6 +476,44 @@ func TestRunParallel_GroupBatchingRespectsMaxParallel(t *testing.T) {
 	}
 }
 
+// TestRunParallel_DuplicateTitleInBatchFailsFast guards against the race where
+// two tasks sharing a title in the same parallel_group both resolve to the same
+// worktree/branch key (FindOrCreateWorktree is keyed on task title), producing
+// a random "fatal: cannot lock ref" instead of a clear error.
+func TestRunParallel_DuplicateTitleInBatchFailsFast(t *testing.T) {
+	dir := initParallelTestRepo(t)
+	baseBranch := getParallelDefaultBranch(t, dir)
+	suppressParallelTestSideEffects(t)
+
+	taskList := []tasks.Task{
+		{ID: "1", Title: "same-title", ParallelGroup: 1},
+		{ID: "2", Title: "same-title", ParallelGroup: 1},
+	}
+
+	mockEng := newParMockEngine(&engine.AIResult{Success: true})
+	src := newParGroupableTaskSource(taskList)
+
+	_, err := RunParallel(ExecutionOptions{
+		Engine:         mockEng,
+		TaskSource:     src,
+		WorkDir:        dir,
+		BaseBranch:     baseBranch,
+		MaxParallel:    10,
+		TaskSourceType: "yaml",
+		TaskFile:       "tasks.yaml",
+		SkipMerge:      true,
+		MaxRetries:     1,
+		BrowserEnabled: config.BrowserModeFalse,
+	})
+
+	if err == nil {
+		t.Fatal("expected error for duplicate task title in batch, got nil")
+	}
+	if !strings.Contains(err.Error(), "same-title") {
+		t.Errorf("error should name the duplicated title, got: %v", err)
+	}
+}
+
 func TestRunParallel_SingleTaskNoGroup(t *testing.T) {
 	dir := initParallelTestRepo(t)
 	baseBranch := getParallelDefaultBranch(t, dir)

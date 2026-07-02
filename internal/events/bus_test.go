@@ -206,6 +206,56 @@ func TestBus_LifecycleEventsBlockOnFullSubscriber(t *testing.T) {
 	<-drained
 }
 
+// TestBus_ConcurrentPublishUnsubscribe reproduces the "send on closed
+// channel" panic: Publish snapshots subscribers under RLock then sends
+// outside the lock, racing a concurrent Unsubscribe/Subscribe that used to
+// close(sub.Ch). Run with -race; the fix must never close Ch.
+func TestBus_ConcurrentPublishUnsubscribe(t *testing.T) {
+	bus := NewBus()
+
+	var publishers, churners sync.WaitGroup
+	stop := make(chan struct{})
+
+	// Publishers hammering both lifecycle and stream event types.
+	for i := 0; i < 4; i++ {
+		publishers.Add(1)
+		go func() {
+			defer publishers.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					bus.Publish(Event{Type: EventTaskCompleted})
+					bus.Publish(Event{Type: EventStreamText})
+				}
+			}
+		}()
+	}
+
+	// Subscribers repeatedly subscribing/unsubscribing under the same ID.
+	for i := 0; i < 4; i++ {
+		churners.Add(1)
+		go func(n int) {
+			defer churners.Done()
+			id := "churn"
+			for j := 0; j < 200; j++ {
+				sub := bus.Subscribe(id, nil)
+				// Drain a little so lifecycle sends can make progress.
+				select {
+				case <-sub.Ch:
+				default:
+				}
+				bus.Unsubscribe(id)
+			}
+		}(i)
+	}
+
+	churners.Wait()
+	close(stop)
+	publishers.Wait()
+}
+
 func TestEventType_IsSummaryEvent(t *testing.T) {
 	if !EventTaskStarted.IsSummaryEvent() {
 		t.Error("EventTaskStarted should be a summary event")

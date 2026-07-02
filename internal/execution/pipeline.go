@@ -468,7 +468,10 @@ func runSinglePipeline(opts pipelineRunnerOptions) PipelineResult {
 			// Compute diff stats for approval gates.
 			var diffStatsMap map[string]any
 			if branchName != "" && opts.BaseBranch != "" {
-				filesChanged, insertions, deletions, _ := git.GetDiffStats(worktreeDir, opts.BaseBranch, branchName)
+				filesChanged, insertions, deletions, statsErr := git.GetDiffStats(worktreeDir, opts.BaseBranch, branchName)
+				if statsErr != nil {
+					ui.LogWarn(fmt.Sprintf("[%s] Failed to compute diff stats for %q: %s", opts.PipelineName, task.Title, statsErr))
+				}
 				diffStatsMap = map[string]any{
 					"filesChanged": filesChanged,
 					"insertions":   insertions,
