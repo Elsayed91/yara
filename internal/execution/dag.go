@@ -348,8 +348,15 @@ func RunDAG(opts ExecutionOptions) (ExecutionResult, error) {
 					if worktreeDir != "" {
 						diffDir = worktreeDir
 					}
-					diffContent, _ = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
-					filesChanged, insertions, deletions, _ := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
+					var diffErr error
+					diffContent, diffErr = git.GetDiffBetween(diffDir, originalBaseBranch, branchName)
+					if diffErr != nil {
+						ui.LogWarn(fmt.Sprintf("Failed to compute diff for %q: %s", task.Title, diffErr))
+					}
+					filesChanged, insertions, deletions, statsErr := git.GetDiffStats(diffDir, originalBaseBranch, branchName)
+					if statsErr != nil {
+						ui.LogWarn(fmt.Sprintf("Failed to compute diff stats for %q: %s", task.Title, statsErr))
+					}
 					diffStatsMap = map[string]any{
 						"filesChanged": filesChanged,
 						"insertions":   insertions,

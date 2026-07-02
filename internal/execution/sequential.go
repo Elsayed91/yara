@@ -275,6 +275,16 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		flushErrCh = cached.FlushErrCh()
 	}
 
+	// Dry-run never calls the real TaskSource.MarkComplete — doing so mutates
+	// task files (and closes GitHub issues) for a run that didn't actually do
+	// anything. Track visited task IDs in memory instead, mirroring
+	// RunParallel's dryRunProcessedIds, so the loop still advances past a
+	// task GetNextTask keeps returning (the source's own cursor never moves).
+	var dryRunProcessedIds map[string]bool
+	if opts.DryRun {
+		dryRunProcessedIds = make(map[string]bool)
+	}
+
 	for {
 		// Check for flush errors — if task persistence is broken, stop the loop.
 		if flushErrCh != nil {
@@ -306,6 +316,21 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 		task, err := opts.TaskSource.GetNextTask()
 		if err != nil {
 			return result, fmt.Errorf("get next task: %w", err)
+		}
+		if opts.DryRun && task != nil && dryRunProcessedIds[task.ID] {
+			// The source's cursor doesn't move without a real MarkComplete —
+			// find the next task we haven't already visited this dry run.
+			allTasks, err := opts.TaskSource.GetAllTasks()
+			if err != nil {
+				return result, fmt.Errorf("get all tasks: %w", err)
+			}
+			task = nil
+			for i := range allTasks {
+				if !dryRunProcessedIds[allTasks[i].ID] {
+					task = &allTasks[i]
+					break
+				}
+			}
 		}
 		if task == nil {
 			ui.LogSuccess("All tasks completed!")
@@ -395,8 +420,9 @@ func RunSequential(opts ExecutionOptions) (ExecutionResult, error) {
 
 		if opts.DryRun {
 			spinner.Success("(dry run) Skipped", false)
-			// Mark task complete so the source advances to the next task.
-			_ = opts.TaskSource.MarkComplete(task.ID)
+			// Track completion in memory only — never mutate the real task
+			// source (file writes, GitHub issue closes, etc.) during a dry run.
+			dryRunProcessedIds[task.ID] = true
 			result.TasksCompleted++
 		} else {
 			// Resolve hook configuration for this task
@@ -846,16 +872,30 @@ func finalizeTaskSuccess(opts ExecutionOptions, task *tasks.Task, result *Execut
 	afterSHA = strings.TrimSpace(afterSHA)
 
 	if branch != "" && opts.BaseBranch != "" {
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, opts.BaseBranch, branch)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, opts.BaseBranch, branch)
+		var diffErr error
+		diffContent, diffErr = git.GetDiffBetween(opts.WorkDir, opts.BaseBranch, branch)
+		if diffErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to compute diff for %q: %s", task.Title, diffErr))
+		}
+		filesChanged, insertions, deletions, statsErr := git.GetDiffStats(opts.WorkDir, opts.BaseBranch, branch)
+		if statsErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to compute diff stats for %q: %s", task.Title, statsErr))
+		}
 		diffStatsMap = map[string]any{
 			"filesChanged": filesChanged,
 			"insertions":   insertions,
 			"deletions":    deletions,
 		}
 	} else if beforeSHA != "" && afterSHA != "" && beforeSHA != afterSHA {
-		diffContent, _ = git.GetDiffBetween(opts.WorkDir, beforeSHA, afterSHA)
-		filesChanged, insertions, deletions, _ := git.GetDiffStats(opts.WorkDir, beforeSHA, afterSHA)
+		var diffErr error
+		diffContent, diffErr = git.GetDiffBetween(opts.WorkDir, beforeSHA, afterSHA)
+		if diffErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to compute diff for %q: %s", task.Title, diffErr))
+		}
+		filesChanged, insertions, deletions, statsErr := git.GetDiffStats(opts.WorkDir, beforeSHA, afterSHA)
+		if statsErr != nil {
+			ui.LogWarn(fmt.Sprintf("Failed to compute diff stats for %q: %s", task.Title, statsErr))
+		}
 		diffStatsMap = map[string]any{
 			"filesChanged": filesChanged,
 			"insertions":   insertions,

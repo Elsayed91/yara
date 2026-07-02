@@ -288,6 +288,39 @@ func TestMergeAgentBranchConflict(t *testing.T) {
 	AbortMerge(dir)
 }
 
+// TestGetConflictedFiles_NonASCIIFilename guards against core.quotepath mangling
+// non-ASCII filenames into C-quoted octal escapes (e.g. "caf\303\251.txt")
+// instead of returning the real UTF-8 filename.
+func TestGetConflictedFiles_NonASCIIFilename(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+	const filename = "café.txt"
+
+	writeAndStage(t, dir, filename, "base\n")
+	gitCmd(t, dir, "commit", "-m", "add "+filename)
+
+	gitCmd(t, dir, "checkout", "-b", "branch-a")
+	writeAndStage(t, dir, filename, "branch-a content\n")
+	gitCmd(t, dir, "commit", "-m", "branch-a change")
+
+	gitCmd(t, dir, "checkout", defaultBranch)
+	writeAndStage(t, dir, filename, "main content\n")
+	gitCmd(t, dir, "commit", "-m", "main change")
+
+	result := MergeAgentBranch("branch-a", defaultBranch, dir)
+	if !result.HasConflicts {
+		t.Fatalf("expected conflict, got success=%v error=%q", result.Success, result.Error)
+	}
+	if len(result.ConflictedFiles) != 1 {
+		t.Fatalf("expected exactly one conflicted file, got %v", result.ConflictedFiles)
+	}
+	if result.ConflictedFiles[0] != filename {
+		t.Errorf("ConflictedFiles[0] = %q, want %q (unmangled UTF-8)", result.ConflictedFiles[0], filename)
+	}
+
+	AbortMerge(dir)
+}
+
 func TestMergeAgentBranchBadBranch(t *testing.T) {
 	dir := initTestRepo(t)
 	defaultBranch := getDefaultBranch(t, dir)

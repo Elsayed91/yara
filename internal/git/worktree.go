@@ -9,10 +9,29 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/Elsayed91/yara/internal/ui"
 )
+
+// worktreeKeyLocks serializes FindOrCreateWorktree calls that share the same hash,
+// so two goroutines can't both pass the "does it exist" check and race on `git
+// worktree add`/branch creation. Keyed (not global) so unrelated tasks in the same
+// parallel batch still create their worktrees concurrently.
+var worktreeKeyLocks sync.Map // map[string]*sync.Mutex
+
+func lockForWorktreeKey(hash string) *sync.Mutex {
+	mu, _ := worktreeKeyLocks.LoadOrStore(hash, &sync.Mutex{})
+	return mu.(*sync.Mutex)
+}
+
+// isYaraPath reports whether a porcelain path is under .yara/. Callers must pass
+// -c core.quotepath=false to git status so non-ASCII paths arrive as raw UTF-8
+// instead of C-quoted octal escapes.
+func isYaraPath(path string) bool {
+	return path == ".yara" || strings.HasPrefix(path, ".yara/")
+}
 
 // hasNonYaraChanges returns true if git status porcelain output contains changes
 // outside the .yara/ directory. Infrastructure files like .yara/profile.yaml and
@@ -23,12 +42,20 @@ func hasNonYaraChanges(porcelainOutput string) bool {
 		if line == "" {
 			continue
 		}
-		// Porcelain format: "XY path" or "XY path -> path" — file path starts at index 3
+		// Porcelain format: "XY path" or "XY oldPath -> newPath" (renames) — path(s) start at index 3.
 		if len(line) < 4 {
 			continue
 		}
 		path := line[3:]
-		if !strings.HasPrefix(path, ".yara/") && path != ".yara" {
+		if oldPath, newPath, isRename := strings.Cut(path, " -> "); isRename {
+			// A rename only stays yara-only if BOTH sides are under .yara/ — a rename
+			// out of .yara/ into a real file (or vice versa) is a non-yara change.
+			if !isYaraPath(oldPath) || !isYaraPath(newPath) {
+				return true
+			}
+			continue
+		}
+		if !isYaraPath(path) {
 			return true
 		}
 	}
@@ -54,6 +81,11 @@ func WorktreeKey(content string) string {
 // Returns ErrWorktreeLocked if the worktree exists but is locked by a running process.
 func FindOrCreateWorktree(key, displayName, baseBranch, worktreeBase, originalDir string) (worktreeDir, branchName string, reused bool, err error) {
 	hash := WorktreeKey(key)
+
+	keyMu := lockForWorktreeKey(hash)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+
 	slug := Slugify(displayName)
 
 	branchName = fmt.Sprintf("yara/wt-%s-%s", hash, slug)
@@ -173,7 +205,7 @@ func IsWorktreeLocked(worktreeDir string) bool {
 func CleanupAgentWorktree(worktreeDir, branchName, originalDir string) (leftInPlace bool, err error) {
 	// Check for uncommitted changes (ignoring .yara/ infrastructure files)
 	if _, statErr := os.Lstat(worktreeDir); statErr == nil {
-		out, statusErr := RunGit(worktreeDir, "status", "--porcelain")
+		out, statusErr := RunGit(worktreeDir, "-c", "core.quotepath=false", "status", "--porcelain")
 		if statusErr == nil && hasNonYaraChanges(out) {
 			// Leave worktree in place due to uncommitted changes
 			return true, nil

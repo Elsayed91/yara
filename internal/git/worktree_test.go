@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -420,6 +421,114 @@ func TestIsWorktreeLocked_StalePID(t *testing.T) {
 	if IsWorktreeLocked(dir) {
 		t.Error("expected stale PID to be treated as unlocked")
 	}
+}
+
+// TestHasNonYaraChanges_RenameOutOfYara reproduces the data-loss bug: a rename
+// from a .yara/ path to a real file must NOT be treated as yara-only, since the
+// naive `path := line[3:]` parsing sees ".yara/old -> newfile.go" and the
+// ".yara/" prefix on the OLD path makes the whole line look ignorable.
+func TestHasNonYaraChanges_RenameOutOfYara(t *testing.T) {
+	if !hasNonYaraChanges("R  .yara/old -> newfile.go\n") {
+		t.Error("rename from .yara/ to a real file must count as a non-yara change")
+	}
+	if !hasNonYaraChanges("R  newfile.go -> .yara/old\n") {
+		t.Error("rename from a real file into .yara/ must count as a non-yara change")
+	}
+	if hasNonYaraChanges("R  .yara/old -> .yara/new\n") {
+		t.Error("rename entirely within .yara/ should not count as a non-yara change")
+	}
+}
+
+// TestCleanupAgentWorktree_RenameOutOfYaraSurvives is the end-to-end regression
+// for the same bug: renaming a file out of .yara/ (uncommitted) must leave the
+// worktree in place instead of being force-removed, and the renamed file must
+// still exist afterward.
+func TestCleanupAgentWorktree_RenameOutOfYaraSurvives(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+
+	worktreeBase, err := GetWorktreeBase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wtDir, branchName, _, err := FindOrCreateWorktree("rename-test", "rename-test", defaultBranch, worktreeBase, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a committed .yara/ file, then rename it out to a real source file
+	// (uncommitted) — mirrors an agent moving generated content out of .yara/.
+	yaraDir := filepath.Join(wtDir, ".yara")
+	if err := os.MkdirAll(yaraDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(yaraDir, "old")
+	if err := os.WriteFile(oldPath, []byte("content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, wtDir, "add", ".yara/old")
+	gitCmd(t, wtDir, "commit", "-m", "seed .yara/old")
+	gitCmd(t, wtDir, "mv", ".yara/old", "newfile.go")
+
+	leftInPlace, err := CleanupAgentWorktree(wtDir, branchName, dir)
+	if err != nil {
+		t.Fatalf("CleanupAgentWorktree: %v", err)
+	}
+	if !leftInPlace {
+		t.Fatal("expected leftInPlace=true for a rename out of .yara/")
+	}
+	if _, err := os.Stat(filepath.Join(wtDir, "newfile.go")); err != nil {
+		t.Errorf("renamed file must survive cleanup: %v", err)
+	}
+
+	// Force cleanup for test hygiene.
+	_, _ = RunGit(dir, "worktree", "remove", "-f", wtDir)
+}
+
+// TestFindOrCreateWorktree_ConcurrentSameKey reproduces the race between two
+// goroutines calling FindOrCreateWorktree with the same key at the same time:
+// without serialization both can pass the "does it exist" check and race on
+// `git worktree add`, producing a random "fatal: cannot lock ref". Both calls
+// must succeed and agree on the same worktree/branch.
+func TestFindOrCreateWorktree_ConcurrentSameKey(t *testing.T) {
+	dir := initTestRepo(t)
+	defaultBranch := getDefaultBranch(t, dir)
+
+	worktreeBase, err := GetWorktreeBase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	results := make([]struct {
+		wtDir, branch string
+		err           error
+	}, 2)
+
+	for i := range results {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			wtDir, branch, _, err := FindOrCreateWorktree("concurrent-task", "concurrent-task", defaultBranch, worktreeBase, dir)
+			results[idx].wtDir, results[idx].branch, results[idx].err = wtDir, branch, err
+		}(i)
+	}
+	wg.Wait()
+
+	for i, r := range results {
+		if r.err != nil {
+			t.Fatalf("goroutine %d: FindOrCreateWorktree failed: %v", i, r.err)
+		}
+	}
+	if results[0].wtDir != results[1].wtDir {
+		t.Errorf("worktree dirs differ: %q vs %q", results[0].wtDir, results[1].wtDir)
+	}
+	if results[0].branch != results[1].branch {
+		t.Errorf("branches differ: %q vs %q", results[0].branch, results[1].branch)
+	}
+
+	_, _ = CleanupAgentWorktree(results[0].wtDir, results[0].branch, dir)
 }
 
 func TestHasNonYaraChanges(t *testing.T) {

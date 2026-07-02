@@ -9,7 +9,7 @@ import (
 func GetDiffBetween(workDir, fromRef, toRef string) (string, error) {
 	out, err := RunGit(workDir, "diff", fromRef+".."+toRef, "--patch")
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 	return strings.TrimSpace(out), nil
 }
@@ -18,7 +18,7 @@ func GetDiffBetween(workDir, fromRef, toRef string) (string, error) {
 func GetDiffStats(workDir, fromRef, toRef string) (filesChanged, insertions, deletions int, err error) {
 	out, err := RunGit(workDir, "diff", fromRef+".."+toRef, "--numstat")
 	if err != nil {
-		return 0, 0, 0, nil
+		return 0, 0, 0, err
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	for _, line := range lines {
