@@ -65,6 +65,53 @@ func TestYamlGetAllTasks(t *testing.T) {
 	}
 }
 
+func TestYamlDuplicateIDs(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		wantErr string
+	}{
+		{
+			name: "duplicate explicit ids",
+			content: `tasks:
+  - id: "dup"
+    title: "First"
+  - id: "dup"
+    title: "Second"
+`,
+			wantErr: "duplicate YAML task id: dup",
+		},
+		{
+			name: "explicit id collides with auto-generated id",
+			content: `tasks:
+  - title: "First"
+  - id: "task-0"
+    title: "Second"
+`,
+			wantErr: "duplicate YAML task id: task-0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeTempYAML(t, tt.content)
+			src := NewYamlTaskSource(path)
+
+			_, err := src.GetAllTasks()
+			if err == nil {
+				t.Fatal("expected error for duplicate ids")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error = %q, want it to contain %q", err.Error(), tt.wantErr)
+			}
+
+			// Validate() must reject it too, since it's the load-time check.
+			if err := src.Validate(); err == nil {
+				t.Fatal("expected Validate() error for duplicate ids")
+			}
+		})
+	}
+}
+
 func TestYamlEngineField(t *testing.T) {
 	content := `tasks:
   - title: "Claude task"

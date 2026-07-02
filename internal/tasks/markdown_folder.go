@@ -231,7 +231,7 @@ func (m *MarkdownFolderTaskSource) MarkComplete(id string) error {
 
 	if lineIndex >= 0 && lineIndex < len(lines) {
 		lines[lineIndex] = strings.Replace(lines[lineIndex], "- [ ] ", "- [x] ", 1)
-		if err := os.WriteFile(filePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
+		if err := atomicWriteFile(filePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
 			return err
 		}
 		// Invalidate cache after modification.
