@@ -329,12 +329,21 @@ func ExecCommandStreaming(
 	readLines := func(r io.Reader) {
 		defer func() { done <- struct{}{} }()
 		scanner := bufio.NewScanner(r)
-		scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+		scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 		for scanner.Scan() {
 			line := scanner.Text()
 			if strings.TrimSpace(line) != "" {
 				safeOnLine(line)
 			}
+		}
+		// If the scanner stopped due to an error (e.g. a line over the buffer
+		// limit), the pipe still has the child's remaining output sitting in
+		// it. Keep draining to EOF so the child can finish writing and exit;
+		// otherwise it blocks forever on a full pipe and cmd.Wait() hangs
+		// until the idle timeout kills it.
+		if err := scanner.Err(); err != nil {
+			slog.Warn("engine output line exceeded buffer limit or scan failed", "error", err)
+			_, _ = io.Copy(io.Discard, r)
 		}
 	}
 

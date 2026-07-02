@@ -64,18 +64,30 @@ func LookupPricing(model string) (ModelPricing, bool) {
 	}
 
 	// Prefix match: "claude-sonnet-4-20250514" matches "claude-sonnet".
-	for pattern, p := range customPricing {
-		if strings.HasPrefix(lower, pattern) {
-			return p, true
-		}
+	// Map iteration order is randomized, so pick the longest (most specific)
+	// matching prefix deterministically rather than the first one found.
+	if p, ok := longestPrefixMatch(lower, customPricing); ok {
+		return p, true
 	}
-	for pattern, p := range builtinPricing {
-		if strings.HasPrefix(lower, pattern) {
-			return p, true
-		}
+	if p, ok := longestPrefixMatch(lower, builtinPricing); ok {
+		return p, true
 	}
 
 	return ModelPricing{}, false
+}
+
+// longestPrefixMatch returns the pricing for the longest key in table that is
+// a prefix of model, or false if none match.
+func longestPrefixMatch(model string, table map[string]ModelPricing) (ModelPricing, bool) {
+	var best string
+	var bestPricing ModelPricing
+	found := false
+	for pattern, p := range table {
+		if strings.HasPrefix(model, pattern) && len(pattern) > len(best) {
+			best, bestPricing, found = pattern, p, true
+		}
+	}
+	return bestPricing, found
 }
 
 // CalculateCost returns the estimated cost in USD for the given token counts.
