@@ -265,4 +265,11 @@ export interface WSPong {
   type: 'pong';
 }
 
-export type WSServerMessage = WSSnapshot | WSEvent | WSPong | WSDiscovered;
+// Sent when the server's per-client send buffer overflowed and dropped
+// events for this loop. The client should refetch via REST backfill.
+export interface WSGap {
+  type: 'events.gap';
+  loopId: string;
+}
+
+export type WSServerMessage = WSSnapshot | WSEvent | WSPong | WSDiscovered | WSGap;

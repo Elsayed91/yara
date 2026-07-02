@@ -148,6 +148,28 @@ func (s *Server) SetWebAssets(assets fs.FS) {
 	s.mux.Handle("/", spaHandler{assets: assets, fileServer: fileServer})
 }
 
+// drainSubscriber runs handle for every event received on sub.Ch until
+// sub.Done is closed, then drains any events still buffered in Ch before
+// returning. Ch is never closed by the bus (see events.Subscriber), so this
+// must select on Done rather than ranging over Ch.
+func drainSubscriber(sub *events.Subscriber, handle func(events.Event)) {
+	for {
+		select {
+		case evt := <-sub.Ch:
+			handle(evt)
+		case <-sub.Done:
+			for {
+				select {
+				case evt := <-sub.Ch:
+					handle(evt)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
 // Start runs the HTTP server and event wiring. Blocks until shutdown.
 func (s *Server) Start() error {
 	// Durability first: every published event is persisted synchronously in
@@ -164,19 +186,11 @@ func (s *Server) Start() error {
 
 	// Wire event bus to registry materializer.
 	registrySub := s.bus.Subscribe("registry", nil)
-	go func() {
-		for evt := range registrySub.Ch {
-			s.registry.UpdateFromEvent(evt)
-		}
-	}()
+	go drainSubscriber(registrySub, s.registry.UpdateFromEvent)
 
 	// Wire event bus to WebSocket hub.
 	hubSub := s.bus.Subscribe("ws-hub", nil)
-	go func() {
-		for evt := range hubSub.Ch {
-			s.hub.BroadcastEvent(evt)
-		}
-	}()
+	go drainSubscriber(hubSub, s.hub.BroadcastEvent)
 
 	go s.hub.Run()
 

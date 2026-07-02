@@ -251,6 +251,7 @@ func TestRegistry_SendCommandCloseRace(_ *testing.T) {
 	for i := 0; i < 200; i++ {
 		reg := NewRegistry()
 		reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning})
+		cmdCh := reg.CommandChan("loop-1")
 
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -260,7 +261,7 @@ func TestRegistry_SendCommandCloseRace(_ *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			reg.CloseCommandChan("loop-1")
+			reg.CloseCommandChanIfCurrent("loop-1", cmdCh)
 		}()
 		wg.Wait()
 	}
@@ -444,4 +445,48 @@ func TestRegistry_UpdateFromEvent_LoopRegistered(t *testing.T) {
 	if s.State != LoopStateRunning {
 		t.Errorf("expected running, got %q", s.State)
 	}
+}
+
+// TestRegistry_GetDoesNotAliasLiveSlices reproduces the data race where
+// Get's shallow `cp := *s` aliased the session's ActiveAgents/Conflicts
+// backing arrays, so a caller reading a "copy" raced UpdateFromEvent
+// mutating those slice elements in place. Run with -race.
+func TestRegistry_GetDoesNotAliasLiveSlices(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&LoopSession{ID: "loop-1", State: LoopStateRunning})
+	reg.UpdateFromEvent(makeEvent(events.EventAgentSpawned, "loop-1", events.AgentSpawnedPayload{
+		AgentID:   "agent-1",
+		AgentNum:  1,
+		TaskTitle: "fix bug",
+	}))
+
+	snapshot, ok := reg.Get("loop-1")
+	if !ok {
+		t.Fatal("expected to find session")
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Concurrently mutate the live session's ActiveAgents in place...
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			reg.UpdateFromEvent(makeEvent(events.EventAgentProgress, "loop-1", events.AgentProgressPayload{
+				AgentID: "agent-1",
+				Step:    "reading files",
+			}))
+		}
+	}()
+
+	// ...while reading the earlier snapshot. A correct deep copy means this
+	// read never touches the live backing array, so -race stays clean.
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			_ = snapshot.ActiveAgents[0].Step
+		}
+	}()
+
+	wg.Wait()
 }

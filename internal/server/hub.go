@@ -4,10 +4,18 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/Elsayed91/yara/internal/events"
 	"github.com/gorilla/websocket"
 )
+
+// summaryBlockTimeout bounds how long BroadcastEvent will block trying to
+// deliver a summary/lifecycle event to one slow client before giving up.
+// Summary events must never be silently dropped for a connected client, but
+// a broadcast holds the hub's read lock across all clients, so the wait is
+// kept short rather than unbounded.
+const summaryBlockTimeout = 200 * time.Millisecond
 
 // Hub manages WebSocket client connections and broadcasts events.
 type Hub struct {
@@ -27,6 +35,15 @@ type WSClient struct {
 	// If non-empty, client receives all events for those loopIDs.
 	mu    sync.RWMutex
 	rooms map[string]bool
+
+	// droppedLoopID is set when an event for that loop was dropped because
+	// this client's send buffer was full. The next successful send flushes a
+	// synthetic "events.gap" message first, so the frontend knows to refetch
+	// that loop's events via REST backfill instead of silently missing them.
+	// ponytail: tracks one dropped loop at a time; a second loop's drop while
+	// one gap is still pending overwrites it. Fine for the common case (one
+	// loop detail page open per client) — switch to a set if that changes.
+	droppedLoopID string
 }
 
 // NewHub creates a new WebSocket hub.
@@ -75,14 +92,67 @@ func (h *Hub) BroadcastEvent(evt events.Event) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
+	isSummary := evt.Type.IsSummaryEvent()
 	for client := range h.clients {
 		if client.shouldReceive(evt) {
-			select {
-			case client.send <- data:
-			default:
-				// Slow client — skip.
-			}
+			client.deliver(data, evt.LoopID, isSummary)
 		}
+	}
+}
+
+// deliver sends data to the client's buffer, flushing any pending gap notice
+// first. Stream events are best-effort: if the buffer is full they're
+// dropped and a gap is recorded. Summary/lifecycle events get one bounded
+// blocking retry instead — they must never be silently dropped for a
+// connected client — and only count as a gap if that retry also fails.
+func (c *WSClient) deliver(data []byte, loopID string, isSummary bool) {
+	c.flushGap()
+
+	select {
+	case c.send <- data:
+		return
+	default:
+	}
+
+	if isSummary {
+		timer := time.NewTimer(summaryBlockTimeout)
+		defer timer.Stop()
+		select {
+		case c.send <- data:
+			return
+		case <-timer.C:
+		}
+	}
+
+	c.mu.Lock()
+	c.droppedLoopID = loopID
+	c.mu.Unlock()
+}
+
+// flushGap delivers a pending "events.gap" notice, if any, so the frontend
+// resyncs before processing further live events. Best-effort and
+// non-blocking: if the buffer is still full it's retried on the next event.
+func (c *WSClient) flushGap() {
+	c.mu.Lock()
+	loopID := c.droppedLoopID
+	c.mu.Unlock()
+	if loopID == "" {
+		return
+	}
+
+	gap, err := json.Marshal(map[string]string{"type": "events.gap", "loopId": loopID})
+	if err != nil {
+		return
+	}
+
+	select {
+	case c.send <- gap:
+		c.mu.Lock()
+		if c.droppedLoopID == loopID {
+			c.droppedLoopID = ""
+		}
+		c.mu.Unlock()
+	default:
 	}
 }
 
@@ -133,13 +203,16 @@ func (c *WSClient) shouldReceive(evt events.Event) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	// If subscribed to specific rooms, check if event matches.
-	if len(c.rooms) > 0 {
-		return c.rooms[evt.LoopID]
+	// Summary/lifecycle events go to every client regardless of room
+	// membership — a client viewing one loop's detail page must still see
+	// other loops' summary events (dashboard list, notifications, etc).
+	if evt.Type.IsSummaryEvent() {
+		return true
 	}
 
-	// Dashboard mode: only summary events.
-	return evt.Type.IsSummaryEvent()
+	// Otherwise (detail-only stream events), only deliver to clients
+	// subscribed to that loop's room.
+	return c.rooms[evt.LoopID]
 }
 
 func (c *WSClient) subscribe(loopID string) {

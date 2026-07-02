@@ -138,10 +138,17 @@ func (r *Registry) persistEvent(evt events.Event) {
 	_ = r.store.SaveEvent(evt)
 }
 
-// Register adds a new loop session and creates its command channel.
+// Register adds a new loop session and creates its command channel. If a
+// command channel already exists for this loop ID (e.g. a still-connected
+// process being displaced by a new registration under the same ID), it is
+// closed here so that connection's command-forwarding goroutine exits
+// instead of ranging forever over a channel nobody sends to anymore.
 func (r *Registry) Register(session *LoopSession) {
 	r.mu.Lock()
 	r.sessions[session.ID] = session
+	if old, ok := r.commands[session.ID]; ok {
+		close(old)
+	}
 	r.commands[session.ID] = make(chan LoopCommand, 8)
 	r.mu.Unlock()
 
@@ -255,7 +262,48 @@ func (r *Registry) PruneCompleted(maxKeep int, maxAge time.Duration) int {
 	return pruned
 }
 
-// Get returns a copy of the loop session.
+// cloneLoopSession returns a deep copy of s, so callers can read the result
+// without racing UpdateFromEvent, which mutates ActiveAgents/Conflicts
+// elements (and their nested slices) in place under the registry lock.
+func cloneLoopSession(s *LoopSession) *LoopSession {
+	cp := *s
+
+	if s.ActiveAgents != nil {
+		cp.ActiveAgents = make([]AgentInfo, len(s.ActiveAgents))
+		copy(cp.ActiveAgents, s.ActiveAgents)
+	}
+
+	if s.Conflicts != nil {
+		cp.Conflicts = make([]ConflictInfo, len(s.Conflicts))
+		for i, c := range s.Conflicts {
+			cp.Conflicts[i] = cloneConflictInfo(c)
+		}
+	}
+
+	return &cp
+}
+
+// cloneConflictInfo deep-copies ConflictInfo's slice fields.
+func cloneConflictInfo(c ConflictInfo) ConflictInfo {
+	if c.ConflictedFiles != nil {
+		files := make([]string, len(c.ConflictedFiles))
+		copy(files, c.ConflictedFiles)
+		c.ConflictedFiles = files
+	}
+	if c.BlockedTasks != nil {
+		tasks := make([]BlockedTaskInfo, len(c.BlockedTasks))
+		copy(tasks, c.BlockedTasks)
+		c.BlockedTasks = tasks
+	}
+	if c.Files != nil {
+		f := make([]ConflictFileInfo, len(c.Files))
+		copy(f, c.Files)
+		c.Files = f
+	}
+	return c
+}
+
+// Get returns a deep copy of the loop session.
 func (r *Registry) Get(loopID string) (*LoopSession, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -264,19 +312,17 @@ func (r *Registry) Get(loopID string) (*LoopSession, bool) {
 	if !ok {
 		return nil, false
 	}
-	cp := *s
-	return &cp, true
+	return cloneLoopSession(s), true
 }
 
-// GetAll returns copies of all loop sessions.
+// GetAll returns deep copies of all loop sessions.
 func (r *Registry) GetAll() []*LoopSession {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	result := make([]*LoopSession, 0, len(r.sessions))
 	for _, s := range r.sessions {
-		cp := *s
-		result = append(result, &cp)
+		result = append(result, cloneLoopSession(s))
 	}
 	return result
 }
@@ -312,15 +358,20 @@ func (r *Registry) CommandChan(loopID string) <-chan LoopCommand {
 	return r.commands[loopID]
 }
 
-// CloseCommandChan closes and removes the command channel for a loop.
-func (r *Registry) CloseCommandChan(loopID string) {
+// CloseCommandChanIfCurrent closes and removes the command channel for a
+// loop, but only if ch is still the channel currently registered for that
+// loop ID. A connection must pass the exact channel it got from CommandChan
+// at registration time: if Register has since replaced the channel (e.g. a
+// newer connection re-registered under the same loop ID), that channel is
+// already closed by Register, and this call is a safe no-op rather than
+// double-closing it or severing the newer connection's channel.
+func (r *Registry) CloseCommandChanIfCurrent(loopID string, ch <-chan LoopCommand) {
 	r.mu.Lock()
-	ch, ok := r.commands[loopID]
-	if ok {
-		close(ch)
+	defer r.mu.Unlock()
+	if cur, ok := r.commands[loopID]; ok && cur == ch {
+		close(cur)
 		delete(r.commands, loopID)
 	}
-	r.mu.Unlock()
 }
 
 // RecentEvents returns recent events for a loop.
